@@ -14,6 +14,7 @@ import com.maliar.pro.utils.CalculatorEngine
 class CalculatorActivity : AppCompatActivity() {
     private lateinit var binding: ActivityCalculatorBinding
     private val history = ArrayDeque<String>()
+    private val historyPrefs by lazy { getSharedPreferences("calculator_history", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,6 +26,8 @@ class CalculatorActivity : AppCompatActivity() {
         supportActionBar?.title = getString(R.string.calculator_title)
         binding.toolbar.setNavigationOnClickListener { finish() }
 
+        restoreHistory()
+
         binding.operationSpinner.adapter = ArrayAdapter.createFromResource(
             this, R.array.calculator_operations, android.R.layout.simple_spinner_item
         ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
@@ -35,6 +38,7 @@ class CalculatorActivity : AppCompatActivity() {
             binding.secondAmount.text?.clear()
             binding.resultText.text = getString(R.string.calculator_result_placeholder)
             history.clear()
+            historyPrefs.edit().remove("items").apply()
             binding.historyText.text = ""
         }
         binding.copyButton.setOnClickListener {
@@ -49,6 +53,12 @@ class CalculatorActivity : AppCompatActivity() {
         }
     }
 
+    private fun restoreHistory() {
+        val saved = historyPrefs.getString("items", "").orEmpty()
+        saved.lineSequence().filter { it.isNotBlank() }.take(20).forEach(history::addLast)
+        binding.historyText.text = history.joinToString("\n")
+    }
+
     private fun calculate() {
         try {
             val first = CalculatorEngine.parseAmount(binding.firstAmount.text?.toString().orEmpty())
@@ -61,6 +71,7 @@ class CalculatorActivity : AppCompatActivity() {
             history.addFirst(expression)
             while (history.size > 5) history.removeLast()
             binding.historyText.text = history.joinToString("\n")
+            historyPrefs.edit().putString("items", history.joinToString("\n")).apply()
         } catch (error: Exception) {
             val message = error.message?.takeIf { it.isNotBlank() } ?: getString(R.string.calculator_invalid_input)
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
