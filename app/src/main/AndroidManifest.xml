@@ -83,6 +83,8 @@
             android:exported="false"
             android:theme="@style/Theme.MaliarPro" />
 
+        <activity android:name=".ui.tools.CalculatorActivity" android:exported="false" android:label="ماشین‌حساب" android:theme="@style/Theme.MaliarPro" />
+
         <!-- Subscription / premium upgrade screen -->
         <activity
             android:name=".ui.profile.SubscriptionActivity"
