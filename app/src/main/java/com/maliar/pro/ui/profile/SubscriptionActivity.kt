@@ -73,9 +73,9 @@ class SubscriptionActivity : AppCompatActivity() {
     private fun renderStatus(statusView: TextView) {
         statusView.text = SubscriptionManager.premiumExpiryLabel(this)
             ?: if (SubscriptionManager.hasPersonalKey(this)) {
-                "شما از کلید هوش مصنوعی شخصی خود استفاده می‌کنید و محدودیتی ندارید."
+                "کلید هوش مصنوعی شخصی فعال است. هزینه مصرف API طبق تعرفه ارائه‌دهنده، بر عهده شماست."
             } else {
-                "${SubscriptionManager.remainingFreeLifetime(this)} از ${SubscriptionManager.FREE_AI_LIFETIME_LIMIT} پیام رایگان اولیه باقی مانده است."
+                "${SubscriptionManager.remainingFreeLifetime(this)} از ${SubscriptionManager.FREE_AI_LIFETIME_LIMIT} پیام اولیه رایگان باقی مانده است."
             }
     }
 
