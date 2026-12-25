@@ -22,6 +22,21 @@ class ProductPerformanceAnalyzerTest {
         assertEquals(240.0, result.knownGrossProfit, 0.0)
     }
 
+    @Test fun groupsProductNamesIgnoringLatinLetterCase() {
+        val result = ProductPerformanceAnalyzer.analyze(listOf(
+            sale("Widget", 120.0, 60.0, 2.0),
+            sale("widget", 80.0, 40.0, 1.0),
+            sale("  WIDGET  ", 50.0, 25.0, 1.0)
+        ))
+        val item = result.products.single()
+        assertEquals("Widget", item.name)
+        assertEquals(250.0, item.revenue, 0.0)
+        assertEquals(125.0, item.costOfGoods!!, 0.0)
+        assertEquals(125.0, item.grossProfit!!, 0.0)
+        assertEquals(4.0, item.quantity, 0.0)
+        assertEquals(3, item.salesCount)
+    }
+
     @Test fun missingOrZeroCostIsNotPresentedAsReliableProfit() {
         val result = ProductPerformanceAnalyzer.analyze(listOf(
             sale("کالای نامشخص", 200.0, 0.0, 1.0),
