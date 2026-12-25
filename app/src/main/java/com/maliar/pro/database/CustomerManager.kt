@@ -36,7 +36,9 @@ class CustomerManager(context: Context) {
         customer?.let { summarize(it, entries) }
     }
 
-    suspend fun getEntriesList(customerId: Long): List<CustomerLedgerEntry> = dao.getEntriesList(customerId)\n\n    suspend fun getBalancesList(): List<CustomerBalance> {
+    suspend fun getEntriesList(customerId: Long): List<CustomerLedgerEntry> = dao.getEntriesList(customerId)
+
+    suspend fun getBalancesList(): List<CustomerBalance> {
         val customers = getAll().first()
         return customers.map { customer -> summarize(customer, dao.getEntriesList(customer.id)) }
     }
