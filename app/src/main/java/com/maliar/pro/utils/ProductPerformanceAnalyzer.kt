@@ -1,6 +1,7 @@
 package com.maliar.pro.utils
 
 import com.maliar.pro.database.Income
+import java.util.Locale
 
 /** Aggregates product sales without allocating general business expenses to individual products. */
 object ProductPerformanceAnalyzer {
@@ -24,9 +25,14 @@ object ProductPerformanceAnalyzer {
     )
 
     fun analyze(incomes: List<Income>): Summary {
+        // Use a locale-independent key so Widget/widget are one product on every device.
+        // Keep the first non-blank spelling as the display name.
         val rows = incomes.filter { it.isProductSale && it.amount > 0.0 }
-            .groupBy { it.productName.trim().ifBlank { "کالای بدون نام" } }
-        val products = rows.map { (name, sales) ->
+            .groupBy {
+                it.productName.trim().ifBlank { "کالای بدون نام" }.lowercase(Locale.ROOT)
+            }
+        val products = rows.values.map { sales ->
+            val name = sales.first().productName.trim().ifBlank { "کالای بدون نام" }
             val knownCostSales = sales.filter { it.costOfGoods > 0.0 }
             val hasCompleteCost = knownCostSales.size == sales.size
             val revenue = sales.sumOf { it.amount }
