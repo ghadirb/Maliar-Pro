@@ -63,7 +63,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:background="@drawable/bg_card"
+            android:background="@color/surface"
             android:gravity="center"
             android:minHeight="76dp"
             android:padding="16dp"
