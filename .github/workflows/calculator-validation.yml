@@ -1,0 +1,36 @@
+name: Calculator validation
+
+on:
+  push:
+    branches:
+      - feat/in-app-calculator-premium-foundation
+  pull_request:
+    branches:
+      - codex/customer-ledger-business-insights
+
+permissions:
+  contents: read
+
+jobs:
+  android-debug:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [direct, bazaar, myket]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Run unit tests and assemble debug APK
+        run: |
+          ./gradlew test${{ matrix.store }}DebugUnitTest assemble${{ matrix.store }}Debug --stacktrace
