@@ -30,7 +30,7 @@ object CalculatorEngine {
             .replace("٣", "3").replace("٤", "4").replace("٥", "5")
             .replace("٦", "6").replace("٧", "7").replace("٨", "8")
             .replace("٩", "9")
-            .replace(",", "").replace("٬", "").replace(" ", "")
+            .replace("٫", ".").replace(",", "").replace("٬", "").replace(" ", "")
         require(normalized.isNotEmpty()) { "هر دو مقدار را وارد کنید" }
         return normalized.toBigDecimal()
     }
