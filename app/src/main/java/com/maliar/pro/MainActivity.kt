@@ -103,6 +103,9 @@ class MainActivity : AppCompatActivity() {
         // to load here at startup anymore.
 
         setupNavigation()
+        binding.calculatorFab.setOnClickListener {
+            startActivity(Intent(this, com.maliar.pro.ui.tools.CalculatorActivity::class.java))
+        }
         ensureNotificationPermissions()
         // Deferred to after this frame is laid out (rather than called synchronously here)
         // since starting a BiometricPrompt fragment transaction before the Activity has
