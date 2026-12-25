@@ -50,7 +50,7 @@ object ProductPerformanceAnalyzer {
             revenueWithKnownCost = knownRows.sumOf { it.revenue },
             knownCostOfGoods = knownRows.sumOf { it.costOfGoods ?: 0.0 },
             knownGrossProfit = knownRows.sumOf { it.grossProfit ?: 0.0 },
-            salesWithoutRecordedCost = products.filter { it.grossProfit == null }.sumOf { it.salesCount }
+            salesWithoutRecordedCost = incomes.count { it.isProductSale && it.amount > 0.0 && it.costOfGoods <= 0.0 }
         )
     }
 }
