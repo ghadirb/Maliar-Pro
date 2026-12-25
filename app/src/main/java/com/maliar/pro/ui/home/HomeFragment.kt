@@ -147,6 +147,9 @@ class HomeFragment : Fragment() {
     }
 
     private fun setupClickListeners() {
+        binding.homeCalculatorButton.setOnClickListener {
+            startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.tools.CalculatorActivity::class.java))
+        }
         binding.homeNotificationButton.setOnClickListener { findNavController().navigate(R.id.remindersFragment) }
         binding.homeProfileButton.setOnClickListener { findNavController().navigate(R.id.profileFragment) }
 
