@@ -4,9 +4,8 @@ on:
   push:
     branches:
       - feat/in-app-calculator-premium-foundation
+  # Validate stacked feature PRs too, not only PRs targeting the integration branch.
   pull_request:
-    branches:
-      - codex/customer-ledger-business-insights
 
 permissions:
   contents: read
