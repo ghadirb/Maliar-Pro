@@ -21,7 +21,7 @@ import com.maliar.pro.database.Income
 import com.maliar.pro.database.ReminderEntity
 import com.maliar.pro.database.SmartReminderManager
 import com.maliar.pro.utils.AccountSpinnerHelper
-import com.maliar.pro.utils.CurrencyFormatter
+import com.maliar.pro.utils.CurrencyFormatter\nimport com.maliar.pro.utils.CustomerLedgerInsights
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -141,7 +141,7 @@ class CustomerLedgerFragment : Fragment() {
                         amount = value, description = note.text.toString().trim(), date = System.currentTimeMillis(),
                         category = "فروش نسیه", isProductSale = product.text.toString().trim().isNotBlank(),
                         productName = product.text.toString().trim(), costOfGoods = cost.text.toString().toDoubleOrNull() ?: 0.0
-                    ), note.text.toString().trim(), null)
+                    ), note.text.toString().trim(), dueDays.text.toString().toIntOrNull()?.coerceIn(1, 365)?.let { System.currentTimeMillis() + it * 24L * 60 * 60 * 1000 })
                 }
             }.show()
     }
