@@ -10,7 +10,6 @@ import androidx.appcompat.app.AppCompatActivity
 import com.maliar.pro.R
 import com.maliar.pro.databinding.ActivityCalculatorBinding
 import com.maliar.pro.utils.CalculatorEngine
-import java.math.BigDecimal
 
 class CalculatorActivity : AppCompatActivity() {
     private lateinit var binding: ActivityCalculatorBinding
@@ -35,6 +34,7 @@ class CalculatorActivity : AppCompatActivity() {
             binding.firstAmount.text?.clear()
             binding.secondAmount.text?.clear()
             binding.resultText.text = getString(R.string.calculator_result_placeholder)
+            history.clear()
             binding.historyText.text = ""
         }
         binding.copyButton.setOnClickListener {
