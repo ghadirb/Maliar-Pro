@@ -18,6 +18,10 @@ class CalculatorEngineTest {
         assertEquals(BigDecimal("750"), CalculatorEngine.calculate(BigDecimal("1000"), BigDecimal("25"), CalculatorEngine.Operation.DISCOUNT))
     }
 
+    @Test fun arabicIndicDecimalSeparatorIsParsed() {
+        assertEquals(BigDecimal("12.75"), CalculatorEngine.parseAmount("١٢٫٧٥"))
+    }
+
     @Test fun divisionByZeroIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             CalculatorEngine.calculate(BigDecimal("5"), BigDecimal.ZERO, CalculatorEngine.Operation.DIVIDE)
@@ -25,6 +29,6 @@ class CalculatorEngineTest {
     }
 
     @Test fun PersianDigitsAndSeparatorsAreParsed() {
-        assertEquals(BigDecimal("12345.5"), CalculatorEngine.parseAmount("۱۲٬۳۴۵٫۵".replace("٫", ".")))
+        assertEquals(BigDecimal("12345.5"), CalculatorEngine.parseAmount("۱۲٬۳۴۵٫۵"))
     }
 }
