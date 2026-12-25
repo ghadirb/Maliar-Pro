@@ -19,15 +19,20 @@ object CustomerLedgerInsights {
 
     fun analyze(entries: List<CustomerLedgerEntry>, now: Long, dueSoonDays: Int = 7): AgingSummary {
         val open = mutableListOf<OpenAmount>()
+        // Credits that exceed the currently open debt remain available for future sales.
+        var unappliedCredit = 0.0
         entries.sortedWith(compareBy<CustomerLedgerEntry> { it.date }.thenBy { it.id }).forEach { entry ->
             when (entry.type) {
                 CustomerLedgerType.CREDIT_SALE -> if (entry.amount > 0.0) {
-                    open += OpenAmount(entry.amount, entry.dueDate)
+                    val appliedCredit = minOf(entry.amount, unappliedCredit)
+                    unappliedCredit -= appliedCredit
+                    val remainingSale = entry.amount - appliedCredit
+                    if (remainingSale > 0.0) open += OpenAmount(remainingSale, entry.dueDate)
                 }
-                CustomerLedgerType.PAYMENT -> reduceOldest(open, entry.amount)
+                CustomerLedgerType.PAYMENT -> unappliedCredit += reduceOldest(open, entry.amount)
                 CustomerLedgerType.ADJUSTMENT -> {
                     if (entry.amount > 0.0) open += OpenAmount(entry.amount, null)
-                    else if (entry.amount < 0.0) reduceOldest(open, -entry.amount)
+                    else if (entry.amount < 0.0) unappliedCredit += reduceOldest(open, -entry.amount)
                 }
             }
         }
@@ -41,7 +46,8 @@ object CustomerLedgerInsights {
         )
     }
 
-    private fun reduceOldest(open: MutableList<OpenAmount>, amount: Double) {
+    /** Returns the portion of a credit that could not be matched to an open debt. */
+    private fun reduceOldest(open: MutableList<OpenAmount>, amount: Double): Double {
         var remaining = amount.coerceAtLeast(0.0)
         for (index in open.indices) {
             if (remaining <= 0.0) break
@@ -50,6 +56,7 @@ object CustomerLedgerInsights {
             open[index] = lot.copy(amount = lot.amount - applied)
             remaining -= applied
         }
+        return remaining
     }
 
     private const val DAY_MS = 24L * 60L * 60L * 1000L
