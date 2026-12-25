@@ -34,3 +34,11 @@ jobs:
       - name: Run unit tests and assemble debug APK
         run: |
           ./gradlew test${{ matrix.store }}DebugUnitTest assemble${{ matrix.store }}Debug --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: maliar-${{ matrix.store }}-debug-apk
+          path: app/build/outputs/apk/${{ matrix.store }}/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
