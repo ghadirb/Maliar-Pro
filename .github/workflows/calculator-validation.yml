@@ -1,0 +1,50 @@
+name: Calculator validation
+
+on:
+  push:
+    branches:
+      - feat/in-app-calculator-premium-foundation
+  pull_request:
+    branches:
+      - codex/customer-ledger-business-insights
+
+permissions:
+  contents: read
+
+jobs:
+  android-debug:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - store: direct
+            task_flavor: Direct
+          - store: bazaar
+            task_flavor: Bazaar
+          - store: myket
+            task_flavor: Myket
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Run unit tests and assemble debug APK
+        run: |
+          ./gradlew test${{ matrix.task_flavor }}DebugUnitTest assemble${{ matrix.task_flavor }}Debug --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: maliar-${{ matrix.store }}-debug-apk
+          path: app/build/outputs/apk/${{ matrix.store }}/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
