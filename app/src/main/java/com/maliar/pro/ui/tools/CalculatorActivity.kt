@@ -73,6 +73,7 @@ class CalculatorActivity : AppCompatActivity() {
             binding.historyText.text = history.joinToString("\n")
             historyPrefs.edit().putString("items", history.joinToString("\n")).apply()
         } catch (error: Exception) {
+            binding.resultText.text = getString(R.string.calculator_result_placeholder)
             val message = error.message?.takeIf { it.isNotBlank() } ?: getString(R.string.calculator_invalid_input)
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
