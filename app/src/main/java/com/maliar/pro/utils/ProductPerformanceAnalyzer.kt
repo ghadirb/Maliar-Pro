@@ -3,7 +3,7 @@ package com.maliar.pro.utils
 import com.maliar.pro.database.Income
 import java.util.Locale
 
-/** Aggregates product sales without allocating general business expenses to individual products. */
+/** Aggregates named product sales without allocating general business expenses to products. */
 object ProductPerformanceAnalyzer {
     data class ProductSummary(
         val name: String,
@@ -21,18 +21,19 @@ object ProductPerformanceAnalyzer {
         val revenueWithKnownCost: Double,
         val knownCostOfGoods: Double,
         val knownGrossProfit: Double,
-        val salesWithoutRecordedCost: Int
+        val salesWithoutRecordedCost: Int,
+        val unclassifiedSalesCount: Int,
+        val unclassifiedRevenue: Double
     )
 
     fun analyze(incomes: List<Income>): Summary {
-        // Use a locale-independent key so Widget/widget are one product on every device.
-        // Keep the first non-blank spelling as the display name.
-        val rows = incomes.filter { it.isProductSale && it.amount > 0.0 }
-            .groupBy {
-                it.productName.trim().ifBlank { "کالای بدون نام" }.lowercase(Locale.ROOT)
-            }
+        val productSales = incomes.filter { it.isProductSale && it.amount > 0.0 }
+        // Blank product names cannot safely identify a product; keep them in an
+        // unclassified bucket rather than merging unrelated goods into one item.
+        val namedSales = productSales.filter { it.productName.isNotBlank() }
+        val rows = namedSales.groupBy { it.productName.trim().lowercase(Locale.ROOT) }
         val products = rows.values.map { sales ->
-            val name = sales.first().productName.trim().ifBlank { "کالای بدون نام" }
+            val name = sales.first().productName.trim()
             val knownCostSales = sales.filter { it.costOfGoods > 0.0 }
             val hasCompleteCost = knownCostSales.size == sales.size
             val revenue = sales.sumOf { it.amount }
@@ -50,13 +51,16 @@ object ProductPerformanceAnalyzer {
         }.sortedWith(compareByDescending<ProductSummary> { it.revenue }.thenBy { it.name })
 
         val knownRows = products.filter { it.grossProfit != null }
+        val unnamedSales = productSales.filter { it.productName.isBlank() }
         return Summary(
             products = products,
-            totalProductRevenue = products.sumOf { it.revenue },
+            totalProductRevenue = productSales.sumOf { it.amount },
             revenueWithKnownCost = knownRows.sumOf { it.revenue },
             knownCostOfGoods = knownRows.sumOf { it.costOfGoods ?: 0.0 },
             knownGrossProfit = knownRows.sumOf { it.grossProfit ?: 0.0 },
-            salesWithoutRecordedCost = incomes.count { it.isProductSale && it.amount > 0.0 && it.costOfGoods <= 0.0 }
+            salesWithoutRecordedCost = productSales.count { it.costOfGoods <= 0.0 },
+            unclassifiedSalesCount = unnamedSales.size,
+            unclassifiedRevenue = unnamedSales.sumOf { it.amount }
         )
     }
 }
