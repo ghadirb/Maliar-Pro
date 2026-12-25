@@ -22,6 +22,7 @@ import com.maliar.pro.database.ReminderEntity
 import com.maliar.pro.database.SmartReminderManager
 import com.maliar.pro.utils.AccountSpinnerHelper
 import com.maliar.pro.utils.CurrencyFormatter
+import com.maliar.pro.utils.CustomerLedgerInsights
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -65,6 +66,20 @@ class CustomerLedgerFragment : Fragment() {
                     .sortedWith(compareByDescending<com.maliar.pro.database.CustomerBalance> { it.balance.coerceAtLeast(0.0) }
                         .thenBy { it.customer.name })
                 rows.removeAllViews()
+                val now = System.currentTimeMillis()
+                val aging = balances.map { item ->
+                    item to CustomerLedgerInsights.analyze(manager.getEntriesList(item.customer.id), now)
+                }
+                val overdueCustomers = aging.filter { it.second.overdue > 0.0 }
+                val totalOverdue = overdueCustomers.sumOf { it.second.overdue }
+                val dueSoon = aging.sumOf { it.second.dueSoon }
+                rows.addView(note("گزارش پیگیری مطالبات\nسررسیدگذشته: ${CurrencyFormatter.format(totalOverdue)} · ${overdueCustomers.size} مشتری\nسررسید ۷ روز آینده: ${CurrencyFormatter.format(dueSoon)}"))
+                if (overdueCustomers.isNotEmpty()) {
+                    rows.addView(note("بدهکاران دارای سررسید گذشته"))
+                    overdueCustomers.sortedByDescending { it.second.overdue }.take(3).forEach { (item, insight) ->
+                        rows.addView(note("${item.customer.name}: ${CurrencyFormatter.format(insight.overdue)}"))
+                    }
+                }
                 if (balances.isEmpty()) {
                     rows.addView(note("هنوز مشتری ثبت نشده است."))
                 } else balances.forEach { item ->
@@ -131,8 +146,9 @@ class CustomerLedgerFragment : Fragment() {
         val amount = field("مبلغ فروش")
         val product = field("نام کالا (اختیاری؛ برای کسر موجودی)")
         val cost = field("بهای تمام‌شده (اختیاری)")
+        val dueDays = field("مهلت پرداخت به روز (اختیاری؛ مثلاً ۷)")
         val note = field("یادداشت")
-        box.addView(amount); box.addView(product); box.addView(cost); box.addView(note)
+        box.addView(amount); box.addView(product); box.addView(cost); box.addView(dueDays); box.addView(note)
         AlertDialog.Builder(requireContext()).setTitle("فروش نسیه به ${customer.name}").setView(box)
             .setNegativeButton("لغو", null).setPositiveButton("ثبت") { _, _ ->
                 val value = amount.text.toString().toDoubleOrNull() ?: 0.0
@@ -141,7 +157,7 @@ class CustomerLedgerFragment : Fragment() {
                         amount = value, description = note.text.toString().trim(), date = System.currentTimeMillis(),
                         category = "فروش نسیه", isProductSale = product.text.toString().trim().isNotBlank(),
                         productName = product.text.toString().trim(), costOfGoods = cost.text.toString().toDoubleOrNull() ?: 0.0
-                    ), note.text.toString().trim(), null)
+                    ), note.text.toString().trim(), dueDays.text.toString().toIntOrNull()?.coerceIn(1, 365)?.let { System.currentTimeMillis() + it * 24L * 60 * 60 * 1000 })
                 }
             }.show()
     }
