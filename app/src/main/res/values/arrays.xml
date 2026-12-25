@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="calculator_operations">
+        <item>جمع (+)</item>
+        <item>تفریق (−)</item>
+        <item>ضرب (×)</item>
+        <item>تقسیم (÷)</item>
+        <item>محاسبه درصد از مبلغ</item>
+        <item>محاسبه مبلغ پس از تخفیف</item>
+    </string-array>
+</resources>
