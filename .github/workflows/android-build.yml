@@ -54,7 +54,7 @@ jobs:
           echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/maliar-release.jks"
 
       - name: Build release APK and AAB
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         env:
           KEYSTORE_STORE_FILE: ${{ runner.temp }}/maliar-release.jks
           KEYSTORE_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
@@ -69,7 +69,7 @@ jobs:
           ./gradlew ":app:assemble${flavor}Release" ":app:bundle${flavor}Release" --no-daemon
 
       - name: Print artifact and signing fingerprints
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         run: |
           set -e
           apk="app/build/outputs/apk/${{ matrix.store }}/release/"*.apk
@@ -78,14 +78,14 @@ jobs:
           "$apksigner" verify --verbose --print-certs $apk
 
       - name: Upload release APK
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         uses: actions/upload-artifact@v4
         with:
           name: maliar-${{ matrix.store }}-release-apk
           path: app/build/outputs/apk/${{ matrix.store }}/release/*.apk
 
       - name: Upload release AAB
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         uses: actions/upload-artifact@v4
         with:
           name: maliar-${{ matrix.store }}-release-aab
