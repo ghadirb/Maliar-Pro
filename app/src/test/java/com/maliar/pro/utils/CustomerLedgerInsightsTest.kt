@@ -34,6 +34,19 @@ class CustomerLedgerInsightsTest {
         assertEquals(70.0, result.dueSoon, 0.0)
     }
 
+    @Test fun unappliedCreditOffsetsFutureCreditSales() {
+        val now = 10L * DAY
+        val result = CustomerLedgerInsights.analyze(listOf(
+            CustomerLedgerEntry(customerId = 1, type = CustomerLedgerType.ADJUSTMENT, amount = -120.0, date = DAY),
+            CustomerLedgerEntry(customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 100.0, date = 2L * DAY, dueDate = 5L * DAY),
+            CustomerLedgerEntry(customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 80.0, date = 3L * DAY, dueDate = 9L * DAY)
+        ), now)
+
+        assertEquals(60.0, result.outstanding, 0.0)
+        assertEquals(60.0, result.overdue, 0.0)
+        assertEquals(0.0, result.dueSoon, 0.0)
+    }
+
     @Test fun salesWithoutDueDateAreNotReportedAsOverdue() {
         val result = CustomerLedgerInsights.analyze(listOf(
             CustomerLedgerEntry(customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 90.0, date = 1L, dueDate = null)
