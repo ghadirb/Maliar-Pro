@@ -17,7 +17,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        store: [direct, bazaar, myket]
+        include:
+          - store: direct
+            task_flavor: Direct
+          - store: bazaar
+            task_flavor: Bazaar
+          - store: myket
+            task_flavor: Myket
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,7 +39,7 @@ jobs:
 
       - name: Run unit tests and assemble debug APK
         run: |
-          ./gradlew test${{ matrix.store }}DebugUnitTest assemble${{ matrix.store }}Debug --stacktrace
+          ./gradlew test${{ matrix.task_flavor }}DebugUnitTest assemble${{ matrix.task_flavor }}Debug --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
