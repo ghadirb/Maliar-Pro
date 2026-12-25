@@ -25,7 +25,7 @@
         android:layout_marginBottom="12dp"
         android:contentDescription="باز کردن ماشین‌حساب"
         android:src="@android:drawable/ic_menu_edit"
-        app:backgroundTint="@color/colorPrimary"
+        app:backgroundTint="@color/primary"
         app:tint="@android:color/white"
         app:layout_constraintBottom_toTopOf="@id/bottom_navigation"
         app:layout_constraintEnd_toEndOf="parent" />
