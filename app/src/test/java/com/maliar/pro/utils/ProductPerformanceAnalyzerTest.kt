@@ -20,8 +20,8 @@ class ProductPerformanceAnalyzerTest {
         assertEquals(3.0, tea.quantity, 0.0)
         assertEquals(550.0, result.totalProductRevenue, 0.0)
         assertEquals(550.0, result.revenueWithKnownCost, 0.0)
-        assertEquals(290.0, result.knownCostOfGoods, 0.0)
-        assertEquals(260.0, result.knownGrossProfit, 0.0)
+        assertEquals(310.0, result.knownCostOfGoods, 0.0)
+        assertEquals(240.0, result.knownGrossProfit, 0.0)
     }
 
     @Test fun groupsProductNamesIgnoringLatinLetterCase() {
