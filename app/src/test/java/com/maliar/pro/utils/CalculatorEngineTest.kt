@@ -6,16 +6,20 @@ import org.junit.Test
 import java.math.BigDecimal
 
 class CalculatorEngineTest {
+    private fun assertDecimalEquals(expected: String, actual: BigDecimal) {
+        assertEquals(0, BigDecimal(expected).compareTo(actual))
+    }
+
     @Test fun basicArithmeticUsesDecimalPrecision() {
-        assertEquals(BigDecimal("12.5"), CalculatorEngine.calculate(BigDecimal("10"), BigDecimal("2.5"), CalculatorEngine.Operation.ADD))
-        assertEquals(BigDecimal("7.5"), CalculatorEngine.calculate(BigDecimal("10"), BigDecimal("2.5"), CalculatorEngine.Operation.SUBTRACT))
-        assertEquals(BigDecimal("25.0"), CalculatorEngine.calculate(BigDecimal("10"), BigDecimal("2.5"), CalculatorEngine.Operation.MULTIPLY))
+        assertDecimalEquals("12.5", CalculatorEngine.calculate(BigDecimal("10"), BigDecimal("2.5"), CalculatorEngine.Operation.ADD))
+        assertDecimalEquals("7.5", CalculatorEngine.calculate(BigDecimal("10"), BigDecimal("2.5"), CalculatorEngine.Operation.SUBTRACT))
+        assertDecimalEquals("25.0", CalculatorEngine.calculate(BigDecimal("10"), BigDecimal("2.5"), CalculatorEngine.Operation.MULTIPLY))
     }
 
     @Test fun divisionAndPercentOperationsWork() {
-        assertEquals(BigDecimal("3.33333333"), CalculatorEngine.calculate(BigDecimal("10"), BigDecimal("3"), CalculatorEngine.Operation.DIVIDE))
-        assertEquals(BigDecimal("250"), CalculatorEngine.calculate(BigDecimal("1000"), BigDecimal("25"), CalculatorEngine.Operation.PERCENT_OF))
-        assertEquals(BigDecimal("750"), CalculatorEngine.calculate(BigDecimal("1000"), BigDecimal("25"), CalculatorEngine.Operation.DISCOUNT))
+        assertDecimalEquals("3.33333333", CalculatorEngine.calculate(BigDecimal("10"), BigDecimal("3"), CalculatorEngine.Operation.DIVIDE))
+        assertDecimalEquals("250", CalculatorEngine.calculate(BigDecimal("1000"), BigDecimal("25"), CalculatorEngine.Operation.PERCENT_OF))
+        assertDecimalEquals("750", CalculatorEngine.calculate(BigDecimal("1000"), BigDecimal("25"), CalculatorEngine.Operation.DISCOUNT))
     }
 
     @Test fun arabicIndicDecimalSeparatorIsParsed() {
