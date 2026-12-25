@@ -32,4 +32,17 @@
     <string name="reminder_time">زمان یادآوری</string>
     <string name="add_reminder">افزودن یادآوری</string>
     <string name="call_with">تماس با</string>
+
+    <string name="calculator_title">ماشین‌حساب مالی</string>
+    <string name="calculator_description">محاسبات روزمره‌ات را بدون خروج از مالیار انجام بده. اعداد فارسی و انگلیسی پشتیبانی می‌شوند.</string>
+    <string name="calculator_first_value">مبلغ یا عدد اول</string>
+    <string name="calculator_second_value">مبلغ یا عدد دوم / درصد</string>
+    <string name="calculator_calculate">محاسبه</string>
+    <string name="calculator_result_placeholder">نتیجه محاسبه</string>
+    <string name="calculator_copy">کپی نتیجه</string>
+    <string name="calculator_clear">پاک کردن</string>
+    <string name="calculator_history_title">تاریخچه همین نشست</string>
+    <string name="calculator_nothing_to_copy">ابتدا یک محاسبه انجام بدهید.</string>
+    <string name="calculator_copied">نتیجه کپی شد.</string>
+    <string name="calculator_invalid_input">مقدار واردشده معتبر نیست.</string>
 </resources>
