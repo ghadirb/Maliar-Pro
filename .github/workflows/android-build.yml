@@ -17,8 +17,8 @@ on:
         options: [direct, bazaar, myket, all]
   push:
     branches: [main, master, develop]
+  # Run Android validation for PRs targeting feature branches as well as release branches.
   pull_request:
-    branches: [main, master, develop]
 
 jobs:
   build:
