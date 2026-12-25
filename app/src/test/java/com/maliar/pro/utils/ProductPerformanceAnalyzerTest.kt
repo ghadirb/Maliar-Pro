@@ -37,6 +37,19 @@ class ProductPerformanceAnalyzerTest {
         assertEquals(3, item.salesCount)
     }
 
+    @Test fun keepsUnnamedSalesOutOfProductRankingAndReportsThemSeparately() {
+        val result = ProductPerformanceAnalyzer.analyze(listOf(
+            sale("", 200.0, 70.0, 2.0),
+            sale("   ", 100.0, 30.0, 1.0),
+            sale("چای", 150.0, 80.0, 1.0)
+        ))
+        assertEquals(1, result.products.size)
+        assertEquals("چای", result.products.single().name)
+        assertEquals(450.0, result.totalProductRevenue, 0.0)
+        assertEquals(2, result.unclassifiedSalesCount)
+        assertEquals(300.0, result.unclassifiedRevenue, 0.0)
+    }
+
     @Test fun missingOrZeroCostIsNotPresentedAsReliableProfit() {
         val result = ProductPerformanceAnalyzer.analyze(listOf(
             sale("کالای نامشخص", 200.0, 0.0, 1.0),
