@@ -72,11 +72,14 @@ class FinancialInsightsFragment : Fragment() {
     private fun renderProductPerformance(periodIncomes: List<com.maliar.pro.database.Income>) {
         val summary = ProductPerformanceAnalyzer.analyze(periodIncomes)
         box.addView(title("عملکرد کالاها").apply { textSize = 18f; setPadding(0, 18, 0, 4) })
-        if (summary.products.isEmpty()) {
+        if (summary.totalProductRevenue <= 0.0) {
             box.addView(note("در این دوره فروش کالایی ثبت نشده است."))
             return
         }
         box.addView(note("فروش کالا: ${CurrencyFormatter.format(summary.totalProductRevenue)} · سود ناخالص قابل‌محاسبه: ${CurrencyFormatter.format(summary.knownGrossProfit)}"))
+        if (summary.unclassifiedSalesCount > 0) {
+            box.addView(note("${summary.unclassifiedSalesCount} فروش با نام کالای خالی ثبت شده و از رتبه‌بندی کالاها کنار گذاشته شده است؛ مبلغ آن‌ها: ${CurrencyFormatter.format(summary.unclassifiedRevenue)}."))
+        }
         if (summary.salesWithoutRecordedCost > 0) box.addView(note("${summary.salesWithoutRecordedCost} ردیف فروش، بهای تمام‌شدهٔ کامل ندارد؛ سود آن‌ها محاسبه نشده است."))
         summary.products.maxByOrNull { it.quantity }?.let {
             box.addView(note("پرفروش‌ترین از نظر تعداد: ${it.name} · ${formatQuantity(it.quantity)} واحد"))
