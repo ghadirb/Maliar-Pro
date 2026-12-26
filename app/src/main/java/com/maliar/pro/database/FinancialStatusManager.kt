@@ -132,6 +132,20 @@ class FinancialStatusManager(context: Context) {
         }
     }
 
+    /**
+     * Strict counterpart for multi-record accounting operations that already run inside
+     * a Room transaction. A missing account retains the legacy unlinked/deleted-account
+     * behavior, but a database read/write failure is allowed to escape so the caller's
+     * transaction can roll back its ledger entry as well.
+     */
+    suspend fun adjustAssetBalanceStrict(accountId: Long?, delta: Double) {
+        if (accountId == null || delta == 0.0) return
+        val asset = financialDao.getAssetById(accountId) ?: return
+        financialDao.updateAsset(
+            asset.copy(value = asset.value + delta, updatedAt = System.currentTimeMillis())
+        )
+    }
+
     suspend fun deleteAsset(asset: Asset) {
         financialDao.deleteAsset(asset)
     }
