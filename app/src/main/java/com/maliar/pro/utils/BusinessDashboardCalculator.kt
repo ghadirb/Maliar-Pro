@@ -72,8 +72,9 @@ object BusinessDashboardCalculator {
     ): BusinessDashboardSummary {
         require(lookbackDays > 0) { "Lookback days must be positive" }
         require(targetCoverDays > 0) { "Target cover days must be positive" }
-        val periodSales = incomes.filter { it.isProductSale && it.date >= periodStart }
-        val periodServiceRevenue = incomes.filter { !it.isProductSale && it.date >= periodStart }.sumOf { it.amount }
+        val periodIncomes = incomes.filter { it.date >= periodStart && it.date <= asOfMillis }
+        val periodSales = periodIncomes.filter { it.isProductSale }
+        val periodServiceRevenue = periodIncomes.filter { !it.isProductSale }.sumOf { it.amount }
         val knownCostProductSales = periodSales.filter { it.costOfGoods.isFinite() && it.costOfGoods > 0.0 }
         val periodKnownGrossProfit = knownCostProductSales.sumOf { it.amount - it.costOfGoods }
         val periodExpenseTotal = expenses.filter { it.date >= periodStart && it.date <= asOfMillis }.sumOf { it.amount }
