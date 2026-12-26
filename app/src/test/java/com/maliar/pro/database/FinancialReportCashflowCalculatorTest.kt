@@ -38,6 +38,7 @@ class FinancialReportCashflowCalculatorTest {
             periodIncomes = listOf(creditSale, cashIncome),
             periodEntries = entries,
             periodReturns = listOf(returned),
+            allEntries = entries,
             allEntriesAsOfEnd = entries
         )
 
@@ -66,6 +67,7 @@ class FinancialReportCashflowCalculatorTest {
             periodIncomes = emptyList(),
             periodEntries = emptyList(),
             periodReturns = emptyList(),
+            allEntries = entries,
             allEntriesAsOfEnd = entries
         )
 
@@ -87,6 +89,7 @@ class FinancialReportCashflowCalculatorTest {
             periodIncomes = listOf(sale),
             periodEntries = emptyList(),
             periodReturns = emptyList(),
+            allEntries = listOf(entry),
             allEntriesAsOfEnd = listOf(entry)
         )
 
