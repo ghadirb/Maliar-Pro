@@ -84,15 +84,19 @@ class ProductReturnManager(context: Context) {
                 )
             )
 
-            if (customerEntry != null && calculation.receivableReduction > 0.0) {
+            if (customerEntry != null) {
                 customerDao.insertEntry(
                     CustomerLedgerEntry(
                         customerId = customerEntry.customerId,
                         type = CustomerLedgerType.RETURN,
                         amount = calculation.receivableReduction,
                         date = now,
-                        note = "برگشت ${sale.productName} از فروش شماره $saleIncomeId" +
-                            note.trim().takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
+                        note = buildString {
+                            append("برگشت ${sale.productName} از فروش شماره $saleIncomeId")
+                            if (calculation.cashRefund > 0.0) append(" · بازپرداخت نقدی: ${com.maliar.pro.utils.CurrencyFormatter.format(calculation.cashRefund)}")
+                            if (calculation.nonCashOffset > 0.0) append(" · بخش غیرنقدی برگشت: ${com.maliar.pro.utils.CurrencyFormatter.format(calculation.nonCashOffset)}")
+                            note.trim().takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                        },
                         linkedIncomeId = saleIncomeId
                     )
                 )
