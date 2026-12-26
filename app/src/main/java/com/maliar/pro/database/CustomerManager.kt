@@ -120,6 +120,7 @@ class CustomerManager(context: Context) {
             }
             CustomerLedgerType.PAYMENT -> accounts.adjustAssetBalanceStrict(entry.accountId, -entry.amount)
             CustomerLedgerType.ADJUSTMENT -> Unit
+            CustomerLedgerType.RETURN -> error("A product return ledger entry cannot be deleted separately")
         }
         dao.deleteEntry(entry)
         touch(entry.customerId)
