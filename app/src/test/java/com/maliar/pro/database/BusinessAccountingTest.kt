@@ -15,4 +15,30 @@ class BusinessAccountingTest {
         assertEquals(60_000.0, sale.profit, 0.0)
         assertEquals(10_000.0, sale.listPrice - sale.amount, 0.0)
     }
+
+    @Test fun `manual inventory adjustment adds and removes stock`() {
+        assertEquals(12.5, InventoryAdjustmentCalculator.apply(10.0, 2.5), 0.0)
+        assertEquals(7.0, InventoryAdjustmentCalculator.apply(10.0, -3.0), 0.0)
+    }
+
+    @Test fun `manual inventory adjustment rejects negative resulting stock`() {
+        try {
+            InventoryAdjustmentCalculator.apply(2.0, -3.0)
+            throw AssertionError("Expected a negative stock adjustment to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: inventory cannot become negative.
+        }
+    }
+
+    @Test fun `manual inventory adjustment rejects zero and non-finite deltas`() {
+        listOf(0.0, Double.NaN, Double.POSITIVE_INFINITY).forEach { delta ->
+            try {
+                InventoryAdjustmentCalculator.apply(2.0, delta)
+                throw AssertionError("Expected invalid delta to be rejected")
+            } catch (_: IllegalArgumentException) {
+                // Expected.
+            }
+        }
+    }
+
 }

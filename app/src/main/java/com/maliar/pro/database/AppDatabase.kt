@@ -15,9 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
                MealPlan::class, MealPlanEntry::class, UserFoodPrice::class, MarketRateHistory::class,
                MonthlyBudget::class, PeriodicPayment::class, MarketProduct::class,
                MarketPriceQuote::class, ProductPurchase::class, MarketSource::class,
-               BusinessTransaction::class, ProductInventory::class, GoldTransaction::class, GoldPriceAlert::class,
+               BusinessTransaction::class, ProductInventory::class, InventoryAdjustment::class, GoldTransaction::class, GoldPriceAlert::class,
                Customer::class, CustomerLedgerEntry::class],
-    version = 28,
+    version = 29,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -357,6 +357,12 @@ abstract class AppDatabase : RoomDatabase() {
                 database.execSQL("ALTER TABLE product_inventory ADD COLUMN minimumStock REAL NOT NULL DEFAULT 0.0")
             }
         }
+        /** Stores an audit trail for manual stock corrections without changing existing rows. */
+        private val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS inventory_adjustments (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, productName TEXT NOT NULL, quantityDelta REAL NOT NULL, reason TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+            }
+        }
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -371,7 +377,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "maliar_pro_database"
-                ).addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
+                ).addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29)
                  .fallbackToDestructiveMigration()
                  .build()
                 INSTANCE = instance

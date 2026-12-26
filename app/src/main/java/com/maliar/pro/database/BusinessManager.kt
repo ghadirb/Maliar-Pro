@@ -1,6 +1,7 @@
 package com.maliar.pro.database
 
 import android.content.Context
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 
 /** Coordinates stock with cash movements. Purchases are inventory assets, never expenses. */
@@ -12,6 +13,36 @@ class BusinessManager(context: Context) {
 
     fun getInventory(): Flow<List<ProductInventory>> = dao.getInventory()
     fun getTransactions(): Flow<List<BusinessTransaction>> = dao.getAllTransactions()
+
+    suspend fun getInventoryAdjustmentHistory(productName: String): List<InventoryAdjustment> =
+        dao.getInventoryAdjustments(productName.trim())
+
+    suspend fun getRecentInventoryAdjustments(limit: Int = 30): List<InventoryAdjustment> =
+        dao.getRecentInventoryAdjustments(limit.coerceIn(1, 200))
+
+    /** Applies a manual stock correction and writes its audit record in the same DB transaction. */
+    suspend fun adjustStockManually(name: String, quantityDelta: Double, reason: String) {
+        val normalizedName = name.trim()
+        val normalizedReason = reason.trim()
+        require(normalizedName.isNotEmpty()) { "Product name is required" }
+        require(quantityDelta.isFinite() && quantityDelta != 0.0) { "A finite, non-zero quantity change is required" }
+        require(normalizedReason.isNotEmpty()) { "Adjustment reason is required" }
+        database.withTransaction {
+            val current = dao.getInventoryItem(normalizedName) ?: ProductInventory(normalizedName)
+            val newQuantity = InventoryAdjustmentCalculator.apply(current.quantity, quantityDelta)
+            dao.insertInventoryIfAbsent(ProductInventory(normalizedName))
+            dao.updateStockPreservingMinimumStock(
+                normalizedName, newQuantity, current.averageUnitCost, System.currentTimeMillis()
+            )
+            dao.insertInventoryAdjustment(
+                InventoryAdjustment(
+                    productName = normalizedName,
+                    quantityDelta = quantityDelta,
+                    reason = normalizedReason
+                )
+            )
+        }
+    }
 
     /** Zero disables the low-stock alert; negative values are rejected. */
     suspend fun setMinimumStock(name: String, minimumStock: Double) {

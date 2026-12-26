@@ -16,6 +16,7 @@ import com.maliar.pro.database.BusinessManager
 import com.maliar.pro.database.BusinessTransaction
 import com.maliar.pro.database.BusinessTransactionType
 import com.maliar.pro.database.ProductInventory
+import com.maliar.pro.database.InventoryAdjustment
 import com.maliar.pro.database.CustomerManager
 import com.maliar.pro.dialogs.BusinessTransactionDialog
 import com.maliar.pro.utils.BusinessDashboardCalculator
@@ -140,6 +141,14 @@ class BusinessTransactionListFragment : Fragment() {
                     text = "تنظیم"
                     setOnClickListener { editMinimumStock(product) }
                 })
+                row.addView(android.widget.Button(requireContext()).apply {
+                    text = "اصلاح"
+                    setOnClickListener { editStockAdjustment(product) }
+                })
+                row.addView(android.widget.Button(requireContext()).apply {
+                    text = "سوابق"
+                    setOnClickListener { showInventoryHistory(product) }
+                })
                 box.addView(row)
             }
         }
@@ -166,6 +175,70 @@ class BusinessTransactionListFragment : Fragment() {
             setTextColor(themeColor(R.color.text_secondary))
             setPadding(16, 12, 16, 4)
         })
+    }
+
+    private fun editStockAdjustment(product: ProductInventory) {
+        val quantityInput = android.widget.EditText(requireContext()).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or
+                android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+            hint = "مثبت برای افزایش، منفی برای کاهش"
+        }
+        val reasonInput = android.widget.EditText(requireContext()).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            hint = "دلیل اصلاح (مثلاً شمارش انبار)"
+        }
+        val fields = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 8, 48, 0)
+            addView(quantityInput)
+            addView(reasonInput)
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle("اصلاح موجودی · ${product.name}")
+            .setMessage("مقدار مثبت موجودی را افزایش می‌دهد و مقدار منفی آن را کاهش می‌دهد. موجودی نهایی نمی‌تواند منفی شود.")
+            .setView(fields)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ثبت اصلاح") { _, _ ->
+                fun normalize(raw: String) = raw.trim().map { digit ->
+                    when (digit) {
+                        in '۰'..'۹' -> ('0'.code + (digit.code - '۰'.code)).toChar()
+                        in '٠'..'٩' -> ('0'.code + (digit.code - '٠'.code)).toChar()
+                        '٫', '،' -> '.'
+                        else -> digit
+                    }
+                }.joinToString("")
+                val delta = normalize(quantityInput.text.toString()).toDoubleOrNull()
+                val reason = reasonInput.text.toString().trim()
+                if (delta == null || !delta.isFinite() || delta == 0.0 || reason.isBlank()) {
+                    android.widget.Toast.makeText(requireContext(), "مقدار غیرصفر و دلیل اصلاح را وارد کنید.", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        try {
+                            manager.adjustStockManually(product.name, delta, reason)
+                            android.widget.Toast.makeText(requireContext(), "موجودی اصلاح و در سوابق ثبت شد.", android.widget.Toast.LENGTH_SHORT).show()
+                        } catch (error: IllegalArgumentException) {
+                            android.widget.Toast.makeText(requireContext(), error.message ?: "مقدار اصلاح معتبر نیست.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showInventoryHistory(product: ProductInventory) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val history = manager.getInventoryAdjustmentHistory(product.name)
+            val message = if (history.isEmpty()) "برای این کالا هنوز اصلاح دستی ثبت نشده است." else history.joinToString("\n\n") { item ->
+                val sign = if (item.quantityDelta > 0) "+" else ""
+                "${sign}${plain(item.quantityDelta)} · ${item.reason}\n${dateFormat.format(Date(item.createdAt))}"
+            }
+            AlertDialog.Builder(requireContext())
+                .setTitle("سوابق اصلاح · ${product.name}")
+                .setMessage(message)
+                .setPositiveButton("بستن", null)
+                .show()
+        }
     }
 
     private fun editMinimumStock(product: ProductInventory) {
