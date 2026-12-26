@@ -1,5 +1,8 @@
 package com.maliar.pro.utils
 
+import com.maliar.pro.database.Income
+import com.maliar.pro.database.ProductReturn
+
 /**
  * Pure accounting calculation for returning part or all of a recorded product sale.
  *
@@ -9,6 +12,22 @@ package com.maliar.pro.utils
  * recorded separately rather than being mistaken for cash payments.
  */
 object ProductReturnCalculator {
+    /**
+     * Recognized revenue in an event-time window. A return belongs to the date it was
+     * processed, not the date of the original sale.
+     */
+    fun netRevenueBetween(
+        incomes: List<Income>,
+        returns: List<ProductReturn>,
+        startInclusive: Long,
+        endInclusive: Long
+    ): Double {
+        require(endInclusive >= startInclusive) { "End date must not precede start date" }
+        val income = incomes.filter { it.date in startInclusive..endInclusive }.sumOf { it.amount }
+        val reversed = returns.filter { it.date in startInclusive..endInclusive }.sumOf { it.revenueReversed }
+        return income - reversed
+    }
+
     data class Result(
         val returnedQuantity: Double,
         val revenueReversed: Double,
