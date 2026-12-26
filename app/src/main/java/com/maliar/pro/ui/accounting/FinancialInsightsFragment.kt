@@ -48,7 +48,7 @@ class FinancialInsightsFragment : Fragment() {
         val start = accounting.getFinancialPeriodStartMillis()
         val periodIncomes = incomes.filter { it.date >= start }
         val periodReturns = returns.filter { it.date >= start }
-        renderProductPerformance(periodIncomes, periodReturns)
+        renderProductPerformance(periodIncomes, periodReturns, incomes)
         val current = expenses.filter { it.date >= start }
         val previousStart = start - (System.currentTimeMillis() - start).coerceAtLeast(24L * 60 * 60 * 1000)
         val previous = expenses.filter { it.date in previousStart until start }
@@ -79,10 +79,11 @@ class FinancialInsightsFragment : Fragment() {
 
     private fun renderProductPerformance(
         periodIncomes: List<com.maliar.pro.database.Income>,
-        periodReturns: List<com.maliar.pro.database.ProductReturn>
+        periodReturns: List<com.maliar.pro.database.ProductReturn>,
+        allIncomes: List<com.maliar.pro.database.Income>
     ) {
         val periodSaleIds = periodIncomes.map { it.id }.toSet()
-        val summary = ProductPerformanceAnalyzer.analyze(periodIncomes, periodReturns, incomes)
+        val summary = ProductPerformanceAnalyzer.analyze(periodIncomes, periodReturns, allIncomes)
         box.addView(title("عملکرد کالاها").apply { textSize = 18f; setPadding(0, 18, 0, 4) })
         if (summary.totalProductRevenue <= 0.0) {
             if (periodReturns.isNotEmpty()) {
