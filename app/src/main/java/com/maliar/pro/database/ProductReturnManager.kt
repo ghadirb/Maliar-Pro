@@ -35,12 +35,18 @@ class ProductReturnManager(context: Context) {
             val alreadyReturnedQuantity = previousReturns.sumOf { it.quantity }
             val customerEntry = customerDao.getEntryByLinkedIncomeId(saleIncomeId)
             val customerEntries = customerEntry?.let { customerDao.getEntriesList(it.customerId) }.orEmpty()
-            val outstandingReceivable = if (customerEntry != null) {
-                com.maliar.pro.utils.CustomerLedgerCalculator.outstandingForSale(
-                    customerEntries, saleIncomeId
+            val customerReturns = if (customerEntry != null) {
+                accountingDao.getAllProductReturnsList().filter { it.customerId == customerEntry.customerId }
+            } else emptyList()
+            val allocation = if (customerEntry != null) {
+                com.maliar.pro.utils.CustomerLedgerCalculator.allocationForSale(
+                    customerEntries, saleIncomeId, customerReturns
                 )
             } else {
-                0.0
+                com.maliar.pro.utils.CustomerLedgerCalculator.SaleAllocation(
+                    outstandingReceivable = 0.0,
+                    paidAmount = sale.amount - previousReturns.sumOf { it.cashRefund }
+                )
             }
 
             val calculation = ProductReturnCalculator.calculate(
@@ -49,7 +55,8 @@ class ProductReturnManager(context: Context) {
                 saleCostOfGoods = sale.costOfGoods,
                 previouslyReturnedQuantity = alreadyReturnedQuantity,
                 returnedQuantity = quantity,
-                outstandingReceivable = outstandingReceivable
+                outstandingReceivable = allocation.outstandingReceivable,
+                paidAmount = allocation.paidAmount
             )
             require(calculation.cashRefund == 0.0 || refundAccountId != null) {
                 "A refund account is required when money must be returned"
@@ -70,6 +77,7 @@ class ProductReturnManager(context: Context) {
                     costOfGoodsReversed = calculation.costOfGoodsReversed,
                     receivableReduction = calculation.receivableReduction,
                     cashRefund = calculation.cashRefund,
+                    nonCashOffset = calculation.nonCashOffset,
                     refundAccountId = refundAccountId.takeIf { calculation.cashRefund > 0.0 },
                     note = note.trim(),
                     date = now
