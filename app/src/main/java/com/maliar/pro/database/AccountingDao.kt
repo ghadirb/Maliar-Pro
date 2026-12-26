@@ -30,6 +30,9 @@ interface AccountingDao {
     @Query("SELECT * FROM product_returns ORDER BY date DESC, id DESC")
     suspend fun getAllProductReturnsList(): List<ProductReturn>
 
+    @Query("SELECT * FROM product_returns ORDER BY date DESC, id DESC")
+    fun getAllProductReturns(): Flow<List<ProductReturn>>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertProductReturn(item: ProductReturn): Long
 
