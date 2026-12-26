@@ -106,6 +106,7 @@ class IncomeAdapter(
     inner class IncomeViewHolder(private val binding: ItemIncomeBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bindIncome(income: Income) {
             binding.sourceText.text = income.category
+            binding.amountText.setTextColor(android.graphics.Color.parseColor("#4CAF50"))
             binding.amountText.text = CurrencyFormatter.format(income.amount)
             binding.dateText.text = formatJalaliDate(income.date)
             binding.descriptionText.text = income.description
@@ -126,7 +127,7 @@ class IncomeAdapter(
                     CurrencyFormatter.format(netRevenue - netCost, "")
                 } else "نامشخص"
                 binding.profitBadgeText.text =
-                    "فروش کالا$returnLabel · بهای تمام‌شده خالص: $costLabel · سود خالص: $profitLabel"
+                    "فروش کالا$returnLabel · بهای تمام‌شده خالص: $costLabel · سود باقی‌مانده پس از برگشت‌ها: $profitLabel"
             } else {
                 binding.profitBadgeText.visibility = View.GONE
             }
@@ -144,6 +145,7 @@ class IncomeAdapter(
         fun bindReturn(returned: ProductReturn) {
             val sale = salesById[returned.saleIncomeId]
             binding.sourceText.text = "برگشت کالا · ${sale?.productName?.ifBlank { "کالای فروخته‌شده" } ?: "کالای فروخته‌شده"}"
+            binding.amountText.setTextColor(android.graphics.Color.parseColor("#D32F2F"))
             binding.amountText.text = "− ${CurrencyFormatter.format(returned.revenueReversed)}"
             binding.dateText.text = formatJalaliDate(returned.date)
             binding.descriptionText.text = returned.note.ifBlank { "برگشت از فروش شماره ${returned.saleIncomeId}" }
