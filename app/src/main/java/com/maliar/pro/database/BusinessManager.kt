@@ -22,6 +22,12 @@ class BusinessManager(context: Context) {
         // overwritten by a stale quantity or average-cost snapshot.
         dao.updateMinimumStock(normalizedName, minimumStock, System.currentTimeMillis())
     }
+    /** Ensures a row exists, then updates only stock fields; avoids SQLite UPSERT syntax unavailable on older Android. */
+    private suspend fun saveStockPreservingMinimumStock(name: String, quantity: Double, averageUnitCost: Double) {
+        dao.insertInventoryIfAbsent(ProductInventory(name))
+        dao.updateStockPreservingMinimumStock(name, quantity, averageUnitCost, System.currentTimeMillis())
+    }
+
     suspend fun inventoryCost(name: String, quantity: Double): Double =
         (dao.getInventoryItem(name.trim())?.averageUnitCost ?: 0.0) * quantity
 
@@ -59,7 +65,7 @@ class BusinessManager(context: Context) {
                     val newCost = if (direction > 0 && newQuantity > 0) {
                         ((old.quantity * old.averageUnitCost) + (item.quantity * item.unitCost)) / newQuantity
                     } else old.averageUnitCost
-                    dao.upsertStockPreservingMinimumStock(name, newQuantity, newCost, System.currentTimeMillis())
+                    saveStockPreservingMinimumStock(name, newQuantity, newCost)
                 }
             }
             BusinessTransactionType.TRANSFER -> {
@@ -93,13 +99,13 @@ class BusinessManager(context: Context) {
         val current = dao.getInventoryItem(name) ?: ProductInventory(name)
         // Keep sale-reduced stock quantity; recompute only cost basis from surviving buys.
         val average = if (purchasedQuantity > 0) purchasedValue / purchasedQuantity else 0.0
-        dao.upsertStockPreservingMinimumStock(name, current.quantity, average, System.currentTimeMillis())
+        saveStockPreservingMinimumStock(name, current.quantity, average)
     }
 
     suspend fun adjustStockForSale(income: Income, direction: Double) {
         if (!income.isProductSale || income.productName.isBlank()) return
         val name = income.productName.trim()
         val old = dao.getInventoryItem(name) ?: ProductInventory(name)
-        dao.upsertStockPreservingMinimumStock(name, old.quantity - income.productQuantity * direction, old.averageUnitCost, System.currentTimeMillis())
+        saveStockPreservingMinimumStock(name, old.quantity - income.productQuantity * direction, old.averageUnitCost)
     }
 }
