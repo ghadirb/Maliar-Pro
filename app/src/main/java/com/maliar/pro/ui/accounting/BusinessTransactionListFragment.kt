@@ -118,6 +118,46 @@ class BusinessTransactionListFragment : Fragment() {
         summary.bestSellingProduct?.let { box.addView(line("پرفروش‌ترین کالا", "${it.name} · ${CurrencyFormatter.format(it.sales)}")) }
         summary.lowestProfitProduct?.let { box.addView(line("کم‌سودترین کالای ثبت‌شده", "${it.name} · ${CurrencyFormatter.format(it.profit)}")) }
         if (summary.lowStockProducts.isNotEmpty()) box.addView(line("رو به اتمام", summary.lowStockProducts.joinToString("، ") { "${it.name} (${plain(it.quantity)})" }))
+        box.addView(TextView(requireContext()).apply {
+            text = "گردش فروش و پوشش موجودی (۳۰ روز اخیر)"
+            textSize = 15f
+            setTypeface(null, 1)
+            setTextColor(themeColor(R.color.text_primary))
+            setPadding(16, 16, 16, 6)
+        })
+        if (summary.productTurnover.isEmpty()) {
+            box.addView(line(
+                "داده کافی نیست",
+                "برای تحلیل هر کالا حداقل ۳ فروش ثبت‌شده با فاصله زمانی حداقل ۷ روز لازم است."
+            ))
+        } else {
+            summary.productTurnover.take(5).forEach { insight ->
+                val days = String.format(Locale.US, "%.1f", insight.stockCoverDays)
+                box.addView(line(
+                    insight.name,
+                    "فروش ۳۰روزه: ${plain(insight.soldQuantity)} · میانگین روزانه: ${String.format(Locale.US, "%.2f", insight.averageDailySales)} · پوشش موجودی: $days روز"
+                ))
+            }
+            box.addView(TextView(requireContext()).apply {
+                text = "پیشنهاد خرید مجدد (هدف: ۱۴ روز موجودی)"
+                textSize = 14f
+                setTypeface(null, 1)
+                setTextColor(themeColor(R.color.text_primary))
+                setPadding(16, 12, 16, 4)
+            })
+            if (summary.reorderRecommendations.isEmpty()) {
+                box.addView(line("نیاز به سفارش نیست", "موجودی کالاهای دارای سابقه فروش کافی، برای پوشش هدف فعلی مناسب است."))
+            } else {
+                summary.reorderRecommendations.take(5).forEach { recommendation ->
+                    val cost = recommendation.estimatedReorderCost?.let { CurrencyFormatter.format(it) }
+                        ?: "بهای واحد معتبر ثبت نشده"
+                    box.addView(line(
+                        recommendation.name,
+                        "مقدار پیشنهادی: ${plain(recommendation.suggestedReorderQuantity)} · برآورد هزینه: $cost"
+                    ))
+                }
+            }
+        }
         if (inventory.isNotEmpty()) {
             box.addView(TextView(requireContext()).apply {
                 text = "حداقل موجودی هر کالا"
