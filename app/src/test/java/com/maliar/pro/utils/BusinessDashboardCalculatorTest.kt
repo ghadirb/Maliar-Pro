@@ -2,6 +2,7 @@ package com.maliar.pro.utils
 
 import com.maliar.pro.database.BusinessTransaction
 import com.maliar.pro.database.BusinessTransactionType
+import com.maliar.pro.database.Expense
 import com.maliar.pro.database.Income
 import com.maliar.pro.database.ProductInventory
 import org.junit.Assert.assertEquals
@@ -180,6 +181,64 @@ class BusinessDashboardCalculatorTest {
         assertEquals(5.0, insight.currentQuantity, 0.0)
         assertEquals(9.0, insight.suggestedReorderQuantity, 0.0)
         assertEquals(null, insight.estimatedReorderCost)
+    }
+
+
+    @Test fun netProfitIncludesServicesKnownProductProfitAndRecordedExpensesOnly() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 200.0, description = "known product", date = 150,
+                    isProductSale = true, costOfGoods = 120.0),
+                Income(amount = 90.0, description = "service", date = 150),
+                Income(amount = 300.0, description = "missing cost", date = 150,
+                    isProductSale = true, costOfGoods = 0.0)
+            ),
+            inventory = emptyList(),
+            transactions = emptyList(),
+            periodStart = 100,
+            todayStart = 100,
+            expenses = listOf(
+                Expense(amount = 30.0, description = "rent", date = 150),
+                Expense(amount = 500.0, description = "older", date = 50)
+            )
+        )
+        assertEquals(80.0, result.periodGrossProfit, 0.0)
+        assertEquals(90.0, result.serviceRevenue, 0.0)
+        assertEquals(30.0, result.periodExpenses, 0.0)
+        assertEquals(140.0, result.estimatedNetProfit, 0.0)
+        assertEquals(1, result.uncostedProductSaleCount)
+    }
+
+    @Test fun slowStockAlertsDistinguishDormantFromNoRecordedSales() {
+        val day = 24L * 60L * 60L * 1000L
+        val now = 200L * day
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 50.0, description = "old", date = 50L * day,
+                    isProductSale = true, productName = "راکد", productQuantity = 2.0),
+                Income(amount = 50.0, description = "recent", date = 180L * day,
+                    isProductSale = true, productName = "کم‌گردش", productQuantity = 1.0),
+                Income(amount = 50.0, description = "recent2", date = 185L * day,
+                    isProductSale = true, productName = "کم‌گردش", productQuantity = 1.0)
+            ),
+            inventory = listOf(
+                ProductInventory("راکد", quantity = 8.0),
+                ProductInventory("کم‌گردش", quantity = 20.0),
+                ProductInventory("بدون سابقه", quantity = 3.0),
+                ProductInventory("فروخته‌شده کافی", quantity = 2.0)
+            ),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = now
+        )
+        val dormant = result.slowMovingProducts.single { it.name == "راکد" }
+        assertEquals("بدون فروش ثبت‌شده در ۹۰ روز اخیر؛ نیازمند بررسی", dormant.status)
+        assertEquals(150L, dormant.daysSinceLastSale)
+        val unverified = result.slowMovingProducts.single { it.name == "بدون سابقه" }
+        assertEquals(null, unverified.daysSinceLastSale)
+        assertEquals(0.0, unverified.soldQuantityLast90Days, 0.0)
+        assertEquals(2, result.slowMovingProducts.size)
     }
 
 }
