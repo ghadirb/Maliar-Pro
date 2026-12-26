@@ -96,7 +96,7 @@ class IncomeAdapter(
         }
     }
 
-    class HeaderViewHolder(private val binding: ItemMonthHeaderBinding) : RecyclerView.ViewHolder(binding.root) {
+    private class HeaderViewHolder(private val binding: ItemMonthHeaderBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bind(header: Row.Header) {
             binding.monthLabel.text = header.label
             binding.monthSubtotal.text = "جمع خالص: ${CurrencyFormatter.format(header.subtotal)}"
