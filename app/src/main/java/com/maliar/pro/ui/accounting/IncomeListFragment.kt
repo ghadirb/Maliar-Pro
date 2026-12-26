@@ -13,6 +13,7 @@ import com.maliar.pro.databinding.FragmentIncomeListBinding
 import com.maliar.pro.database.AccountingManager
 import com.maliar.pro.dialogs.AddIncomeDialog
 import com.maliar.pro.dialogs.EditIncomeDialog
+import com.maliar.pro.dialogs.ProductReturnDialog
 import com.maliar.pro.viewmodels.AccountingViewModel
 import com.maliar.pro.viewmodels.AccountingViewModelFactory
 import kotlinx.coroutines.launch
@@ -23,6 +24,7 @@ class IncomeListFragment : Fragment() {
     private lateinit var adapter: IncomeAdapter
     private var allIncomes: List<com.maliar.pro.database.Income> = emptyList()
     private var selectedMonth: Pair<Int, Int>? = null
+    private val accountingManager by lazy { AccountingManager(requireContext()) }
     private val viewModel: AccountingViewModel by viewModels {
         AccountingViewModelFactory(AccountingManager(requireContext()))
     }
@@ -34,7 +36,11 @@ class IncomeListFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        adapter = IncomeAdapter(onItemClick = { showEditIncomeDialog(it) }, onDeleteClick = { deleteIncome(it) })
+        adapter = IncomeAdapter(
+            onItemClick = { showEditIncomeDialog(it) },
+            onDeleteClick = { deleteIncome(it) },
+            onReturnClick = { income -> ProductReturnDialog(requireContext(), income).show() }
+        )
         binding.incomeRecyclerView.layoutManager = LinearLayoutManager(requireContext())
         binding.incomeRecyclerView.adapter = adapter
         binding.addIncomeFab.setOnClickListener { AddIncomeDialog(requireContext(), viewModel).show() }
@@ -43,7 +49,13 @@ class IncomeListFragment : Fragment() {
     }
 
     private fun showEditIncomeDialog(income: com.maliar.pro.database.Income) {
-        EditIncomeDialog(requireContext(), viewModel, income).show()
+        lifecycleScope.launch {
+            if (accountingManager.getProductReturnsForSale(income.id).isNotEmpty()) {
+                android.widget.Toast.makeText(requireContext(), "فروشی که برگشت دارد برای حفظ سوابق قابل ویرایش نیست.", android.widget.Toast.LENGTH_LONG).show()
+            } else {
+                EditIncomeDialog(requireContext(), viewModel, income).show()
+            }
+        }
     }
 
     private fun loadIncomes() {
@@ -70,6 +82,12 @@ class IncomeListFragment : Fragment() {
     }
 
     private fun deleteIncome(income: com.maliar.pro.database.Income) {
-        lifecycleScope.launch { viewModel.deleteIncome(income); loadIncomes() }
+        lifecycleScope.launch {
+            if (accountingManager.getProductReturnsForSale(income.id).isNotEmpty()) {
+                android.widget.Toast.makeText(requireContext(), "فروشی که برگشت دارد قابل حذف نیست؛ سابقهٔ مالی حفظ می‌شود.", android.widget.Toast.LENGTH_LONG).show()
+            } else {
+                viewModel.deleteIncome(income)
+            }
+        }
     }
 }
