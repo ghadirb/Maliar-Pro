@@ -11,6 +11,9 @@ data class BusinessDashboardSummary(
     val todayProductSales: Double,
     val periodProductSales: Double,
     val periodGrossProfit: Double,
+    val serviceRevenue: Double,
+    val operatingSurplusBeforeExpenses: Double,
+    val uncostedProductSaleCount: Int,
     val periodSaleCount: Int,
     val inventoryCostValue: Double,
     val outOfStockCount: Int,
@@ -20,16 +23,25 @@ data class BusinessDashboardSummary(
     val lowStockProducts: List<ProductInventory>,
     val relatedPayments: Double,
     val productTurnover: List<ProductTurnoverInsight>,
-    val reorderRecommendations: List<ProductTurnoverInsight>
+    val reorderRecommendations: List<ProductTurnoverInsight>,
+    val slowMovingProducts: List<SlowMovingProductInsight>
 )
 
-data class ProductPerformance(val name: String, val sales: Double, val profit: Double, val count: Int)
+data class ProductPerformance(val name: String, val sales: Double, val count: Int, val profit: Double = 0.0)
 
 /**
  * Sales velocity and stock cover are derived from recorded product-sale quantities.
  * This is not an accounting inventory-turnover ratio: historical average inventory is
  * unavailable in the current data model.
  */
+data class SlowMovingProductInsight(
+    val name: String,
+    val currentQuantity: Double,
+    val soldQuantityLast90Days: Double,
+    val daysSinceLastSale: Long?,
+    val status: String
+)
+
 data class ProductTurnoverInsight(
     val name: String,
     val soldQuantity: Double,
@@ -57,9 +69,21 @@ object BusinessDashboardCalculator {
     ): BusinessDashboardSummary {
         require(lookbackDays > 0) { "Lookback days must be positive" }
         require(targetCoverDays > 0) { "Target cover days must be positive" }
-        val periodSales = incomes.filter { it.isProductSale && it.date >= periodStart }
+        val periodIncomes = incomes.filter { it.date >= periodStart && it.date <= asOfMillis }
+        val periodSales = periodIncomes.filter { it.isProductSale }
+        val periodServiceRevenue = periodIncomes.filter { !it.isProductSale }.sumOf { it.amount }
+        val knownCostProductSales = periodSales.filter { it.costOfGoods.isFinite() && it.costOfGoods > 0.0 }
+        val periodKnownGrossProfit = knownCostProductSales.sumOf { it.amount - it.costOfGoods }
+        val uncostedSalesCount = periodSales.count { !it.costOfGoods.isFinite() || it.costOfGoods <= 0.0 }
         val products = periodSales.filter { it.productName.isNotBlank() }.groupBy { it.productName.trim() }
-            .map { (name, rows) -> ProductPerformance(name, rows.sumOf { it.amount }, rows.sumOf { it.profit }, rows.size) }
+            .map { (name, rows) -> ProductPerformance(name, rows.sumOf { it.amount }, rows.size) }
+        val productsWithKnownCost = periodSales.filter {
+            it.productName.isNotBlank() && it.costOfGoods.isFinite() && it.costOfGoods > 0.0
+        }.groupBy { it.productName.trim() }
+            .map { (name, rows) ->
+                ProductPerformance(name, rows.sumOf { it.amount }, rows.size,
+                    rows.sumOf { it.amount - it.costOfGoods })
+            }
         val turnover = calculateProductTurnover(
             incomes = incomes,
             inventory = inventory,
@@ -70,7 +94,10 @@ object BusinessDashboardCalculator {
         return BusinessDashboardSummary(
             todayProductSales = periodSales.filter { it.date >= todayStart }.sumOf { it.amount },
             periodProductSales = periodSales.sumOf { it.amount },
-            periodGrossProfit = periodSales.sumOf { it.profit },
+            periodGrossProfit = periodKnownGrossProfit,
+            serviceRevenue = periodServiceRevenue,
+            operatingSurplusBeforeExpenses = periodServiceRevenue + periodKnownGrossProfit,
+            uncostedProductSaleCount = uncostedSalesCount,
             periodSaleCount = periodSales.size,
             inventoryCostValue = inventory.filter {
                 it.quantity > 0.0 && it.quantity.isFinite() &&
@@ -80,15 +107,53 @@ object BusinessDashboardCalculator {
             recentPurchases = transactions.filter { it.type == BusinessTransactionType.PRODUCT_PURCHASE }
                 .sortedByDescending { it.date }.take(3),
             bestSellingProduct = products.maxByOrNull { it.sales },
-            lowestProfitProduct = products.minByOrNull { it.profit },
+            lowestProfitProduct = productsWithKnownCost.minByOrNull { it.profit },
             lowStockProducts = inventory.filter { it.minimumStock > 0.0 && it.quantity <= it.minimumStock }
                 .sortedBy { it.quantity }.take(3),
             relatedPayments = transactions.filter {
                 it.type == BusinessTransactionType.BANK_FEE || it.type == BusinessTransactionType.OWNER_DRAW
             }.filter { it.date >= periodStart }.sumOf { it.amount },
             productTurnover = turnover,
-            reorderRecommendations = turnover.filter { it.suggestedReorderQuantity > 0.0 }
+            reorderRecommendations = turnover.filter { it.suggestedReorderQuantity > 0.0 },
+            slowMovingProducts = calculateSlowMovingProducts(incomes, inventory, asOfMillis)
         )
+    }
+
+    /**
+     * Flags only stocked products with evidence in the 90-day sales window.
+     * No sale in the window is called dormant only when an older recorded sale exists;
+     * products with no sales history are labelled as unverified instead.
+     * Low movement is a transparent heuristic: 90-day sold quantity is below 25% of
+     * current stock. It is an alert for review, not an accounting turnover ratio.
+     */
+    private fun calculateSlowMovingProducts(
+        incomes: List<Income>, inventory: List<ProductInventory>, asOfMillis: Long
+    ): List<SlowMovingProductInsight> {
+        val windowStart = asOfMillis - 90L * DAY_MILLIS
+        val salesByName = incomes.filter {
+            it.isProductSale && it.productName.isNotBlank() && it.productQuantity.isFinite() && it.productQuantity > 0.0
+        }.groupBy { it.productName.trim().lowercase(Locale.ROOT) }
+        val stockByName = inventory
+            .filter { it.name.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 }
+            .groupBy { it.name.trim().lowercase(Locale.ROOT) }
+        return stockByName.mapNotNull { (key, stockRows) ->
+            val stockName = stockRows.first().name.trim()
+            val stockQuantity = stockRows.sumOf { it.quantity }
+            val sales = salesByName[key].orEmpty()
+            val recentSales = sales.filter { it.date in windowStart..asOfMillis }
+            val sold90 = recentSales.sumOf { it.productQuantity }
+            val lastSale = sales.maxOfOrNull { it.date }
+            val daysSince = lastSale?.let { ((asOfMillis - it).coerceAtLeast(0L) / DAY_MILLIS) }
+            val status = when {
+                lastSale == null -> "فروش ثبت‌شده‌ای برای این کالا وجود ندارد؛ وضعیت گردش نامشخص است"
+                lastSale < windowStart -> "بدون فروش ثبت‌شده در ۹۰ روز اخیر؛ نیازمند بررسی"
+                sold90 < stockQuantity * 0.25 -> "گردش پایین؛ فروش ۹۰روزه کمتر از ۲۵٪ موجودی فعلی است"
+                else -> return@mapNotNull null
+            }
+            SlowMovingProductInsight(stockName, stockQuantity, sold90, daysSince, status)
+        }
+            .sortedWith(compareByDescending<SlowMovingProductInsight> { it.daysSinceLastSale ?: Long.MAX_VALUE }
+                .thenByDescending { it.currentQuantity })
     }
 
     private fun calculateProductTurnover(

@@ -108,7 +108,12 @@ class BusinessTransactionListFragment : Fragment() {
         }
         box.addView(line("فروش کالای امروز", CurrencyFormatter.format(summary.todayProductSales)))
         box.addView(line("فروش کالا در دورهٔ جاری", CurrencyFormatter.format(summary.periodProductSales)))
-        box.addView(line("سود ناخالص کالا در دورهٔ جاری", CurrencyFormatter.format(summary.periodGrossProfit)))
+        box.addView(line("سود ناخالص قابل‌محاسبهٔ کالا", CurrencyFormatter.format(summary.periodGrossProfit)))
+        box.addView(line("درآمد خدمات", CurrencyFormatter.format(summary.serviceRevenue)))
+        box.addView(line("مازاد عملیاتی پیش از هزینه‌ها", CurrencyFormatter.format(summary.operatingSurplusBeforeExpenses)))
+        if (summary.uncostedProductSaleCount > 0) box.addView(line(
+            "فروش با بهای نامشخص", "${summary.uncostedProductSaleCount} مورد؛ در سود ناخالص منظور نشده‌اند"
+        ))
         box.addView(line("تعداد فروش کالا", "${summary.periodSaleCount} مورد"))
         box.addView(line("ارزش بهای تمام‌شدهٔ موجودی", CurrencyFormatter.format(summary.inventoryCostValue)))
         box.addView(line("دریافتنی از مشتریان", CurrencyFormatter.format(receivables)))
@@ -118,6 +123,19 @@ class BusinessTransactionListFragment : Fragment() {
         summary.bestSellingProduct?.let { box.addView(line("پرفروش‌ترین کالا", "${it.name} · ${CurrencyFormatter.format(it.sales)}")) }
         summary.lowestProfitProduct?.let { box.addView(line("کم‌سودترین کالای ثبت‌شده", "${it.name} · ${CurrencyFormatter.format(it.profit)}")) }
         if (summary.lowStockProducts.isNotEmpty()) box.addView(line("رو به اتمام", summary.lowStockProducts.joinToString("، ") { "${it.name} (${plain(it.quantity)})" }))
+        if (summary.slowMovingProducts.isNotEmpty()) {
+            box.addView(TextView(requireContext()).apply {
+                text = "کالاهای کم‌گردش و نیازمند بررسی"
+                textSize = 15f
+                setTypeface(null, 1)
+                setTextColor(themeColor(R.color.text_primary))
+                setPadding(16, 16, 16, 6)
+            })
+            summary.slowMovingProducts.take(8).forEach { item ->
+                val age = item.daysSinceLastSale?.let { "$it روز از آخرین فروش ثبت‌شده" } ?: "سابقه فروش ثبت نشده"
+                box.addView(line(item.name, "موجودی: ${plain(item.currentQuantity)} · فروش ۹۰روزه: ${plain(item.soldQuantityLast90Days)} · $age · ${item.status}"))
+            }
+        }
         box.addView(TextView(requireContext()).apply {
             text = "گردش فروش و پوشش موجودی (۳۰ روز اخیر)"
             textSize = 15f
@@ -210,7 +228,7 @@ class BusinessTransactionListFragment : Fragment() {
             }
         }
         box.addView(TextView(requireContext()).apply {
-            text = "هزینه‌های عمومی و مطالبات اینجا لحاظ نشده‌اند، چون در داده‌های فعلی برچسب کسب‌وکار ندارند."
+            text = "هزینه‌های عمومی و شخصی از مازاد عملیاتی کسر نشده‌اند؛ در داده‌های فعلی امکان تشخیص مطمئن هزینه‌های مختص کسب‌وکار وجود ندارد. این عدد سود خالص نیست."
             textSize = 12f
             setTextColor(themeColor(R.color.text_secondary))
             setPadding(16, 12, 16, 4)

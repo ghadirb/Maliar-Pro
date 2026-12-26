@@ -182,4 +182,129 @@ class BusinessDashboardCalculatorTest {
         assertEquals(null, insight.estimatedReorderCost)
     }
 
+
+    @Test fun operatingSurplusIncludesServiceRevenueAndKnownProductProfitOnly() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 200.0, description = "known product", date = 150,
+                    isProductSale = true, costOfGoods = 120.0),
+                Income(amount = 90.0, description = "service", date = 150),
+                Income(amount = 300.0, description = "missing cost", date = 150,
+                    isProductSale = true, costOfGoods = 0.0)
+            ),
+            inventory = emptyList(),
+            transactions = emptyList(),
+            periodStart = 100,
+            todayStart = 100
+        )
+        assertEquals(80.0, result.periodGrossProfit, 0.0)
+        assertEquals(90.0, result.serviceRevenue, 0.0)
+        assertEquals(170.0, result.operatingSurplusBeforeExpenses, 0.0)
+        assertEquals(1, result.uncostedProductSaleCount)
+    }
+
+    @Test fun productsWithUnknownCostAreExcludedFromProfitRanking() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 500.0, description = "unknown", date = 150,
+                    isProductSale = true, productName = "نامشخص", costOfGoods = 0.0),
+                Income(amount = 200.0, description = "known", date = 150,
+                    isProductSale = true, productName = "معلوم", costOfGoods = 150.0)
+            ),
+            inventory = emptyList(),
+            transactions = emptyList(),
+            periodStart = 100,
+            todayStart = 100,
+            asOfMillis = 200
+        )
+        assertEquals("معلوم", result.lowestProfitProduct?.name)
+        assertEquals(50.0, result.lowestProfitProduct?.profit ?: -1.0, 0.0)
+        assertEquals(1, result.uncostedProductSaleCount)
+    }
+
+    @Test fun slowStockAggregatesCaseInsensitiveDuplicateInventoryRows() {
+        val day = 24L * 60L * 60L * 1000L
+        val now = 200L * day
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 40.0, description = "recent", date = 180L * day,
+                    isProductSale = true, productName = "Widget", productQuantity = 4.0)
+            ),
+            inventory = listOf(
+                ProductInventory("Widget", quantity = 10.0),
+                ProductInventory("widget", quantity = 10.0)
+            ),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = now
+        )
+        val insight = result.slowMovingProducts.single()
+        assertEquals("Widget", insight.name)
+        assertEquals(20.0, insight.currentQuantity, 0.0)
+        assertEquals(4.0, insight.soldQuantityLast90Days, 0.0)
+        assertEquals("گردش پایین؛ فروش ۹۰روزه کمتر از ۲۵٪ موجودی فعلی است", insight.status)
+    }
+
+    @Test fun slowStockAlertsDistinguishDormantFromNoRecordedSales() {
+        val day = 24L * 60L * 60L * 1000L
+        val now = 200L * day
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 50.0, description = "old", date = 50L * day,
+                    isProductSale = true, productName = "راکد", productQuantity = 2.0),
+                Income(amount = 50.0, description = "recent", date = 180L * day,
+                    isProductSale = true, productName = "کم‌گردش", productQuantity = 1.0),
+                Income(amount = 50.0, description = "recent2", date = 185L * day,
+                    isProductSale = true, productName = "کم‌گردش", productQuantity = 1.0),
+                Income(amount = 50.0, description = "active", date = 190L * day,
+                    isProductSale = true, productName = "فروخته‌شده کافی", productQuantity = 2.0)
+            ),
+            inventory = listOf(
+                ProductInventory("راکد", quantity = 8.0),
+                ProductInventory("کم‌گردش", quantity = 20.0),
+                ProductInventory("بدون سابقه", quantity = 3.0),
+                ProductInventory("فروخته‌شده کافی", quantity = 2.0)
+            ),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = now
+        )
+        val dormant = result.slowMovingProducts.single { it.name == "راکد" }
+        assertEquals("بدون فروش ثبت‌شده در ۹۰ روز اخیر؛ نیازمند بررسی", dormant.status)
+        assertEquals(150L, dormant.daysSinceLastSale)
+        val unverified = result.slowMovingProducts.single { it.name == "بدون سابقه" }
+        assertEquals(null, unverified.daysSinceLastSale)
+        assertEquals(0.0, unverified.soldQuantityLast90Days, 0.0)
+        val lowMovement = result.slowMovingProducts.single { it.name == "کم‌گردش" }
+        assertEquals(2.0, lowMovement.soldQuantityLast90Days, 0.0)
+        assertEquals("گردش پایین؛ فروش ۹۰روزه کمتر از ۲۵٪ موجودی فعلی است", lowMovement.status)
+        assertEquals(3, result.slowMovingProducts.size)
+    }
+
+
+    @Test fun netProfitExcludesFutureDatedIncome() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 200.0, description = "known product", date = 150,
+                    isProductSale = true, costOfGoods = 120.0),
+                Income(amount = 90.0, description = "service", date = 150),
+                Income(amount = 900.0, description = "future service", date = 250),
+                Income(amount = 500.0, description = "future product", date = 250,
+                    isProductSale = true, costOfGoods = 100.0)
+            ),
+            inventory = emptyList(),
+            transactions = emptyList(),
+            periodStart = 100,
+            todayStart = 100,
+            asOfMillis = 200
+        )
+        assertEquals(200.0, result.periodProductSales, 0.0)
+        assertEquals(90.0, result.serviceRevenue, 0.0)
+        assertEquals(80.0, result.periodGrossProfit, 0.0)
+        assertEquals(170.0, result.operatingSurplusBeforeExpenses, 0.0)
+        assertEquals(1, result.periodSaleCount)
+    }
+
 }
