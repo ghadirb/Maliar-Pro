@@ -70,9 +70,10 @@ class BusinessTransactionListFragment : Fragment() {
         content.addView(listBox)
 
         viewLifecycleOwner.lifecycleScope.launch {
-            combine(manager.getTransactions(), manager.getInventory(), accountingManager.getAllIncomes(), customerManager.getAll()) {
-                    transactions, inventory, incomes, _ -> Triple(transactions, inventory, incomes)
-            }.collectLatest { (transactions, inventory, incomes) ->
+            combine(manager.getTransactions(), manager.getInventory(), accountingManager.getAllIncomes(), customerManager.getAll(), accountingManager.getAllExpenses()) {
+                    transactions, inventory, incomes, _, expenses -> Pair(Triple(transactions, inventory, incomes), expenses)
+            }.collectLatest { (data, expenses) ->
+                val (transactions, inventory, incomes) = data
                 val todayStart = Calendar.getInstance().apply {
                     set(Calendar.HOUR_OF_DAY, 0)
                     set(Calendar.MINUTE, 0)
@@ -81,7 +82,8 @@ class BusinessTransactionListFragment : Fragment() {
                 }.timeInMillis
                 val summary = BusinessDashboardCalculator.calculate(
                     incomes, inventory, transactions,
-                    accountingManager.getFinancialPeriodStartMillis(), todayStart
+                    accountingManager.getFinancialPeriodStartMillis(), todayStart,
+                    expenses = expenses
                 )
                 val balances = customerManager.getBalancesList()
                 val receivables = balances.sumOf { it.balance.coerceAtLeast(0.0) }
@@ -108,7 +110,13 @@ class BusinessTransactionListFragment : Fragment() {
         }
         box.addView(line("فروش کالای امروز", CurrencyFormatter.format(summary.todayProductSales)))
         box.addView(line("فروش کالا در دورهٔ جاری", CurrencyFormatter.format(summary.periodProductSales)))
-        box.addView(line("سود ناخالص کالا در دورهٔ جاری", CurrencyFormatter.format(summary.periodGrossProfit)))
+        box.addView(line("سود ناخالص قابل‌محاسبهٔ کالا", CurrencyFormatter.format(summary.periodGrossProfit)))
+        box.addView(line("درآمد خدمات", CurrencyFormatter.format(summary.serviceRevenue)))
+        box.addView(line("هزینه‌های ثبت‌شده", CurrencyFormatter.format(summary.periodExpenses)))
+        box.addView(line("خالص عملیاتی تقریبی", CurrencyFormatter.format(summary.estimatedNetProfit)))
+        if (summary.uncostedProductSaleCount > 0) box.addView(line(
+            "فروش با بهای نامشخص", "${summary.uncostedProductSaleCount} مورد؛ در سود ناخالص منظور نشده‌اند"
+        ))
         box.addView(line("تعداد فروش کالا", "${summary.periodSaleCount} مورد"))
         box.addView(line("ارزش بهای تمام‌شدهٔ موجودی", CurrencyFormatter.format(summary.inventoryCostValue)))
         box.addView(line("دریافتنی از مشتریان", CurrencyFormatter.format(receivables)))
@@ -118,6 +126,19 @@ class BusinessTransactionListFragment : Fragment() {
         summary.bestSellingProduct?.let { box.addView(line("پرفروش‌ترین کالا", "${it.name} · ${CurrencyFormatter.format(it.sales)}")) }
         summary.lowestProfitProduct?.let { box.addView(line("کم‌سودترین کالای ثبت‌شده", "${it.name} · ${CurrencyFormatter.format(it.profit)}")) }
         if (summary.lowStockProducts.isNotEmpty()) box.addView(line("رو به اتمام", summary.lowStockProducts.joinToString("، ") { "${it.name} (${plain(it.quantity)})" }))
+        if (summary.slowMovingProducts.isNotEmpty()) {
+            box.addView(TextView(requireContext()).apply {
+                text = "کالاهای کم‌گردش و نیازمند بررسی"
+                textSize = 15f
+                setTypeface(null, 1)
+                setTextColor(themeColor(R.color.text_primary))
+                setPadding(16, 16, 16, 6)
+            })
+            summary.slowMovingProducts.take(8).forEach { item ->
+                val age = item.daysSinceLastSale?.let { "$it روز از آخرین فروش ثبت‌شده" } ?: "سابقه فروش ثبت نشده"
+                box.addView(line(item.name, "موجودی: ${plain(item.currentQuantity)} · فروش ۹۰روزه: ${plain(item.soldQuantityLast90Days)} · $age · ${item.status}"))
+            }
+        }
         box.addView(TextView(requireContext()).apply {
             text = "گردش فروش و پوشش موجودی (۳۰ روز اخیر)"
             textSize = 15f
