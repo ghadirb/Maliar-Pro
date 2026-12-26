@@ -45,7 +45,7 @@ class ProductReturnManager(context: Context) {
             } else {
                 com.maliar.pro.utils.CustomerLedgerCalculator.SaleAllocation(
                     outstandingReceivable = 0.0,
-                    paidAmount = sale.amount - previousReturns.sumOf { it.cashRefund }
+                    paidAmount = (sale.amount - previousReturns.sumOf { it.cashRefund }).coerceAtLeast(0.0)
                 )
             }
 
@@ -94,7 +94,7 @@ class ProductReturnManager(context: Context) {
                         note = buildString {
                             append("برگشت ${sale.productName} از فروش شماره $saleIncomeId")
                             if (calculation.cashRefund > 0.0) append(" · بازپرداخت نقدی: ${com.maliar.pro.utils.CurrencyFormatter.format(calculation.cashRefund)}")
-                            if (calculation.nonCashOffset > 0.0) append(" · بخش غیرنقدی برگشت: ${com.maliar.pro.utils.CurrencyFormatter.format(calculation.nonCashOffset)}")
+                            if (calculation.nonCashOffset > 0.0) append(" · کاهش ناشی از اصلاح غیرنقدی قبلی: ${com.maliar.pro.utils.CurrencyFormatter.format(calculation.nonCashOffset)}")
                             note.trim().takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
                         },
                         linkedIncomeId = saleIncomeId
