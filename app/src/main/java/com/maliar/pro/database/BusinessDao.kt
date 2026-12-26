@@ -25,9 +25,11 @@ interface BusinessDao {
     @Query("SELECT * FROM product_inventory WHERE name = :name LIMIT 1")
     suspend fun getInventoryItem(name: String): ProductInventory?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertInventory(item: ProductInventory)
-    /** Updates stock fields on conflict while preserving the user-configured alert threshold. */
-    @Query("INSERT INTO product_inventory (name, quantity, averageUnitCost, minimumStock, updatedAt) VALUES (:name, :quantity, :averageUnitCost, 0.0, :updatedAt) ON CONFLICT(name) DO UPDATE SET quantity = excluded.quantity, averageUnitCost = excluded.averageUnitCost, updatedAt = excluded.updatedAt")
-    suspend fun upsertStockPreservingMinimumStock(name: String, quantity: Double, averageUnitCost: Double, updatedAt: Long = System.currentTimeMillis())
+    /** Insert a default row only when absent; IGNORE is supported by older SQLite versions. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertInventoryIfAbsent(item: ProductInventory): Long
+    /** Update stock columns only, preserving minimumStock even during concurrent threshold edits. */
+    @Query("UPDATE product_inventory SET quantity = :quantity, averageUnitCost = :averageUnitCost, updatedAt = :updatedAt WHERE name = :name")
+    suspend fun updateStockPreservingMinimumStock(name: String, quantity: Double, averageUnitCost: Double, updatedAt: Long = System.currentTimeMillis())
     @Query("UPDATE product_inventory SET minimumStock = :minimumStock, updatedAt = :updatedAt WHERE name = :name")
     suspend fun updateMinimumStock(name: String, minimumStock: Double, updatedAt: Long = System.currentTimeMillis())
 }
