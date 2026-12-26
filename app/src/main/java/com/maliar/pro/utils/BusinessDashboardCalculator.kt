@@ -76,7 +76,7 @@ object BusinessDashboardCalculator {
         val periodServiceRevenue = incomes.filter { !it.isProductSale && it.date >= periodStart }.sumOf { it.amount }
         val knownCostProductSales = periodSales.filter { it.costOfGoods.isFinite() && it.costOfGoods > 0.0 }
         val periodKnownGrossProfit = knownCostProductSales.sumOf { it.amount - it.costOfGoods }
-        val periodExpenseTotal = expenses.filter { it.date >= periodStart }.sumOf { it.amount }
+        val periodExpenseTotal = expenses.filter { it.date >= periodStart && it.date <= asOfMillis }.sumOf { it.amount }
         val uncostedSalesCount = periodSales.count { !it.costOfGoods.isFinite() || it.costOfGoods <= 0.0 }
         val products = periodSales.filter { it.productName.isNotBlank() }.groupBy { it.productName.trim() }
             .map { (name, rows) -> ProductPerformance(name, rows.sumOf { it.amount }, rows.sumOf { it.profit }, rows.size) }
@@ -130,21 +130,25 @@ object BusinessDashboardCalculator {
         val salesByName = incomes.filter {
             it.isProductSale && it.productName.isNotBlank() && it.productQuantity.isFinite() && it.productQuantity > 0.0
         }.groupBy { it.productName.trim().lowercase(Locale.ROOT) }
-        return inventory.filter { it.name.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 }
-            .mapNotNull { stock ->
-                val sales = salesByName[stock.name.trim().lowercase(Locale.ROOT)].orEmpty()
-                val recentSales = sales.filter { it.date in windowStart..asOfMillis }
-                val sold90 = recentSales.sumOf { it.productQuantity }
-                val lastSale = sales.maxOfOrNull { it.date }
-                val daysSince = lastSale?.let { ((asOfMillis - it).coerceAtLeast(0L) / DAY_MILLIS) }
-                val status = when {
-                    lastSale == null -> "فروش ثبت‌شده‌ای برای این کالا وجود ندارد؛ وضعیت گردش نامشخص است"
-                    lastSale < windowStart -> "بدون فروش ثبت‌شده در ۹۰ روز اخیر؛ نیازمند بررسی"
-                    sold90 < stock.quantity * 0.25 -> "گردش پایین؛ فروش ۹۰روزه کمتر از ۲۵٪ موجودی فعلی است"
-                    else -> return@mapNotNull null
-                }
-                SlowMovingProductInsight(stock.name, stock.quantity, sold90, daysSince, status)
+        val stockByName = inventory
+            .filter { it.name.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 }
+            .groupBy { it.name.trim().lowercase(Locale.ROOT) }
+        return stockByName.mapNotNull { (key, stockRows) ->
+            val stockName = stockRows.first().name.trim()
+            val stockQuantity = stockRows.sumOf { it.quantity }
+            val sales = salesByName[key].orEmpty()
+            val recentSales = sales.filter { it.date in windowStart..asOfMillis }
+            val sold90 = recentSales.sumOf { it.productQuantity }
+            val lastSale = sales.maxOfOrNull { it.date }
+            val daysSince = lastSale?.let { ((asOfMillis - it).coerceAtLeast(0L) / DAY_MILLIS) }
+            val status = when {
+                lastSale == null -> "فروش ثبت‌شده‌ای برای این کالا وجود ندارد؛ وضعیت گردش نامشخص است"
+                lastSale < windowStart -> "بدون فروش ثبت‌شده در ۹۰ روز اخیر؛ نیازمند بررسی"
+                sold90 < stockQuantity * 0.25 -> "گردش پایین؛ فروش ۹۰روزه کمتر از ۲۵٪ موجودی فعلی است"
+                else -> return@mapNotNull null
             }
+            SlowMovingProductInsight(stockName, stockQuantity, sold90, daysSince, status)
+        }
             .sortedWith(compareByDescending<SlowMovingProductInsight> { it.daysSinceLastSale ?: Long.MAX_VALUE }
                 .thenByDescending { it.currentQuantity })
     }
