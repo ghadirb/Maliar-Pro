@@ -219,7 +219,9 @@ class BusinessDashboardCalculatorTest {
                 Income(amount = 50.0, description = "recent", date = 180L * day,
                     isProductSale = true, productName = "کم‌گردش", productQuantity = 1.0),
                 Income(amount = 50.0, description = "recent2", date = 185L * day,
-                    isProductSale = true, productName = "کم‌گردش", productQuantity = 1.0)
+                    isProductSale = true, productName = "کم‌گردش", productQuantity = 1.0),
+                Income(amount = 50.0, description = "active", date = 190L * day,
+                    isProductSale = true, productName = "فروخته‌شده کافی", productQuantity = 2.0)
             ),
             inventory = listOf(
                 ProductInventory("راکد", quantity = 8.0),
