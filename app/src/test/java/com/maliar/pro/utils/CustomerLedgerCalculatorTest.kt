@@ -44,8 +44,18 @@ class CustomerLedgerCalculatorTest {
     @Test fun customerAdjustmentsAreNotAssignedToAnIndividualSale() {
         val entries = listOf(
             CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 500.0, date = 10, linkedIncomeId = 101),
-            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.ADJUSTMENT, amount = -100.0, date = 20)
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.ADJUSTMENT, amount = 100.0, date = 20)
         )
         assertEquals(500.0, CustomerLedgerCalculator.outstandingForSale(entries, 101), 0.0)
+    }
+
+    @Test fun negativeAdjustmentReducesOldestSaleReceivable() {
+        val entries = listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 500.0, date = 10, linkedIncomeId = 101),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 300.0, date = 20, linkedIncomeId = 102),
+            CustomerLedgerEntry(id = 3, customerId = 1, type = CustomerLedgerType.ADJUSTMENT, amount = -200.0, date = 30)
+        )
+        assertEquals(300.0, CustomerLedgerCalculator.outstandingForSale(entries, 101), 0.0)
+        assertEquals(300.0, CustomerLedgerCalculator.outstandingForSale(entries, 102), 0.0)
     }
 }
