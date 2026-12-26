@@ -63,10 +63,7 @@ class FinancialReportManager(
         val expensesInPeriod = allExpenses.filter { it.date >= rangeStart && it.date < rangeEnd }
         val incomesInPeriod = allIncomes.filter { it.date >= rangeStart && it.date < rangeEnd }
         val returnsInPeriod = allReturns.filter { it.date >= rangeStart && it.date < rangeEnd }
-        val incomeById = allIncomes.associateBy { it.id }
-
         val totalExpense = expensesInPeriod.sumOf { it.amount }
-        val totalIncome = incomesInPeriod.sumOf { it.amount } - returnsInPeriod.sumOf { it.revenueReversed }
 
         val topExpenses = expensesInPeriod.sortedByDescending { it.amount }.take(topN)
         val topIncomes = incomesInPeriod.sortedByDescending { it.amount }.take(topN)
@@ -86,23 +83,18 @@ class FinancialReportManager(
             .map { (category, list) -> CategoryTotal(category, list.sumOf { it.amount }) }
             .sortedByDescending { it.total }
 
-        // «فروش کالا»: split this period's recognized revenue into product-sale vs. service,
-        // and net revenue vs. known-cost profit. Unknown product costs are not treated as
-        // profit, and returns are attributed to the period in which they were recorded.
-        val productSaleIncomes = incomesInPeriod.filter { it.isProductSale }
-        val totalProductSales = productSaleIncomes.sumOf { it.amount } - returnsInPeriod.sumOf { it.revenueReversed }
-        val totalCostOfGoods = productSaleIncomes.sumOf { it.costOfGoods } - returnsInPeriod.sumOf { it.costOfGoodsReversed }
-        val totalServiceIncome = totalIncome - totalProductSales
-        val recordedProfit = incomesInPeriod.sumOf {
-            if (it.isProductSale && (!it.costOfGoods.isFinite() || it.costOfGoods <= 0.0)) 0.0 else it.profit
-        }
-        val returnedProfit = returnsInPeriod.sumOf { returned ->
-            val originalSale = incomeById[returned.saleIncomeId]
-            if (originalSale != null && originalSale.costOfGoods.isFinite() && originalSale.costOfGoods > 0.0) {
-                returned.revenueReversed - returned.costOfGoodsReversed
-            } else 0.0
-        }
-        val totalProfit = recordedProfit - returnedProfit
+        // Keep report totals in one pure, regression-tested calculator so returns from
+        // earlier sales only reverse COGS when the original sale has a known valid cost.
+        val totals = FinancialReportTotalsCalculator.calculate(
+            periodIncomes = incomesInPeriod,
+            periodReturns = returnsInPeriod,
+            allIncomesById = allIncomes.associateBy { it.id }
+        )
+        val totalIncome = totals.totalIncome
+        val totalProductSales = totals.totalProductSales
+        val totalCostOfGoods = totals.totalCostOfGoods
+        val totalServiceIncome = totals.totalServiceIncome
+        val totalProfit = totals.totalProfit
 
         return FinancialReport(
             period, totalIncome, totalExpense, topExpenses, topIncomes, topCategory, trend, categoryBreakdown,
