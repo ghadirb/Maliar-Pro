@@ -59,7 +59,7 @@ class BusinessManager(context: Context) {
                     val newCost = if (direction > 0 && newQuantity > 0) {
                         ((old.quantity * old.averageUnitCost) + (item.quantity * item.unitCost)) / newQuantity
                     } else old.averageUnitCost
-                    dao.upsertInventory(old.copy(quantity = newQuantity, averageUnitCost = newCost, updatedAt = System.currentTimeMillis()))
+                    dao.upsertStockPreservingMinimumStock(name, newQuantity, newCost, System.currentTimeMillis())
                 }
             }
             BusinessTransactionType.TRANSFER -> {
@@ -93,13 +93,13 @@ class BusinessManager(context: Context) {
         val current = dao.getInventoryItem(name) ?: ProductInventory(name)
         // Keep sale-reduced stock quantity; recompute only cost basis from surviving buys.
         val average = if (purchasedQuantity > 0) purchasedValue / purchasedQuantity else 0.0
-        dao.upsertInventory(current.copy(averageUnitCost = average, updatedAt = System.currentTimeMillis()))
+        dao.upsertStockPreservingMinimumStock(name, current.quantity, average, System.currentTimeMillis())
     }
 
     suspend fun adjustStockForSale(income: Income, direction: Double) {
         if (!income.isProductSale || income.productName.isBlank()) return
         val name = income.productName.trim()
         val old = dao.getInventoryItem(name) ?: ProductInventory(name)
-        dao.upsertInventory(old.copy(quantity = old.quantity - income.productQuantity * direction, updatedAt = System.currentTimeMillis()))
+        dao.upsertStockPreservingMinimumStock(name, old.quantity - income.productQuantity * direction, old.averageUnitCost, System.currentTimeMillis())
     }
 }
