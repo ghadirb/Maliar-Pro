@@ -18,7 +18,7 @@ interface AccountingDao {
     @Query("SELECT * FROM incomes ORDER BY date DESC")
     suspend fun getAllIncomesList(): List<Income>
     
-    @Query("SELECT SUM(amount) FROM incomes")
+    @Query("SELECT COALESCE(SUM(amount), 0) - COALESCE((SELECT SUM(revenueReversed) FROM product_returns), 0) FROM incomes")
     suspend fun getTotalIncome(): Double?
 
     @Query("SELECT * FROM incomes WHERE id = :id LIMIT 1")
@@ -33,23 +33,23 @@ interface AccountingDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertProductReturn(item: ProductReturn): Long
 
-    @Query("SELECT SUM(amount) FROM incomes WHERE date >= :startDate")
+    @Query("SELECT COALESCE(SUM(amount), 0) - COALESCE((SELECT SUM(revenueReversed) FROM product_returns WHERE date >= :startDate), 0) FROM incomes WHERE date >= :startDate")
     suspend fun getMonthlyIncome(startDate: Long): Double?
 
     // «فروش کالا»: amount always stays the real cash figure (used above, unchanged); these
     // three queries separate out the profit side. (amount - costOfGoods) works for both
     // product sales and plain service income, since costOfGoods defaults to 0 for the
     // latter - so SUM(amount - costOfGoods) over *all* incomes already equals total profit.
-    @Query("SELECT SUM(amount - costOfGoods) FROM incomes WHERE date >= :startDate")
+    @Query("SELECT COALESCE(SUM(amount - costOfGoods), 0) - COALESCE((SELECT SUM(revenueReversed - costOfGoodsReversed) FROM product_returns WHERE date >= :startDate), 0) FROM incomes WHERE date >= :startDate")
     suspend fun getMonthlyProfit(startDate: Long): Double?
 
-    @Query("SELECT SUM(amount - costOfGoods) FROM incomes")
+    @Query("SELECT COALESCE(SUM(amount - costOfGoods), 0) - COALESCE((SELECT SUM(revenueReversed - costOfGoodsReversed) FROM product_returns), 0) FROM incomes")
     suspend fun getTotalProfit(): Double?
 
-    @Query("SELECT SUM(costOfGoods) FROM incomes WHERE date >= :startDate AND isProductSale = 1")
+    @Query("SELECT COALESCE(SUM(costOfGoods), 0) - COALESCE((SELECT SUM(costOfGoodsReversed) FROM product_returns WHERE date >= :startDate), 0) FROM incomes WHERE date >= :startDate AND isProductSale = 1")
     suspend fun getMonthlyCostOfGoods(startDate: Long): Double?
 
-    @Query("SELECT SUM(amount) FROM incomes WHERE date >= :startDate AND isProductSale = 1")
+    @Query("SELECT COALESCE(SUM(amount), 0) - COALESCE((SELECT SUM(revenueReversed) FROM product_returns WHERE date >= :startDate), 0) FROM incomes WHERE date >= :startDate AND isProductSale = 1")
     suspend fun getMonthlyProductSales(startDate: Long): Double?
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
