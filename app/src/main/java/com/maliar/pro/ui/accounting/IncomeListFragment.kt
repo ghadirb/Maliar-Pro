@@ -72,7 +72,12 @@ class IncomeListFragment : Fragment() {
                         PersianCalendarHelper.gregorianMillisToJalali(item.date).let { d -> d.first == y && d.second == m }
                     }
                 } ?: incomes
-                adapter.submitList(visible, allReturns)
+                val visibleReturns = selectedMonth?.let { (y, m) ->
+                    returns.filter { returned ->
+                        PersianCalendarHelper.gregorianMillisToJalali(returned.date).let { d -> d.first == y && d.second == m }
+                    }
+                } ?: returns
+                adapter.submitList(visible, visibleReturns, incomes, returns)
             }
         }
     }
@@ -82,12 +87,14 @@ class IncomeListFragment : Fragment() {
         val month = android.widget.EditText(requireContext()).apply { hint = "ماه ۱ تا ۱۲"; inputType = 2 }
         val box = android.widget.LinearLayout(requireContext()).apply { orientation = 1; addView(year); addView(month) }
         androidx.appcompat.app.AlertDialog.Builder(requireContext()).setTitle("انتخاب ماه و سال")
-            .setView(box).setNegativeButton("پاک کردن فیلتر") { _, _ -> selectedMonth = null; binding.incomeFilterLabel.text = "همه درآمدها"; adapter.submitList(allIncomes, allReturns) }
+            .setView(box).setNegativeButton("پاک کردن فیلتر") { _, _ -> selectedMonth = null; binding.incomeFilterLabel.text = "همه درآمدها"; adapter.submitList(allIncomes, allReturns, allIncomes, allReturns) }
             .setPositiveButton("نمایش") { _, _ ->
                 val y = year.text.toString().toIntOrNull(); val m = month.text.toString().toIntOrNull()
                 if (y == null || m == null || m !in 1..12) return@setPositiveButton
                 selectedMonth = y to m; binding.incomeFilterLabel.text = "درآمدهای $m/$y"
-                adapter.submitList(allIncomes.filter { PersianCalendarHelper.gregorianMillisToJalali(it.date).let { d -> d.first == y && d.second == m } }, allReturns)
+                val visibleIncomes = allIncomes.filter { PersianCalendarHelper.gregorianMillisToJalali(it.date).let { d -> d.first == y && d.second == m } }
+                val visibleReturns = allReturns.filter { PersianCalendarHelper.gregorianMillisToJalali(it.date).let { d -> d.first == y && d.second == m } }
+                adapter.submitList(visibleIncomes, visibleReturns, allIncomes, allReturns)
             }.show()
     }
 
