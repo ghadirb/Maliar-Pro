@@ -82,4 +82,30 @@ class ProductPerformanceAnalyzerTest {
         amount = amount, description = name, date = 1L, isProductSale = true,
         productName = name, costOfGoods = cost, productQuantity = quantity
     )
+
+    @Test fun subtractsPartialReturnsFromLinkedProductSales() {
+        val original = sale("چای", 300.0, 180.0, 3.0).copy(id = 77)
+        val returned = com.maliar.pro.database.ProductReturn(
+            saleIncomeId = 77, quantity = 1.0, revenueReversed = 100.0,
+            costOfGoodsReversed = 60.0, receivableReduction = 0.0, cashRefund = 100.0
+        )
+        val result = ProductPerformanceAnalyzer.analyze(listOf(original), listOf(returned))
+        val product = result.products.single()
+        assertEquals(200.0, product.revenue, 0.0)
+        assertEquals(120.0, product.costOfGoods!!, 0.0)
+        assertEquals(80.0, product.grossProfit!!, 0.0)
+        assertEquals(2.0, product.quantity, 0.0)
+    }
+
+    @Test fun fullyReturnedSaleIsExcludedFromProductRanking() {
+        val original = sale("چای", 300.0, 180.0, 3.0).copy(id = 78)
+        val returned = com.maliar.pro.database.ProductReturn(
+            saleIncomeId = 78, quantity = 3.0, revenueReversed = 300.0,
+            costOfGoodsReversed = 180.0, receivableReduction = 0.0, cashRefund = 300.0
+        )
+        val result = ProductPerformanceAnalyzer.analyze(listOf(original), listOf(returned))
+        assertEquals(0, result.products.size)
+        assertEquals(0.0, result.totalProductRevenue, 0.0)
+    }
+
 }
