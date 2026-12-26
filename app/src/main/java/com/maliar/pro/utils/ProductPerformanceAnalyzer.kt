@@ -91,7 +91,7 @@ object ProductPerformanceAnalyzer {
         val rows = namedSales.groupBy { it.name.trim().lowercase(Locale.ROOT) }
         val products = rows.values.map { sales ->
             val name = sales.first().name.trim()
-            val knownCostSales = sales.filter { it.costOfGoods > 0.0 }
+            val knownCostSales = sales.filter { it.costOfGoods != 0.0 }
             val hasCompleteCost = knownCostSales.size == sales.size
             val revenue = sales.sumOf { it.amount }
             val cost = if (hasCompleteCost) sales.sumOf { it.costOfGoods } else null
