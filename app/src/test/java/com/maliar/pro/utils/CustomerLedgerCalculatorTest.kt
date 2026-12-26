@@ -74,4 +74,33 @@ class CustomerLedgerCalculatorTest {
         assertEquals(0.0, CustomerLedgerCalculator.outstandingForSale(entries, 101), 0.0)
         assertEquals(60.0, CustomerLedgerCalculator.outstandingForSale(entries, 102), 0.0)
     }
+
+    @Test fun paidAmountExcludesWriteOffsAndPriorCashRefunds() {
+        val entries = listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 1_000.0, date = 10, linkedIncomeId = 101),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.PAYMENT, amount = 700.0, date = 20),
+            CustomerLedgerEntry(id = 3, customerId = 1, type = CustomerLedgerType.ADJUSTMENT, amount = -200.0, date = 30),
+            CustomerLedgerEntry(id = 4, customerId = 1, type = CustomerLedgerType.RETURN, amount = 100.0, date = 40, linkedIncomeId = 101)
+        )
+        val returns = listOf(
+            com.maliar.pro.database.ProductReturn(
+                saleIncomeId = 101, quantity = 0.3, revenueReversed = 300.0,
+                costOfGoodsReversed = 120.0, receivableReduction = 100.0,
+                cashRefund = 200.0, nonCashOffset = 0.0, date = 40
+            )
+        )
+        val allocation = CustomerLedgerCalculator.allocationForSale(entries, 101, returns)
+        assertEquals(0.0, allocation.outstandingReceivable, 0.0)
+        assertEquals(500.0, allocation.paidAmount, 0.0)
+    }
+
+    @Test fun aWriteOffDoesNotCountAsCashPaidForReturnRefund() {
+        val entries = listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 1_000.0, date = 10, linkedIncomeId = 101),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.ADJUSTMENT, amount = -500.0, date = 20)
+        )
+        val allocation = CustomerLedgerCalculator.allocationForSale(entries, 101)
+        assertEquals(500.0, allocation.outstandingReceivable, 0.0)
+        assertEquals(0.0, allocation.paidAmount, 0.0)
+    }
 }
