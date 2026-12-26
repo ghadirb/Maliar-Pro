@@ -125,17 +125,20 @@ class CustomerManager(context: Context) {
             id
         }
 
-    suspend fun deleteEntry(entry: CustomerLedgerEntry) = database.withTransaction {
-        when (entry.type) {
-            CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let { id ->
-                accounting.getAllIncomesList().firstOrNull { it.id == id }?.let { accounting.deleteIncome(it) }
+    suspend fun deleteEntry(entry: CustomerLedgerEntry) {
+        database.withTransaction {
+            when (entry.type) {
+                CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let { id ->
+                    accounting.getAllIncomesList().firstOrNull { it.id == id }?.let { accounting.deleteIncome(it) }
+                }
+                CustomerLedgerType.PAYMENT -> accounts.adjustAssetBalanceStrict(entry.accountId, -entry.amount)
+                CustomerLedgerType.ADJUSTMENT -> Unit
+                CustomerLedgerType.RETURN -> error("A product return ledger entry cannot be deleted separately")
             }
-            CustomerLedgerType.PAYMENT -> accounts.adjustAssetBalanceStrict(entry.accountId, -entry.amount)
-            CustomerLedgerType.ADJUSTMENT -> Unit
-            CustomerLedgerType.RETURN -> error("A product return ledger entry cannot be deleted separately")
+            dao.deleteEntry(entry)
+            touch(entry.customerId)
         }
-        dao.deleteEntry(entry)
-        touch(entry.customerId)
+        com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
     }
 
     private suspend fun touch(customerId: Long) {
