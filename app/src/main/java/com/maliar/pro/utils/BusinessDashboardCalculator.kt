@@ -4,6 +4,7 @@ import com.maliar.pro.database.BusinessTransaction
 import com.maliar.pro.database.BusinessTransactionType
 import com.maliar.pro.database.Income
 import com.maliar.pro.database.ProductInventory
+import com.maliar.pro.database.ProductReturn
 import java.util.Locale
 
 /** Read-only business figures derived from the existing sales, purchase and stock ledgers. */
@@ -54,6 +55,9 @@ data class ProductTurnoverInsight(
 )
 
 object BusinessDashboardCalculator {
+    private data class NetProductSale(val sale: Income, val revenue: Double, val cost: Double, val quantity: Double)
+    private fun Double?.orZero(): Double = this ?: 0.0
+
     const val DEFAULT_LOOKBACK_DAYS = 30
     const val DEFAULT_TARGET_COVER_DAYS = 14
     private const val MINIMUM_SALE_COUNT = 3
@@ -65,45 +69,82 @@ object BusinessDashboardCalculator {
         periodStart: Long, todayStart: Long,
         asOfMillis: Long = System.currentTimeMillis(),
         lookbackDays: Int = DEFAULT_LOOKBACK_DAYS,
-        targetCoverDays: Int = DEFAULT_TARGET_COVER_DAYS
+        targetCoverDays: Int = DEFAULT_TARGET_COVER_DAYS,
+        returns: List<ProductReturn> = emptyList()
     ): BusinessDashboardSummary {
         require(lookbackDays > 0) { "Lookback days must be positive" }
         require(targetCoverDays > 0) { "Target cover days must be positive" }
         val periodIncomes = incomes.filter { it.date >= periodStart && it.date <= asOfMillis }
+        val periodReturns = returns.filter { it.date >= periodStart && it.date <= asOfMillis }
+        val incomeById = incomes.associateBy { it.id }
+        val returnsBySale = periodReturns.groupBy { it.saleIncomeId }
         val periodSales = periodIncomes.filter { it.isProductSale }
+        val netPeriodSales = periodSales.mapNotNull { sale ->
+            val saleReturns = returnsBySale[sale.id].orEmpty()
+            val netRevenue = (sale.amount - saleReturns.sumOf { it.revenueReversed }).coerceAtLeast(0.0)
+            val netCost = (sale.costOfGoods - saleReturns.sumOf { it.costOfGoodsReversed }).coerceAtLeast(0.0)
+            val netQuantity = (sale.productQuantity - saleReturns.sumOf { it.quantity }).coerceAtLeast(0.0)
+            if (netRevenue <= 0.0 || netQuantity <= 0.0) null
+            else NetProductSale(sale, netRevenue, netCost, netQuantity)
+        }
+        val oldSaleReturns = periodReturns.filter { (incomeById[it.saleIncomeId]?.date ?: asOfMillis) < periodStart }
+        val oldSaleReturnRevenue = oldSaleReturns.sumOf { it.revenueReversed }
+        val oldSaleReturnProfit = oldSaleReturns.sumOf { returned ->
+            val originalSale = incomeById[returned.saleIncomeId]
+            if (originalSale != null && originalSale.costOfGoods > 0.0) {
+                returned.revenueReversed - returned.costOfGoodsReversed
+            } else 0.0
+        }
         val periodServiceRevenue = periodIncomes.filter { !it.isProductSale }.sumOf { it.amount }
-        val knownCostProductSales = periodSales.filter { it.costOfGoods.isFinite() && it.costOfGoods > 0.0 }
-        val periodKnownGrossProfit = knownCostProductSales.sumOf { it.amount - it.costOfGoods }
-        val uncostedSalesCount = periodSales.count { !it.costOfGoods.isFinite() || it.costOfGoods <= 0.0 }
-        // Product names are user-entered; treat casing/outer whitespace as formatting,
-        // not as separate products. Keep the first recorded spelling for display.
-        val products = periodSales.filter { it.productName.isNotBlank() }
-            .groupBy { it.productName.trim().lowercase(Locale.ROOT) }
-            .map { (_, rows) ->
-                ProductPerformance(rows.first().productName.trim(), rows.sumOf { it.amount }, rows.size)
+        val knownCostProductSales = netPeriodSales.filter { it.sale.costOfGoods.isFinite() && it.sale.costOfGoods > 0.0 }
+        val periodKnownGrossProfit = knownCostProductSales.sumOf { it.revenue - it.cost } - oldSaleReturnProfit
+        val uncostedSalesCount = netPeriodSales.count { !it.sale.costOfGoods.isFinite() || it.sale.costOfGoods <= 0.0 }
+        val periodProductRevenue = netPeriodSales.sumOf { it.revenue } - oldSaleReturnRevenue
+        // Product names are user-entered; treat casing/outer whitespace as formatting.
+        val products = netPeriodSales.filter { it.sale.productName.isNotBlank() }
+            .groupBy { it.sale.productName.trim().lowercase(Locale.ROOT) }
+            .map { (key, rows) ->
+                val oldReturnsForProduct = oldSaleReturns.filter {
+                    incomeById[it.saleIncomeId]?.productName?.trim()?.lowercase(Locale.ROOT) == key
+                }
+                ProductPerformance(
+                    rows.first().sale.productName.trim(),
+                    rows.sumOf { it.revenue } - oldReturnsForProduct.sumOf { it.revenueReversed },
+                    rows.size
+                )
             }
-        val productsWithKnownCost = periodSales.filter {
-            it.productName.isNotBlank() && it.costOfGoods.isFinite() && it.costOfGoods > 0.0
-        }.groupBy { it.productName.trim().lowercase(Locale.ROOT) }
-            .map { (_, rows) ->
-                ProductPerformance(rows.first().productName.trim(), rows.sumOf { it.amount }, rows.size,
-                    rows.sumOf { it.amount - it.costOfGoods })
+        val productsWithKnownCost = netPeriodSales.filter {
+            it.sale.productName.isNotBlank() && it.sale.costOfGoods.isFinite() && it.sale.costOfGoods > 0.0
+        }.groupBy { it.sale.productName.trim().lowercase(Locale.ROOT) }
+            .map { (key, rows) ->
+                val oldReturnsForProduct = oldSaleReturns.filter {
+                    val original = incomeById[it.saleIncomeId]
+                    original?.productName?.trim()?.lowercase(Locale.ROOT) == key && (original.costOfGoods > 0.0)
+                }
+                ProductPerformance(
+                    rows.first().sale.productName.trim(),
+                    rows.sumOf { it.revenue } - oldReturnsForProduct.sumOf { it.revenueReversed },
+                    rows.size,
+                    rows.sumOf { it.revenue - it.cost } - oldReturnsForProduct.sumOf { it.revenueReversed - it.costOfGoodsReversed }
+                )
             }
         val turnover = calculateProductTurnover(
             incomes = incomes,
             inventory = inventory,
+            returns = returns,
             asOfMillis = asOfMillis,
             lookbackDays = lookbackDays,
             targetCoverDays = targetCoverDays
         )
         return BusinessDashboardSummary(
-            todayProductSales = periodSales.filter { it.date >= todayStart }.sumOf { it.amount },
-            periodProductSales = periodSales.sumOf { it.amount },
+            todayProductSales = netPeriodSales.filter { it.sale.date >= todayStart }.sumOf { it.revenue } -
+                periodReturns.filter { (incomeById[it.saleIncomeId]?.date ?: asOfMillis) < periodStart && it.date >= todayStart }.sumOf { it.revenueReversed },
+            periodProductSales = periodProductRevenue,
             periodGrossProfit = periodKnownGrossProfit,
             serviceRevenue = periodServiceRevenue,
             operatingSurplusBeforeExpenses = periodServiceRevenue + periodKnownGrossProfit,
             uncostedProductSaleCount = uncostedSalesCount,
-            periodSaleCount = periodSales.size,
+            periodSaleCount = netPeriodSales.size,
             inventoryCostValue = inventory.filter {
                 it.quantity > 0.0 && it.quantity.isFinite() &&
                     it.averageUnitCost > 0.0 && it.averageUnitCost.isFinite()
@@ -121,7 +162,7 @@ object BusinessDashboardCalculator {
             }.filter { it.date in periodStart..asOfMillis }.sumOf { it.amount },
             productTurnover = turnover,
             reorderRecommendations = turnover.filter { it.suggestedReorderQuantity > 0.0 },
-            slowMovingProducts = calculateSlowMovingProducts(incomes, inventory, asOfMillis)
+            slowMovingProducts = calculateSlowMovingProducts(incomes, inventory, returns, asOfMillis)
         )
     }
 
@@ -133,12 +174,17 @@ object BusinessDashboardCalculator {
      * current stock. It is an alert for review, not an accounting turnover ratio.
      */
     private fun calculateSlowMovingProducts(
-        incomes: List<Income>, inventory: List<ProductInventory>, asOfMillis: Long
+        incomes: List<Income>, inventory: List<ProductInventory>, returns: List<ProductReturn>, asOfMillis: Long
     ): List<SlowMovingProductInsight> {
         val windowStart = asOfMillis - 90L * DAY_MILLIS
-        val salesByName = incomes.filter {
-            it.isProductSale && it.date <= asOfMillis && it.productName.isNotBlank() &&
-                it.productQuantity.isFinite() && it.productQuantity > 0.0
+        val returnQuantityBySale = returns.filter { it.date in windowStart..asOfMillis }
+            .groupBy { it.saleIncomeId }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+        val salesByName = incomes.mapNotNull { sale ->
+            if (!sale.isProductSale || sale.date > asOfMillis || sale.productName.isBlank() ||
+                !sale.productQuantity.isFinite() || sale.productQuantity <= 0.0
+            ) return@mapNotNull null
+            val netQuantity = (sale.productQuantity - returnQuantityBySale[sale.id].orZero()).coerceAtLeast(0.0)
+            if (netQuantity <= 0.0) null else sale.copy(productQuantity = netQuantity)
         }.groupBy { it.productName.trim().lowercase(Locale.ROOT) }
         val stockByName = inventory
             .filter { it.name.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 }
@@ -166,6 +212,7 @@ object BusinessDashboardCalculator {
     private fun calculateProductTurnover(
         incomes: List<Income>,
         inventory: List<ProductInventory>,
+        returns: List<ProductReturn>,
         asOfMillis: Long,
         lookbackDays: Int,
         targetCoverDays: Int
@@ -195,11 +242,17 @@ object BusinessDashboardCalculator {
                 }
                 StockSnapshot(quantity = quantity, averageUnitCost = weightedCost)
             }
+        val returnQuantityBySale = returns.filter { it.date in windowStart..asOfMillis }
+            .groupBy { it.saleIncomeId }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
         return incomes.asSequence()
             .filter {
                 it.isProductSale && it.date in windowStart..asOfMillis &&
                     it.productName.isNotBlank() && it.productQuantity > 0.0 &&
                     it.productQuantity.isFinite()
+            }
+            .mapNotNull { sale ->
+                val netQuantity = (sale.productQuantity - returnQuantityBySale[sale.id].orZero()).coerceAtLeast(0.0)
+                sale.takeIf { netQuantity > 0.0 }?.copy(productQuantity = netQuantity)
             }
             .groupBy { it.productName.trim().lowercase(Locale.ROOT) }
             .mapNotNull { (key, sales) ->
