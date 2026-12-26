@@ -3,9 +3,10 @@ package com.maliar.pro.utils
 /**
  * Pure accounting calculation for returning part or all of a recorded product sale.
  *
- * The outstanding receivable is the amount still owed on this particular sale after
- * FIFO allocation of customer payments and earlier returns. Only that part of a return
- * cancels receivable; the remainder is an actual cash refund.
+ * The outstanding receivable and paid amount are allocated to this sale using the
+ * customer ledger's FIFO history. Only the outstanding part reduces receivable, only
+ * money actually collected can be refunded as cash, and prior non-cash write-offs are
+ * recorded separately rather than being mistaken for cash payments.
  */
 object ProductReturnCalculator {
     data class Result(
