@@ -104,6 +104,7 @@ class FinancialReportManager(
             periodIncomes = incomesInPeriod,
             periodEntries = allCustomerEntries.filter { it.date >= rangeStart && it.date < rangeEnd },
             periodReturns = returnsInPeriod,
+            allEntries = allCustomerEntries,
             allEntriesAsOfEnd = allCustomerEntries.filter { it.date < rangeEnd }
         )
 
