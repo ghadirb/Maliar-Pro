@@ -70,9 +70,17 @@ class BusinessTransactionListFragment : Fragment() {
         content.addView(listBox)
 
         viewLifecycleOwner.lifecycleScope.launch {
-            combine(manager.getTransactions(), manager.getInventory(), accountingManager.getAllIncomes(), customerManager.getAll()) {
-                    transactions, inventory, incomes, _ -> Triple(transactions, inventory, incomes)
-            }.collectLatest { (transactions, inventory, incomes) ->
+            combine(manager.getTransactions(), manager.getInventory(), accountingManager.getAllIncomes(), customerManager.getAll(), accountingManager.getAllProductReturns()) {
+                    transactions, inventory, incomes, _, returns -> listOf(transactions, inventory, incomes, returns)
+            }.collectLatest { values ->
+                @Suppress("UNCHECKED_CAST")
+                val transactions = values[0] as List<BusinessTransaction>
+                @Suppress("UNCHECKED_CAST")
+                val inventory = values[1] as List<ProductInventory>
+                @Suppress("UNCHECKED_CAST")
+                val incomes = values[2] as List<com.maliar.pro.database.Income>
+                @Suppress("UNCHECKED_CAST")
+                val returns = values[3] as List<com.maliar.pro.database.ProductReturn>
                 val todayStart = Calendar.getInstance().apply {
                     set(Calendar.HOUR_OF_DAY, 0)
                     set(Calendar.MINUTE, 0)
@@ -81,7 +89,8 @@ class BusinessTransactionListFragment : Fragment() {
                 }.timeInMillis
                 val summary = BusinessDashboardCalculator.calculate(
                     incomes, inventory, transactions,
-                    accountingManager.getFinancialPeriodStartMillis(), todayStart
+                    accountingManager.getFinancialPeriodStartMillis(), todayStart,
+                    returns = returns
                 )
                 val balances = customerManager.getBalancesList()
                 val receivables = balances.sumOf { it.balance.coerceAtLeast(0.0) }
