@@ -304,7 +304,7 @@ class FinancialReportsFragment : Fragment() {
 
         // «فروش کالا»: کارت تفکیک فقط وقتی این دوره فروش کالا ثبت شده باشد نمایش داده
         // می‌شود، تا کاربران فقط-خدمات هیچ تغییری در صفحه نبینند.
-        if (report.totalProductSales > 0 || report.totalCostOfGoods > 0) {
+        if (report.totalProductSales != 0.0 || report.totalCostOfGoods != 0.0) {
             binding.profitBreakdownCard.visibility = View.VISIBLE
             binding.productSalesText.text = "فروش کالا: ${com.maliar.pro.utils.CurrencyFormatter.format(report.totalProductSales)}"
             binding.costOfGoodsText.text = "بهای تمام‌شده: ${com.maliar.pro.utils.CurrencyFormatter.format(report.totalCostOfGoods)}"
