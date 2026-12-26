@@ -93,7 +93,10 @@ class IncomeAdapter(
 
             binding.root.setOnClickListener { onItemClick(income) }
             binding.deleteButton.setOnClickListener { onDeleteClick(income) }
-            binding.returnButton.visibility = if (income.isProductSale) android.view.View.VISIBLE else android.view.View.GONE
+            val remainingQuantity = (income.productQuantity - returnedQuantity).coerceAtLeast(0.0)
+            binding.returnButton.visibility = if (income.isProductSale && income.productName.isNotBlank() && remainingQuantity > 1e-9) {
+                android.view.View.VISIBLE
+            } else android.view.View.GONE
             binding.returnButton.setOnClickListener { onReturnClick(income) }
         }
 
