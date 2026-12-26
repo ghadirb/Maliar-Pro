@@ -83,8 +83,8 @@ object BusinessDashboardCalculator {
             it.productName.isNotBlank() && it.costOfGoods.isFinite() && it.costOfGoods > 0.0
         }.groupBy { it.productName.trim() }
             .map { (name, rows) ->
-                ProductPerformance(name, rows.sumOf { it.amount },
-                    rows.sumOf { it.amount - it.costOfGoods }, rows.size)
+                ProductPerformance(name, rows.sumOf { it.amount }, rows.size,
+                    rows.sumOf { it.amount - it.costOfGoods })
             }
         val turnover = calculateProductTurnover(
             incomes = incomes,
