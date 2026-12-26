@@ -22,8 +22,16 @@ class FinancialReportTrendBucketsTest {
             ranges[0].second
         )
         assertEquals(
-            PersianCalendarHelper.jalaliToGregorianMillis(1403, 12, 1),
+            PersianCalendarHelper.jalaliToGregorianMillis(1403, 11, 1),
             ranges[1].first
+        )
+        assertEquals(
+            PersianCalendarHelper.jalaliToGregorianMillis(1403, 12, 1),
+            ranges[1].second
+        )
+        assertEquals(
+            PersianCalendarHelper.jalaliToGregorianMillis(1403, 12, 1),
+            ranges[2].first
         )
         assertEquals(
             PersianCalendarHelper.jalaliToGregorianMillis(1404, 1, 1),
