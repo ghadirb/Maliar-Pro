@@ -1,5 +1,6 @@
 package com.maliar.pro.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -30,5 +31,6 @@ data class ProductInventory(
     @PrimaryKey val name: String,
     val quantity: Double = 0.0,
     val averageUnitCost: Double = 0.0,
+    @ColumnInfo(defaultValue = "0.0") val minimumStock: Double = 0.0,
     val updatedAt: Long = System.currentTimeMillis()
 )
