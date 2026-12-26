@@ -184,7 +184,7 @@ object BusinessDashboardCalculator {
                 !sale.productQuantity.isFinite() || sale.productQuantity <= 0.0
             ) return@mapNotNull null
             val netQuantity = (sale.productQuantity - returnQuantityBySale[sale.id].orZero()).coerceAtLeast(0.0)
-            if (netQuantity <= 0.0) null else sale.copy(productQuantity = netQuantity)
+            sale.copy(productQuantity = netQuantity)
         }.groupBy { it.productName.trim().lowercase(Locale.ROOT) }
         val stockByName = inventory
             .filter { it.name.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 }
