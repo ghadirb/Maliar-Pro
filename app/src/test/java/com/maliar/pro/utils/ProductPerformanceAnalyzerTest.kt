@@ -97,6 +97,28 @@ class ProductPerformanceAnalyzerTest {
         assertEquals(2.0, product.quantity, 0.0)
     }
 
+    @Test fun subtractsCurrentPeriodReturnsFromSalesMadeInEarlierPeriods() {
+        val oldSale = sale("چای", 300.0, 180.0, 3.0).copy(id = 91, date = 10L)
+        val returned = com.maliar.pro.database.ProductReturn(
+            saleIncomeId = 91, quantity = 1.0, revenueReversed = 100.0,
+            costOfGoodsReversed = 60.0, receivableReduction = 0.0, cashRefund = 100.0,
+            date = 200L
+        )
+        val result = ProductPerformanceAnalyzer.analyze(
+            incomes = emptyList(),
+            returns = listOf(returned),
+            allIncomes = listOf(oldSale)
+        )
+        val product = result.products.single()
+        assertEquals(-100.0, product.revenue, 0.0)
+        assertEquals(-60.0, product.costOfGoods!!, 0.0)
+        assertEquals(-40.0, product.grossProfit!!, 0.0)
+        assertEquals(-1.0, product.quantity, 0.0)
+        assertEquals(0, product.salesCount)
+        assertEquals(-100.0, result.totalProductRevenue, 0.0)
+        assertEquals(-40.0, result.knownGrossProfit, 0.0)
+    }
+
     @Test fun fullyReturnedSaleIsExcludedFromProductRanking() {
         val original = sale("چای", 300.0, 180.0, 3.0).copy(id = 78)
         val returned = com.maliar.pro.database.ProductReturn(
