@@ -14,7 +14,7 @@ data class Customer(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
-enum class CustomerLedgerType { CREDIT_SALE, PAYMENT, ADJUSTMENT }
+enum class CustomerLedgerType { CREDIT_SALE, PAYMENT, ADJUSTMENT, RETURN }
 
 /** Immutable customer-account movement. Positive adjustments increase the receivable. */
 @Entity(tableName = "customer_ledger_entries")
