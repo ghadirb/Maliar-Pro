@@ -290,4 +290,28 @@ class BusinessDashboardCalculatorTest {
         assertEquals(3, result.slowMovingProducts.size)
     }
 
+
+    @Test fun netProfitExcludesFutureDatedIncome() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 200.0, description = "known product", date = 150,
+                    isProductSale = true, costOfGoods = 120.0),
+                Income(amount = 90.0, description = "service", date = 150),
+                Income(amount = 900.0, description = "future service", date = 250),
+                Income(amount = 500.0, description = "future product", date = 250,
+                    isProductSale = true, costOfGoods = 100.0)
+            ),
+            inventory = emptyList(),
+            transactions = emptyList(),
+            periodStart = 100,
+            todayStart = 100,
+            asOfMillis = 200
+        )
+        assertEquals(200.0, result.periodProductSales, 0.0)
+        assertEquals(90.0, result.serviceRevenue, 0.0)
+        assertEquals(80.0, result.periodGrossProfit, 0.0)
+        assertEquals(170.0, result.estimatedNetProfit, 0.0)
+        assertEquals(1, result.periodSaleCount)
+    }
+
 }
