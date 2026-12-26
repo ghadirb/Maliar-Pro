@@ -26,6 +26,9 @@ class IncomeAdapter(
     private var rows: List<GroupedRow<Income>> = emptyList()
     private var returnsBySale: Map<Long, List<ProductReturn>> = emptyMap()
 
+    private fun netAmount(income: Income): Double =
+        (income.amount - returnsBySale[income.id].orEmpty().sumOf { it.revenueReversed }).coerceAtLeast(0.0)
+
     fun submitList(items: List<Income>, returns: List<ProductReturn> = emptyList()) {
         returnsBySale = returns.groupBy { it.saleIncomeId }
         rows = groupByJalaliMonth(items, timestampOf = { it.date }, amountOf = { netAmount(it) })
@@ -93,9 +96,6 @@ class IncomeAdapter(
             binding.returnButton.visibility = if (income.isProductSale) android.view.View.VISIBLE else android.view.View.GONE
             binding.returnButton.setOnClickListener { onReturnClick(income) }
         }
-
-        private fun netAmount(income: Income): Double =
-            (income.amount - returnsBySale[income.id].orEmpty().sumOf { it.revenueReversed }).coerceAtLeast(0.0)
 
         private fun plain(value: Double): String =
             if (value % 1.0 == 0.0) value.toLong().toString() else String.format(java.util.Locale.US, "%.2f", value)
