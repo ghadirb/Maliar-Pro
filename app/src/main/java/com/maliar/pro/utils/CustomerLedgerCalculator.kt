@@ -47,7 +47,17 @@ object CustomerLedgerCalculator {
                     val sale = openSales.firstOrNull { it.incomeId == entry.linkedIncomeId }
                     if (sale != null) sale.remaining = (sale.remaining - entry.amount).coerceAtLeast(0.0)
                 }
-                CustomerLedgerType.ADJUSTMENT -> Unit
+                CustomerLedgerType.ADJUSTMENT -> {
+                    // A negative account adjustment is a write-off and reduces the oldest
+                    // open receivables first. Positive adjustments remain unassigned to a sale.
+                    var writeOff = (-entry.amount).coerceAtLeast(0.0)
+                    for (sale in openSales) {
+                        if (writeOff <= 0.0) break
+                        val applied = minOf(sale.remaining, writeOff)
+                        sale.remaining -= applied
+                        writeOff -= applied
+                    }
+                }
             }
         }
         return openSales.firstOrNull { it.incomeId == incomeId }?.remaining ?: 0.0
