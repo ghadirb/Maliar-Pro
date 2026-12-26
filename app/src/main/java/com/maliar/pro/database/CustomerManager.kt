@@ -127,6 +127,21 @@ class CustomerManager(context: Context) {
 
     suspend fun deleteEntry(entry: CustomerLedgerEntry) {
         database.withTransaction {
+            // Payments and adjustments are historical inputs to the FIFO allocation used
+            // when a return splits its value between receivable reduction and cash refund.
+            // Removing one after a return would silently change that split without changing
+            // the immutable return record. Lock only entries dated on/before an affected
+            // return; later activity cannot alter the allocation at the return event time.
+            if (entry.type == CustomerLedgerType.PAYMENT ||
+                entry.type == CustomerLedgerType.ADJUSTMENT
+            ) {
+                val hasDependentReturn = accounting.getAllProductReturnsList().any { returned ->
+                    returned.customerId == entry.customerId && returned.date >= entry.date
+                }
+                require(!hasDependentReturn) {
+                    "This ledger entry is part of a recorded product-return allocation and cannot be deleted"
+                }
+            }
             when (entry.type) {
                 CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let { id ->
                     accounting.getAllIncomesList().firstOrNull { it.id == id }?.let { accounting.deleteIncome(it) }
