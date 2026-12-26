@@ -365,7 +365,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
         private val MIGRATION_29_30 = object : Migration(29, 30) {
             override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("CREATE TABLE IF NOT EXISTS product_returns (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, saleIncomeId INTEGER NOT NULL, customerId INTEGER, quantity REAL NOT NULL, revenueReversed REAL NOT NULL, costOfGoodsReversed REAL NOT NULL, receivableReduction REAL NOT NULL, cashRefund REAL NOT NULL, refundAccountId INTEGER, note TEXT NOT NULL, date INTEGER NOT NULL, createdAt INTEGER NOT NULL)")
+                database.execSQL("CREATE TABLE IF NOT EXISTS product_returns (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, saleIncomeId INTEGER NOT NULL, customerId INTEGER, quantity REAL NOT NULL, revenueReversed REAL NOT NULL, costOfGoodsReversed REAL NOT NULL, receivableReduction REAL NOT NULL, cashRefund REAL NOT NULL, nonCashOffset REAL NOT NULL DEFAULT 0.0, refundAccountId INTEGER, note TEXT NOT NULL, date INTEGER NOT NULL, createdAt INTEGER NOT NULL)")
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_product_returns_saleIncomeId ON product_returns (saleIncomeId)")
             }
         }
