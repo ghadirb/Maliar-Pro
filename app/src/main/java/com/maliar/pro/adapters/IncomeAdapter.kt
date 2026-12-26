@@ -85,8 +85,12 @@ class IncomeAdapter(
                 val returnLabel = if (saleReturns.isNotEmpty()) {
                     " · برگشت: ${CurrencyFormatter.format(returnedRevenue)} / ${plain(returnedQuantity)} واحد"
                 } else ""
-                binding.profitBadgeText.text = "فروش کالا$returnLabel · بهای تمام‌شده خالص: ${CurrencyFormatter.format(netCost, "")}" +
-                    " · سود خالص: ${CurrencyFormatter.format(netAmount - netCost, "")}"
+                val profitLabel = if (income.costOfGoods > 0.0) {
+                    CurrencyFormatter.format(netAmount - netCost, "")
+                } else "نامشخص"
+                val costLabel = if (income.costOfGoods > 0.0) CurrencyFormatter.format(netCost, "") else "ثبت نشده"
+                binding.profitBadgeText.text = "فروش کالا$returnLabel · بهای تمام‌شده خالص: $costLabel" +
+                    " · سود خالص: $profitLabel"
             } else {
                 binding.profitBadgeText.visibility = android.view.View.GONE
             }
