@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.maliar.pro.database.Income
+import com.maliar.pro.database.ProductReturn
 import com.maliar.pro.databinding.ItemIncomeBinding
 import com.maliar.pro.databinding.ItemMonthHeaderBinding
 import com.maliar.pro.utils.CurrencyFormatter
@@ -23,9 +24,11 @@ class IncomeAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var rows: List<GroupedRow<Income>> = emptyList()
+    private var returnsBySale: Map<Long, List<ProductReturn>> = emptyMap()
 
-    fun submitList(items: List<Income>) {
-        rows = groupByJalaliMonth(items, timestampOf = { it.date }, amountOf = { it.amount })
+    fun submitList(items: List<Income>, returns: List<ProductReturn> = emptyList()) {
+        returnsBySale = returns.groupBy { it.saleIncomeId }
+        rows = groupByJalaliMonth(items, timestampOf = { it.date }, amountOf = { netAmount(it) })
         notifyDataSetChanged()
     }
 
@@ -61,7 +64,12 @@ class IncomeAdapter(
     inner class IncomeViewHolder(private val binding: ItemIncomeBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bind(income: Income) {
             binding.sourceText.text = income.category
-            binding.amountText.text = CurrencyFormatter.format(income.amount)
+            val saleReturns = returnsBySale[income.id].orEmpty()
+            val returnedRevenue = saleReturns.sumOf { it.revenueReversed }
+            val returnedCost = saleReturns.sumOf { it.costOfGoodsReversed }
+            val returnedQuantity = saleReturns.sumOf { it.quantity }
+            val netAmount = netAmount(income)
+            binding.amountText.text = CurrencyFormatter.format(netAmount)
             binding.dateText.text = formatJalaliDate(income.date)
             binding.descriptionText.text = income.description
 
@@ -70,8 +78,12 @@ class IncomeAdapter(
             // as before this feature existed.
             if (income.isProductSale) {
                 binding.profitBadgeText.visibility = android.view.View.VISIBLE
-                binding.profitBadgeText.text = "فروش کالا · بهای تمام‌شده: ${CurrencyFormatter.format(income.costOfGoods, "")}" +
-                    " · سود: ${CurrencyFormatter.format(income.profit, "")}"
+                val netCost = (income.costOfGoods - returnedCost).coerceAtLeast(0.0)
+                val returnLabel = if (saleReturns.isNotEmpty()) {
+                    " · برگشت: ${CurrencyFormatter.format(returnedRevenue)} / ${plain(returnedQuantity)} واحد"
+                } else ""
+                binding.profitBadgeText.text = "فروش کالا$returnLabel · بهای تمام‌شده خالص: ${CurrencyFormatter.format(netCost, "")}" +
+                    " · سود خالص: ${CurrencyFormatter.format(netAmount - netCost, "")}"
             } else {
                 binding.profitBadgeText.visibility = android.view.View.GONE
             }
@@ -81,6 +93,12 @@ class IncomeAdapter(
             binding.returnButton.visibility = if (income.isProductSale) android.view.View.VISIBLE else android.view.View.GONE
             binding.returnButton.setOnClickListener { onReturnClick(income) }
         }
+
+        private fun netAmount(income: Income): Double =
+            (income.amount - returnsBySale[income.id].orEmpty().sumOf { it.revenueReversed }).coerceAtLeast(0.0)
+
+        private fun plain(value: Double): String =
+            if (value % 1.0 == 0.0) value.toLong().toString() else String.format(java.util.Locale.US, "%.2f", value)
 
         // Was SimpleDateFormat("yyyy/MM/dd", Locale("fa","IR")) before, which despite the
         // "fa" locale still formats using the Gregorian calendar on this project's target
