@@ -222,7 +222,18 @@ class CustomerLedgerFragment : Fragment() {
     private fun confirmDeleteEntry(entry: CustomerLedgerEntry) {
         AlertDialog.Builder(requireContext()).setTitle("حذف گردش حساب")
             .setMessage("این عملیات و اثر مالی وابسته به آن اصلاح می‌شود.")
-            .setNegativeButton("لغو", null).setPositiveButton("حذف") { _, _ -> viewLifecycleOwner.lifecycleScope.launch { manager.deleteEntry(entry) } }.show()
+            .setNegativeButton("لغو", null).setPositiveButton("حذف") { _, _ ->
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching { manager.deleteEntry(entry) }
+                        .onFailure {
+                            android.widget.Toast.makeText(
+                                requireContext(),
+                                "این گردش قابل حذف نیست؛ ممکن است فروش سابقه برگشت کالا داشته باشد.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                }
+            }.show()
     }
 
     private fun entryLabel(type: CustomerLedgerType) = when (type) { CustomerLedgerType.CREDIT_SALE -> "فروش نسیه"; CustomerLedgerType.PAYMENT -> "دریافت وجه"; CustomerLedgerType.ADJUSTMENT -> "اصلاح حساب"; CustomerLedgerType.RETURN -> "برگشت کالا" }
