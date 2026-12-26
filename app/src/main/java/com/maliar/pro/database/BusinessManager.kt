@@ -153,4 +153,21 @@ class BusinessManager(context: Context) {
         val old = dao.getInventoryItem(name) ?: ProductInventory(name)
         saveStockPreservingMinimumStock(name, old.quantity - income.productQuantity * direction, old.averageUnitCost)
     }
+
+    /** Restores returned units and their original cost basis without changing the sale record. */
+    suspend fun adjustStockForReturn(sale: Income, returnedQuantity: Double, returnedCost: Double) {
+        require(sale.isProductSale && sale.productName.isNotBlank()) { "A named product sale is required" }
+        require(returnedQuantity.isFinite() && returnedQuantity > 0.0) { "Returned quantity must be positive" }
+        require(returnedCost.isFinite() && returnedCost >= 0.0) { "Returned cost must be non-negative" }
+        val name = sale.productName.trim()
+        val old = dao.getInventoryItem(name) ?: ProductInventory(name)
+        val newQuantity = old.quantity + returnedQuantity
+        val newAverageCost = when {
+            returnedCost <= 0.0 -> old.averageUnitCost
+            newQuantity <= 0.0 -> old.averageUnitCost
+            old.quantity < 0.0 -> returnedCost / returnedQuantity
+            else -> ((old.quantity * old.averageUnitCost) + returnedCost) / newQuantity
+        }
+        saveStockPreservingMinimumStock(name, newQuantity, newAverageCost)
+    }
 }
