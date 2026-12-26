@@ -45,4 +45,141 @@ class BusinessDashboardCalculatorTest {
         assertEquals(1, result.outOfStockCount)
         assertEquals(listOf(1L), result.recentPurchases.map { it.id })
     }
+    @Test fun reorderAdviceUsesThirtyDaySalesVelocityAndCurrentStock() {
+        val day = 24L * 60L * 60L * 1000L
+        val now = 30L * day
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 100.0, description = "A1", date = 0, isProductSale = true,
+                    productName = "کالای الف", productQuantity = 10.0),
+                Income(amount = 100.0, description = "A2", date = 7 * day, isProductSale = true,
+                    productName = "کالای الف", productQuantity = 10.0),
+                Income(amount = 100.0, description = "A3", date = 14 * day, isProductSale = true,
+                    productName = "کالای الف", productQuantity = 10.0),
+                Income(amount = 100.0, description = "B1", date = 0, isProductSale = true,
+                    productName = "کالای ب", productQuantity = 5.0),
+                Income(amount = 100.0, description = "B2", date = 14 * day, isProductSale = true,
+                    productName = "کالای ب", productQuantity = 5.0)
+            ),
+            inventory = listOf(
+                ProductInventory("کالای الف", quantity = 5.0, averageUnitCost = 10.0),
+                ProductInventory("کالای ب", quantity = 30.0, averageUnitCost = 20.0)
+            ),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = now
+        )
+        val insight = result.productTurnover.single { it.name == "کالای الف" }
+        assertEquals(30.0, insight.soldQuantity, 0.0)
+        assertEquals(1.0, insight.averageDailySales, 0.0)
+        assertEquals(5.0, insight.currentQuantity, 0.0)
+        assertEquals(5.0, insight.stockCoverDays, 0.0)
+        assertEquals(9.0, insight.suggestedReorderQuantity, 0.0)
+        assertEquals(90.0, insight.estimatedReorderCost!!, 0.0)
+        assertEquals(listOf("کالای الف"), result.reorderRecommendations.map { it.name })
+    }
+
+    @Test fun reorderAdviceRequiresEnoughSalesHistoryAndOmitsUnpricedCostEstimate() {
+        val day = 24L * 60L * 60L * 1000L
+        val now = 30L * day
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 10.0, description = "s1", date = 0, isProductSale = true,
+                    productName = "کم‌داده", productQuantity = 2.0),
+                Income(amount = 10.0, description = "s2", date = 14 * day, isProductSale = true,
+                    productName = "کم‌داده", productQuantity = 2.0),
+                Income(amount = 10.0, description = "t1", date = 0, isProductSale = true,
+                    productName = "بدون‌بها", productQuantity = 10.0),
+                Income(amount = 10.0, description = "t2", date = 7 * day, isProductSale = true,
+                    productName = "بدون‌بها", productQuantity = 10.0),
+                Income(amount = 10.0, description = "t3", date = 14 * day, isProductSale = true,
+                    productName = "بدون‌بها", productQuantity = 10.0)
+            ),
+            inventory = listOf(ProductInventory("بدون‌بها", quantity = 0.0, averageUnitCost = 0.0)),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = now
+        )
+        assertEquals(listOf("بدون‌بها"), result.productTurnover.map { it.name })
+        assertEquals(1, result.reorderRecommendations.size)
+        assertEquals(null, result.reorderRecommendations.single().estimatedReorderCost)
+    }
+
+    @Test fun inventoryValueIgnoresMissingOrInvalidUnitCosts() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = emptyList(),
+            inventory = listOf(
+                ProductInventory("valid", quantity = 2.0, averageUnitCost = 5.0),
+                ProductInventory("unknown", quantity = 10.0, averageUnitCost = 0.0),
+                ProductInventory("invalid", quantity = 4.0, averageUnitCost = Double.NaN)
+            ),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = 0
+        )
+        assertEquals(10.0, result.inventoryCostValue, 0.0)
+    }
+
+
+    @Test fun reorderAdviceAggregatesStockRowsWithCaseInsensitiveProductNames() {
+        val day = 24L * 60L * 60L * 1000L
+        val now = 30L * day
+        val sales = listOf(
+            Income(amount = 10.0, description = "s1", date = 0, isProductSale = true,
+                productName = "Widget", productQuantity = 10.0),
+            Income(amount = 10.0, description = "s2", date = 7 * day, isProductSale = true,
+                productName = "widget", productQuantity = 10.0),
+            Income(amount = 10.0, description = "s3", date = 14 * day, isProductSale = true,
+                productName = "WIDGET", productQuantity = 10.0)
+        )
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = sales,
+            inventory = listOf(
+                ProductInventory("Widget", quantity = 2.0, averageUnitCost = 10.0),
+                ProductInventory("widget", quantity = 3.0, averageUnitCost = 20.0)
+            ),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = now
+        )
+
+        val insight = result.productTurnover.single()
+        assertEquals(5.0, insight.currentQuantity, 0.0)
+        assertEquals(9.0, insight.suggestedReorderQuantity, 0.0)
+        assertEquals(16.0, insight.estimatedReorderCost!! / insight.suggestedReorderQuantity, 0.0)
+    }
+
+
+    @Test fun duplicateStockRowsWithMissingCostDoNotProduceEstimatedReorderCost() {
+        val day = 24L * 60L * 60L * 1000L
+        val now = 30L * day
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 10.0, description = "s1", date = 0, isProductSale = true,
+                    productName = "Widget", productQuantity = 10.0),
+                Income(amount = 10.0, description = "s2", date = 7 * day, isProductSale = true,
+                    productName = "widget", productQuantity = 10.0),
+                Income(amount = 10.0, description = "s3", date = 14 * day, isProductSale = true,
+                    productName = "WIDGET", productQuantity = 10.0)
+            ),
+            inventory = listOf(
+                ProductInventory("Widget", quantity = 2.0, averageUnitCost = 10.0),
+                ProductInventory("widget", quantity = 3.0, averageUnitCost = 0.0)
+            ),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = now
+        )
+
+        val insight = result.productTurnover.single()
+        assertEquals(5.0, insight.currentQuantity, 0.0)
+        assertEquals(9.0, insight.suggestedReorderQuantity, 0.0)
+        assertEquals(null, insight.estimatedReorderCost)
+    }
+
 }
