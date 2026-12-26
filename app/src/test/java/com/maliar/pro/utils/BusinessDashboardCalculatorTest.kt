@@ -307,4 +307,64 @@ class BusinessDashboardCalculatorTest {
         assertEquals(1, result.periodSaleCount)
     }
 
+    @Test fun relatedPaymentsAndRecentPurchasesExcludeFutureTransactions() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = emptyList(),
+            inventory = emptyList(),
+            transactions = listOf(
+                BusinessTransaction(id = 1, type = BusinessTransactionType.BANK_FEE, amount = 50.0, date = 150),
+                BusinessTransaction(id = 2, type = BusinessTransactionType.OWNER_DRAW, amount = 20.0, date = 210),
+                BusinessTransaction(id = 3, type = BusinessTransactionType.PRODUCT_PURCHASE, amount = 30.0, date = 220)
+            ),
+            periodStart = 100,
+            todayStart = 100,
+            asOfMillis = 200
+        )
+        assertEquals(50.0, result.relatedPayments, 0.0)
+        assertEquals(emptyList<Long>(), result.recentPurchases.map { it.id })
+    }
+
+    @Test fun futureDatedSalesDoNotAffectSlowStockLastSaleOrMovement() {
+        val day = 24L * 60L * 60L * 1000L
+        val now = 200L * day
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 20.0, description = "old sale", date = 50L * day,
+                    isProductSale = true, productName = "Old stock", productQuantity = 2.0),
+                Income(amount = 20.0, description = "future sale", date = 250L * day,
+                    isProductSale = true, productName = "Old stock", productQuantity = 50.0)
+            ),
+            inventory = listOf(ProductInventory("Old stock", quantity = 8.0)),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = now
+        )
+        val insight = result.slowMovingProducts.single()
+        assertEquals(150L, insight.daysSinceLastSale)
+        assertEquals(0.0, insight.soldQuantityLast90Days, 0.0)
+        assertEquals("بدون فروش ثبت‌شده در ۹۰ روز اخیر؛ نیازمند بررسی", insight.status)
+    }
+
+    @Test fun productPerformanceGroupsNamesCaseInsensitively() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 100.0, description = "first", date = 150,
+                    isProductSale = true, productName = "Widget", costOfGoods = 50.0),
+                Income(amount = 200.0, description = "second", date = 160,
+                    isProductSale = true, productName = " widget ", costOfGoods = 150.0)
+            ),
+            inventory = emptyList(),
+            transactions = emptyList(),
+            periodStart = 100,
+            todayStart = 100,
+            asOfMillis = 200
+        )
+        assertEquals("Widget", result.bestSellingProduct?.name)
+        assertEquals(300.0, result.bestSellingProduct?.sales ?: 0.0, 0.0)
+        assertEquals(2, result.bestSellingProduct?.count)
+        assertEquals("Widget", result.lowestProfitProduct?.name)
+        assertEquals(100.0, result.lowestProfitProduct?.profit ?: 0.0, 0.0)
+    }
+
 }
