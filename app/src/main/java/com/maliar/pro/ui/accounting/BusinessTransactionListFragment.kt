@@ -70,10 +70,9 @@ class BusinessTransactionListFragment : Fragment() {
         content.addView(listBox)
 
         viewLifecycleOwner.lifecycleScope.launch {
-            combine(manager.getTransactions(), manager.getInventory(), accountingManager.getAllIncomes(), customerManager.getAll(), accountingManager.getAllExpenses()) {
-                    transactions, inventory, incomes, _, expenses -> Pair(Triple(transactions, inventory, incomes), expenses)
-            }.collectLatest { (data, expenses) ->
-                val (transactions, inventory, incomes) = data
+            combine(manager.getTransactions(), manager.getInventory(), accountingManager.getAllIncomes(), customerManager.getAll()) {
+                    transactions, inventory, incomes, _ -> Triple(transactions, inventory, incomes)
+            }.collectLatest { (transactions, inventory, incomes) ->
                 val todayStart = Calendar.getInstance().apply {
                     set(Calendar.HOUR_OF_DAY, 0)
                     set(Calendar.MINUTE, 0)
@@ -82,8 +81,7 @@ class BusinessTransactionListFragment : Fragment() {
                 }.timeInMillis
                 val summary = BusinessDashboardCalculator.calculate(
                     incomes, inventory, transactions,
-                    accountingManager.getFinancialPeriodStartMillis(), todayStart,
-                    expenses = expenses
+                    accountingManager.getFinancialPeriodStartMillis(), todayStart
                 )
                 val balances = customerManager.getBalancesList()
                 val receivables = balances.sumOf { it.balance.coerceAtLeast(0.0) }
