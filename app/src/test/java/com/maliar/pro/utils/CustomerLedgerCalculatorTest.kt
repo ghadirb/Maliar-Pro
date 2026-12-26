@@ -16,4 +16,36 @@ class CustomerLedgerCalculatorTest {
         assertEquals(1_000_000.0, totals.payments, 0.0)
         assertEquals(1_800_000.0, totals.balance, 0.0)
     }
+
+    @Test fun returnedCreditSaleReducesCustomerBalance() {
+        val totals = CustomerLedgerCalculator.totals(listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 2_000.0, linkedIncomeId = 41),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.PAYMENT, amount = 500.0),
+            CustomerLedgerEntry(id = 3, customerId = 1, type = CustomerLedgerType.RETURN, amount = 300.0, linkedIncomeId = 41)
+        ))
+        assertEquals(2_000.0, totals.sales, 0.0)
+        assertEquals(500.0, totals.payments, 0.0)
+        assertEquals(300.0, totals.returns, 0.0)
+        assertEquals(1_200.0, totals.balance, 0.0)
+    }
+
+    @Test fun outstandingForSaleAllocatesPaymentsFifoAndAppliesSaleReturn() {
+        val entries = listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 1_000.0, date = 10, linkedIncomeId = 101),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 800.0, date = 20, linkedIncomeId = 102),
+            CustomerLedgerEntry(id = 3, customerId = 1, type = CustomerLedgerType.PAYMENT, amount = 1_200.0, date = 30),
+            CustomerLedgerEntry(id = 4, customerId = 1, type = CustomerLedgerType.RETURN, amount = 200.0, date = 40, linkedIncomeId = 102)
+        )
+
+        assertEquals(0.0, CustomerLedgerCalculator.outstandingForSale(entries, 101), 0.0)
+        assertEquals(400.0, CustomerLedgerCalculator.outstandingForSale(entries, 102), 0.0)
+    }
+
+    @Test fun customerAdjustmentsAreNotAssignedToAnIndividualSale() {
+        val entries = listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 500.0, date = 10, linkedIncomeId = 101),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.ADJUSTMENT, amount = -100.0, date = 20)
+        )
+        assertEquals(500.0, CustomerLedgerCalculator.outstandingForSale(entries, 101), 0.0)
+    }
 }
