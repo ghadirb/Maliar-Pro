@@ -82,11 +82,11 @@ class AccountingViewModel(
     ): Double {
         val byId = incomes.associateBy { it.id }
         val recordedProfit = incomes.filter(includeIncome).sumOf {
-            if (it.isProductSale && it.costOfGoods <= 0.0) 0.0 else it.profit
+            if (it.isProductSale && (!it.costOfGoods.isFinite() || it.costOfGoods <= 0.0)) 0.0 else it.profit
         }
         val returnedProfit = returns.filter(includeReturn).sumOf { returned ->
             val originalSale = byId[returned.saleIncomeId]
-            if (originalSale != null && originalSale.costOfGoods > 0.0) {
+            if (originalSale != null && originalSale.costOfGoods.isFinite() && originalSale.costOfGoods > 0.0) {
                 returned.revenueReversed - returned.costOfGoodsReversed
             } else 0.0
         }
