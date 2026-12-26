@@ -2,7 +2,6 @@ package com.maliar.pro.utils
 
 import com.maliar.pro.database.BusinessTransaction
 import com.maliar.pro.database.BusinessTransactionType
-import com.maliar.pro.database.Expense
 import com.maliar.pro.database.Income
 import com.maliar.pro.database.ProductInventory
 import org.junit.Assert.assertEquals
@@ -184,7 +183,7 @@ class BusinessDashboardCalculatorTest {
     }
 
 
-    @Test fun netProfitIncludesServicesKnownProductProfitAndRecordedExpensesOnly() {
+    @Test fun operatingSurplusIncludesServiceRevenueAndKnownProductProfitOnly() {
         val result = BusinessDashboardCalculator.calculate(
             incomes = listOf(
                 Income(amount = 200.0, description = "known product", date = 150,
@@ -196,35 +195,12 @@ class BusinessDashboardCalculatorTest {
             inventory = emptyList(),
             transactions = emptyList(),
             periodStart = 100,
-            todayStart = 100,
-            expenses = listOf(
-                Expense(amount = 30.0, description = "rent", date = 150),
-                Expense(amount = 500.0, description = "older", date = 50)
-            )
+            todayStart = 100
         )
         assertEquals(80.0, result.periodGrossProfit, 0.0)
         assertEquals(90.0, result.serviceRevenue, 0.0)
         assertEquals(170.0, result.operatingSurplusBeforeExpenses, 0.0)
         assertEquals(1, result.uncostedProductSaleCount)
-    }
-
-    @Test fun netProfitExcludesFutureDatedExpenses() {
-        val result = BusinessDashboardCalculator.calculate(
-            incomes = listOf(
-                Income(amount = 200.0, description = "known product", date = 150,
-                    isProductSale = true, costOfGoods = 120.0)
-            ),
-            inventory = emptyList(),
-            transactions = emptyList(),
-            periodStart = 100,
-            todayStart = 100,
-            asOfMillis = 200,
-            expenses = listOf(
-                Expense(amount = 30.0, description = "current", date = 150),
-                Expense(amount = 500.0, description = "paid early for future period", date = 250)
-            )
-        )
-        assertEquals(80.0, result.operatingSurplusBeforeExpenses, 0.0)
     }
 
     @Test fun productsWithUnknownCostAreExcludedFromProfitRanking() {
