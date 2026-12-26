@@ -23,6 +23,8 @@ object CustomerLedgerCalculator {
         var paid: Double
     )
 
+    private data class UnappliedCredit(var amount: Double, val isCashPayment: Boolean)
+
     private data class Event(
         val date: Long,
         val priority: Int,
@@ -77,8 +79,7 @@ object CustomerLedgerCalculator {
         }.sortedWith(compareBy<Event> { it.date }.thenBy { it.priority }.thenBy { it.order })
 
         val openLots = mutableListOf<SaleBalance>()
-        var unappliedPayment = 0.0
-        var unappliedWriteOff = 0.0
+        val unappliedCredits = mutableListOf<UnappliedCredit>()
 
         events.forEach { event ->
             val entry = event.entry
@@ -86,12 +87,17 @@ object CustomerLedgerCalculator {
             when {
                 entry?.type == CustomerLedgerType.CREDIT_SALE -> {
                     val amount = entry.amount.coerceAtLeast(0.0)
-                    val writeOff = minOf(amount, unappliedWriteOff)
-                    unappliedWriteOff -= writeOff
-                    val afterWriteOff = amount - writeOff
-                    val payment = minOf(afterWriteOff, unappliedPayment)
-                    unappliedPayment -= payment
-                    openLots += SaleBalance(entry.linkedIncomeId, afterWriteOff - payment, payment)
+                    var remainingSale = amount
+                    var paidAmount = 0.0
+                    for (credit in unappliedCredits) {
+                        if (remainingSale <= 0.0) break
+                        val applied = minOf(remainingSale, credit.amount)
+                        remainingSale -= applied
+                        credit.amount -= applied
+                        if (credit.isCashPayment) paidAmount += applied
+                    }
+                    unappliedCredits.removeAll { it.amount <= 0.0 }
+                    openLots += SaleBalance(entry.linkedIncomeId, remainingSale, paidAmount)
                 }
                 entry?.type == CustomerLedgerType.PAYMENT -> {
                     var remainingPayment = entry.amount.coerceAtLeast(0.0)
@@ -102,7 +108,9 @@ object CustomerLedgerCalculator {
                         lot.paid += applied
                         remainingPayment -= applied
                     }
-                    unappliedPayment += remainingPayment
+                    if (remainingPayment > 0.0) {
+                        unappliedCredits += UnappliedCredit(remainingPayment, isCashPayment = true)
+                    }
                 }
                 entry?.type == CustomerLedgerType.ADJUSTMENT -> {
                     if (entry.amount > 0.0) {
@@ -115,7 +123,9 @@ object CustomerLedgerCalculator {
                             lot.remaining -= applied
                             writeOff -= applied
                         }
-                        unappliedWriteOff += writeOff
+                        if (writeOff > 0.0) {
+                            unappliedCredits += UnappliedCredit(writeOff, isCashPayment = false)
+                        }
                     }
                 }
                 returned != null -> {
