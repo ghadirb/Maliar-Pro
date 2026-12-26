@@ -1,7 +1,6 @@
 package com.maliar.pro.dialogs
 
 import android.content.Context
-import android.text.InputType
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
