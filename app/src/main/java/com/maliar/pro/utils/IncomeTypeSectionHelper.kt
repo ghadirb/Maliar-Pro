@@ -71,14 +71,36 @@ object IncomeTypeSectionHelper {
             if (!isProductSale) return
             val amount = amountInput.text.toString().toDoubleOrNull() ?: 0.0
             val cost = costOfGoodsInput.text.toString().toDoubleOrNull() ?: 0.0
-            val profit = amount - cost
             val listPrice = listPriceInput.text.toString().toDoubleOrNull() ?: 0.0
             val discount = discountInput.text.toString().toDoubleOrNull() ?: 0.0
-            val received = if (listPrice > 0) listPrice - discount else amount
-            if (listPrice > 0 && amountInput.text.isBlank()) amountInput.setText(formatPlain(received))
-            profitPreviewText.text = "دریافتی: ${CurrencyFormatter.format(received)} · سود فروش: ${CurrencyFormatter.format(received - cost)}"
+            var preview = ProductSalePricingCalculator.calculate(amount, cost, listPrice, discount)
+
+            // Keep the nullable result in a local val so Kotlin can safely smart-cast it.
+            val initialExpectedNetAmount = preview.expectedNetAmount
+            // When the user has not entered a receipt amount yet, prefill it once from
+            // the list price minus discount. After that, amount remains the real cash
+            // received and is the source of truth for balances and profit.
+            if (amountInput.text.isBlank() && initialExpectedNetAmount != null &&
+                initialExpectedNetAmount > 0.0
+            ) {
+                amountInput.setText(formatPlain(initialExpectedNetAmount))
+                preview = ProductSalePricingCalculator.calculate(
+                    initialExpectedNetAmount, cost, listPrice, discount
+                )
+            }
+
+            val receiptText = "دریافتی ثبت‌شده: ${CurrencyFormatter.format(preview.recordedAmount)}"
+            val profitText = "سود فروش: ${CurrencyFormatter.format(preview.grossProfit)}"
+            val expectedNetAmount = preview.expectedNetAmount
+            val breakdownText = when {
+                !preview.hasValidDiscount -> " · خطا: تخفیف نباید از قیمت اولیه بیشتر باشد"
+                expectedNetAmount != null && !preview.amountMatchesDiscountBreakdown ->
+                    " · مبلغ پس از تخفیف: ${CurrencyFormatter.format(expectedNetAmount)} (با دریافتی ثبت‌شده متفاوت است)"
+                else -> ""
+            }
+            profitPreviewText.text = "$receiptText · $profitText$breakdownText"
             profitPreviewText.setTextColor(
-                Color.parseColor(if (profit < 0) "#F44336" else "#4CAF50")
+                Color.parseColor(if (preview.grossProfit < 0) "#F44336" else "#4CAF50")
             )
         }
 
