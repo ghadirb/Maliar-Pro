@@ -209,6 +209,50 @@ class BusinessDashboardCalculatorTest {
         assertEquals(1, result.uncostedProductSaleCount)
     }
 
+    @Test fun netProfitExcludesFutureDatedExpenses() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 200.0, description = "known product", date = 150,
+                    isProductSale = true, costOfGoods = 120.0)
+            ),
+            inventory = emptyList(),
+            transactions = emptyList(),
+            periodStart = 100,
+            todayStart = 100,
+            asOfMillis = 200,
+            expenses = listOf(
+                Expense(amount = 30.0, description = "current", date = 150),
+                Expense(amount = 500.0, description = "paid early for future period", date = 250)
+            )
+        )
+        assertEquals(30.0, result.periodExpenses, 0.0)
+        assertEquals(50.0, result.estimatedNetProfit, 0.0)
+    }
+
+    @Test fun slowStockAggregatesCaseInsensitiveDuplicateInventoryRows() {
+        val day = 24L * 60L * 60L * 1000L
+        val now = 200L * day
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 40.0, description = "recent", date = 180L * day,
+                    isProductSale = true, productName = "Widget", productQuantity = 4.0)
+            ),
+            inventory = listOf(
+                ProductInventory("Widget", quantity = 10.0),
+                ProductInventory("widget", quantity = 10.0)
+            ),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = now
+        )
+        val insight = result.slowMovingProducts.single()
+        assertEquals("Widget", insight.name)
+        assertEquals(20.0, insight.currentQuantity, 0.0)
+        assertEquals(4.0, insight.soldQuantityLast90Days, 0.0)
+        assertEquals("گردش پایین؛ فروش ۹۰روزه کمتر از ۲۵٪ موجودی فعلی است", insight.status)
+    }
+
     @Test fun slowStockAlertsDistinguishDormantFromNoRecordedSales() {
         val day = 24L * 60L * 60L * 1000L
         val now = 200L * day
