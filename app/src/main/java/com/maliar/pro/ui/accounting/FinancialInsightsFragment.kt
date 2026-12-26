@@ -82,8 +82,7 @@ class FinancialInsightsFragment : Fragment() {
         periodReturns: List<com.maliar.pro.database.ProductReturn>
     ) {
         val periodSaleIds = periodIncomes.map { it.id }.toSet()
-        val linkedReturns = periodReturns.filter { it.saleIncomeId in periodSaleIds }
-        val summary = ProductPerformanceAnalyzer.analyze(periodIncomes, linkedReturns)
+        val summary = ProductPerformanceAnalyzer.analyze(periodIncomes, periodReturns, incomes)
         box.addView(title("عملکرد کالاها").apply { textSize = 18f; setPadding(0, 18, 0, 4) })
         if (summary.totalProductRevenue <= 0.0) {
             if (periodReturns.isNotEmpty()) {
