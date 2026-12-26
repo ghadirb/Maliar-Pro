@@ -13,7 +13,8 @@ object ProductReturnCalculator {
         val revenueReversed: Double,
         val costOfGoodsReversed: Double,
         val receivableReduction: Double,
-        val cashRefund: Double
+        val cashRefund: Double,
+        val nonCashOffset: Double
     )
 
     fun calculate(
@@ -22,7 +23,8 @@ object ProductReturnCalculator {
         saleCostOfGoods: Double,
         previouslyReturnedQuantity: Double,
         returnedQuantity: Double,
-        outstandingReceivable: Double
+        outstandingReceivable: Double,
+        paidAmount: Double
     ): Result {
         require(saleAmount.isFinite() && saleAmount > 0.0) { "Sale amount must be finite and positive" }
         require(saleQuantity.isFinite() && saleQuantity > 0.0) { "Sale quantity must be finite and positive" }
@@ -35,6 +37,9 @@ object ProductReturnCalculator {
         }
         require(outstandingReceivable.isFinite() && outstandingReceivable >= 0.0) {
             "Outstanding receivable must be finite and non-negative"
+        }
+        require(paidAmount.isFinite() && paidAmount >= 0.0) {
+            "Paid amount must be finite and non-negative"
         }
         require(previouslyReturnedQuantity + returnedQuantity <= saleQuantity + QUANTITY_EPSILON) {
             "Returned quantity cannot exceed the remaining sold quantity"
@@ -55,13 +60,17 @@ object ProductReturnCalculator {
         }
 
         val receivableReduction = minOf(revenueReversed, outstandingReceivable)
-        val cashRefund = revenueReversed - receivableReduction
+        // Only money actually collected can be refunded as cash. A prior write-off or
+        // non-cash customer adjustment must never be mistaken for a cash receipt.
+        val cashRefund = minOf(revenueReversed - receivableReduction, paidAmount)
+        val nonCashOffset = (revenueReversed - receivableReduction - cashRefund).coerceAtLeast(0.0)
         return Result(
             returnedQuantity = returnedQuantity,
             revenueReversed = revenueReversed,
             costOfGoodsReversed = costReversed,
             receivableReduction = receivableReduction,
-            cashRefund = cashRefund
+            cashRefund = cashRefund,
+            nonCashOffset = nonCashOffset
         )
     }
 
