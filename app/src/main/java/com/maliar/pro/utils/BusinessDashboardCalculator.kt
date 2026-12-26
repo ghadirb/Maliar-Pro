@@ -3,7 +3,6 @@ package com.maliar.pro.utils
 import com.maliar.pro.database.BusinessTransaction
 import com.maliar.pro.database.BusinessTransactionType
 import com.maliar.pro.database.Income
-import com.maliar.pro.database.Expense
 import com.maliar.pro.database.ProductInventory
 import java.util.Locale
 
@@ -66,8 +65,7 @@ object BusinessDashboardCalculator {
         periodStart: Long, todayStart: Long,
         asOfMillis: Long = System.currentTimeMillis(),
         lookbackDays: Int = DEFAULT_LOOKBACK_DAYS,
-        targetCoverDays: Int = DEFAULT_TARGET_COVER_DAYS,
-        expenses: List<Expense> = emptyList()
+        targetCoverDays: Int = DEFAULT_TARGET_COVER_DAYS
     ): BusinessDashboardSummary {
         require(lookbackDays > 0) { "Lookback days must be positive" }
         require(targetCoverDays > 0) { "Target cover days must be positive" }
