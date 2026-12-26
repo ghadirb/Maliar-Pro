@@ -181,7 +181,14 @@ class BusinessTransactionListFragment : Fragment() {
             .setView(input)
             .setNegativeButton("انصراف", null)
             .setPositiveButton("ذخیره") { _, _ ->
-                val value = input.text.toString().trim().toDoubleOrNull()
+                val normalized = input.text.toString().trim().map { digit ->
+                    when (digit) {
+                        in '۰'..'۹' -> ('0'.code + (digit.code - '۰'.code)).toChar()
+                        in '٠'..'٩' -> ('0'.code + (digit.code - '٠'.code)).toChar()
+                        else -> digit
+                    }
+                }.joinToString("")
+                val value = normalized.toDoubleOrNull()
                 if (value == null || !value.isFinite() || value < 0.0) {
                     android.widget.Toast.makeText(requireContext(), "یک عدد معتبر و غیرمنفی وارد کنید.", android.widget.Toast.LENGTH_LONG).show()
                 } else {
