@@ -60,6 +60,9 @@ class AccountingManager(val context: Context) {
     }
     
     suspend fun updateIncome(income: Income) {
+        require(accountingDao.getProductReturnsForSale(income.id).isEmpty()) {
+            "A sale with recorded returns cannot be edited; preserve its return audit trail"
+        }
         val previous = accountingDao.getIncomeById(income.id)
         if (previous != null) {
             // Reverse the old transaction's effect on its (possibly different) account,
@@ -77,6 +80,9 @@ class AccountingManager(val context: Context) {
     }
     
     suspend fun deleteIncome(income: Income) {
+        require(accountingDao.getProductReturnsForSale(income.id).isEmpty()) {
+            "A sale with recorded returns cannot be deleted; preserve its return audit trail"
+        }
         accountingDao.deleteIncome(income)
         financialStatusManager.adjustAssetBalance(income.accountId, -income.amount)
         businessManager.adjustStockForSale(income, -1.0)
