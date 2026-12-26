@@ -54,6 +54,11 @@ class ProductReturnManager(context: Context) {
             require(calculation.cashRefund == 0.0 || refundAccountId != null) {
                 "A refund account is required when money must be returned"
             }
+            if (calculation.cashRefund > 0.0) {
+                require(database.financialStatusDao().getAssetById(refundAccountId!!) != null) {
+                    "The selected refund account no longer exists"
+                }
+            }
 
             val now = System.currentTimeMillis()
             val returnId = accountingDao.insertProductReturn(
