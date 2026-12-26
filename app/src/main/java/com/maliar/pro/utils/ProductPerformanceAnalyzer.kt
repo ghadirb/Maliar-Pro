@@ -31,10 +31,15 @@ object ProductPerformanceAnalyzer {
         val name: String,
         val amount: Double,
         val costOfGoods: Double,
-        val quantity: Double
+        val quantity: Double,
+        val salesCount: Int = 1
     )
 
-    fun analyze(incomes: List<Income>, returns: List<ProductReturn> = emptyList()): Summary {
+    fun analyze(
+        incomes: List<Income>,
+        returns: List<ProductReturn> = emptyList(),
+        allIncomes: List<Income> = incomes
+    ): Summary {
         val returnsBySale = returns.groupBy { it.saleIncomeId }
         val productSales = incomes.asSequence()
             .filter { it.isProductSale && it.amount > 0.0 && it.productQuantity > 0.0 }
@@ -55,7 +60,32 @@ object ProductPerformanceAnalyzer {
                     quantity = netQuantity
                 )
             }
-            .toList()
+            .toMutableList()
+
+        // A return recorded this period may reference a sale from an earlier period.
+        // Represent it as a negative product event; do not re-add the original sale revenue.
+        val periodSaleIds = incomes.map { it.id }.toSet()
+        val salesById = allIncomes.associateBy { it.id }
+        returns.asSequence()
+            .filter { it.saleIncomeId !in periodSaleIds }
+            .groupBy { it.saleIncomeId }
+            .forEach { (saleId, saleReturns) ->
+                val originalSale = salesById[saleId]
+                    ?.takeIf { it.isProductSale && it.productName.isNotBlank() }
+                    ?: return@forEach
+                val reversedRevenue = saleReturns.sumOf { it.revenueReversed }
+                val reversedQuantity = saleReturns.sumOf { it.quantity }
+                if (reversedRevenue <= 0.0 && reversedQuantity <= 0.0) return@forEach
+                productSales += NetSale(
+                    name = originalSale.productName,
+                    amount = -reversedRevenue,
+                    costOfGoods = if (originalSale.costOfGoods.isFinite() && originalSale.costOfGoods > 0.0) {
+                        -saleReturns.sumOf { it.costOfGoodsReversed }
+                    } else 0.0,
+                    quantity = -reversedQuantity,
+                    salesCount = 0
+                )
+            }
 
         val namedSales = productSales.filter { it.name.isNotBlank() }
         val rows = namedSales.groupBy { it.name.trim().lowercase(Locale.ROOT) }
@@ -73,11 +103,11 @@ object ProductPerformanceAnalyzer {
                 grossProfit = profit,
                 marginPercent = profit?.takeIf { revenue > 0.0 }?.let { it / revenue * 100.0 },
                 quantity = sales.sumOf { it.quantity },
-                salesCount = sales.size
+                salesCount = sales.sumOf { it.salesCount }
             )
         }.sortedWith(compareByDescending<ProductSummary> { it.revenue }.thenBy { it.name })
 
-        val knownCostSales = productSales.filter { it.costOfGoods > 0.0 }
+        val knownCostSales = productSales.filter { it.costOfGoods != 0.0 }
         val unnamedSales = productSales.filter { it.name.isBlank() }
         val revenueWithKnownCost = knownCostSales.sumOf { it.amount }
         val knownCostOfGoods = knownCostSales.sumOf { it.costOfGoods }
@@ -87,7 +117,7 @@ object ProductPerformanceAnalyzer {
             revenueWithKnownCost = revenueWithKnownCost,
             knownCostOfGoods = knownCostOfGoods,
             knownGrossProfit = revenueWithKnownCost - knownCostOfGoods,
-            salesWithoutRecordedCost = productSales.count { it.costOfGoods <= 0.0 },
+            salesWithoutRecordedCost = productSales.count { it.costOfGoods == 0.0 },
             unclassifiedSalesCount = unnamedSales.size,
             unclassifiedRevenue = unnamedSales.sumOf { it.amount }
         )
