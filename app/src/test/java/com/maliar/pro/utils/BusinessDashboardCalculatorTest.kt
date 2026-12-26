@@ -204,8 +204,7 @@ class BusinessDashboardCalculatorTest {
         )
         assertEquals(80.0, result.periodGrossProfit, 0.0)
         assertEquals(90.0, result.serviceRevenue, 0.0)
-        assertEquals(30.0, result.periodExpenses, 0.0)
-        assertEquals(140.0, result.estimatedNetProfit, 0.0)
+        assertEquals(170.0, result.operatingSurplusBeforeExpenses, 0.0)
         assertEquals(1, result.uncostedProductSaleCount)
     }
 
@@ -225,8 +224,26 @@ class BusinessDashboardCalculatorTest {
                 Expense(amount = 500.0, description = "paid early for future period", date = 250)
             )
         )
-        assertEquals(30.0, result.periodExpenses, 0.0)
-        assertEquals(50.0, result.estimatedNetProfit, 0.0)
+        assertEquals(80.0, result.operatingSurplusBeforeExpenses, 0.0)
+    }
+
+    @Test fun productsWithUnknownCostAreExcludedFromProfitRanking() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 500.0, description = "unknown", date = 150,
+                    isProductSale = true, productName = "نامشخص", costOfGoods = 0.0),
+                Income(amount = 200.0, description = "known", date = 150,
+                    isProductSale = true, productName = "معلوم", costOfGoods = 150.0)
+            ),
+            inventory = emptyList(),
+            transactions = emptyList(),
+            periodStart = 100,
+            todayStart = 100,
+            asOfMillis = 200
+        )
+        assertEquals("معلوم", result.lowestProfitProduct?.name)
+        assertEquals(50.0, result.lowestProfitProduct?.profit ?: -1.0, 0.0)
+        assertEquals(1, result.uncostedProductSaleCount)
     }
 
     @Test fun slowStockAggregatesCaseInsensitiveDuplicateInventoryRows() {
@@ -310,7 +327,7 @@ class BusinessDashboardCalculatorTest {
         assertEquals(200.0, result.periodProductSales, 0.0)
         assertEquals(90.0, result.serviceRevenue, 0.0)
         assertEquals(80.0, result.periodGrossProfit, 0.0)
-        assertEquals(170.0, result.estimatedNetProfit, 0.0)
+        assertEquals(170.0, result.operatingSurplusBeforeExpenses, 0.0)
         assertEquals(1, result.periodSaleCount)
     }
 
