@@ -8,6 +8,7 @@ import com.maliar.pro.database.Expense
 import com.maliar.pro.database.FinancialStatusManager
 import com.maliar.pro.database.FinancialGoal
 import com.maliar.pro.database.Income
+import com.maliar.pro.database.ProductReturn
 import com.maliar.pro.database.Installment
 import com.maliar.pro.database.PeriodicPayment
 import com.maliar.pro.database.PeriodicPaymentManager
@@ -61,6 +62,36 @@ class AccountingViewModel(
 
     val expenseList: kotlinx.coroutines.flow.StateFlow<List<Expense>> =
         accountingManager.getAllExpenses().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val productReturnList: kotlinx.coroutines.flow.StateFlow<List<ProductReturn>> =
+        accountingManager.getAllProductReturns().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private fun netIncomeForPeriod(
+        incomes: List<Income>,
+        returns: List<ProductReturn>,
+        includeIncome: (Income) -> Boolean,
+        includeReturn: (ProductReturn) -> Boolean
+    ): Double = incomes.filter(includeIncome).sumOf { it.amount } -
+        returns.filter(includeReturn).sumOf { it.revenueReversed }
+
+    private fun netProfitForPeriod(
+        incomes: List<Income>,
+        returns: List<ProductReturn>,
+        includeIncome: (Income) -> Boolean,
+        includeReturn: (ProductReturn) -> Boolean
+    ): Double {
+        val byId = incomes.associateBy { it.id }
+        val recordedProfit = incomes.filter(includeIncome).sumOf {
+            if (it.isProductSale && it.costOfGoods <= 0.0) 0.0 else it.profit
+        }
+        val returnedProfit = returns.filter(includeReturn).sumOf { returned ->
+            val originalSale = byId[returned.saleIncomeId]
+            if (originalSale != null && originalSale.costOfGoods > 0.0) {
+                returned.revenueReversed - returned.costOfGoodsReversed
+            } else 0.0
+        }
+        return recordedProfit - returnedProfit
+    }
 
     val checkList: kotlinx.coroutines.flow.StateFlow<List<Check>> =
         accountingManager.getAllChecks().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
