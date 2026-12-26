@@ -99,7 +99,27 @@ object BusinessDashboardCalculator {
         targetCoverDays: Int
     ): List<ProductTurnoverInsight> {
         val windowStart = asOfMillis - lookbackDays.toLong() * DAY_MILLIS
-        val stockByName = inventory.associateBy { it.name.trim().lowercase(Locale.ROOT) }
+        data class StockSnapshot(val quantity: Double, val averageUnitCost: Double?)
+        val stockByName = inventory
+            .filter { it.name.isNotBlank() }
+            .groupBy { it.name.trim().lowercase(Locale.ROOT) }
+            .mapValues { (_, rows) ->
+                val validQuantity = rows.mapNotNull { row ->
+                    row.quantity.takeIf { it.isFinite() && it > 0.0 }
+                }
+                val quantity = validQuantity.sum()
+                val pricedRows = rows.filter {
+                    it.quantity.isFinite() && it.quantity > 0.0 &&
+                        it.averageUnitCost.isFinite() && it.averageUnitCost > 0.0
+                }
+                val pricedQuantity = pricedRows.sumOf { it.quantity }
+                val weightedCost = if (pricedQuantity > 0.0) {
+                    pricedRows.sumOf { it.quantity * it.averageUnitCost } / pricedQuantity
+                } else {
+                    null
+                }
+                StockSnapshot(quantity = quantity, averageUnitCost = weightedCost)
+            }
         return incomes.asSequence()
             .filter {
                 it.isProductSale && it.date in windowStart..asOfMillis &&
@@ -121,7 +141,7 @@ object BusinessDashboardCalculator {
                 val dailyRate = soldQuantity / lookbackDays.toDouble()
                 if (!dailyRate.isFinite() || dailyRate <= 0.0) return@mapNotNull null
                 val stock = stockByName[key]
-                val currentQuantity = stock?.quantity?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+                val currentQuantity = stock?.quantity ?: 0.0
                 val targetQuantity = dailyRate * targetCoverDays
                 val reorderQuantity = (targetQuantity - currentQuantity).coerceAtLeast(0.0)
                 val averageCost = stock?.averageUnitCost
