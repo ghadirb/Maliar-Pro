@@ -13,6 +13,7 @@ import com.maliar.pro.database.BudgetManager
 import com.maliar.pro.database.Debt
 import com.maliar.pro.database.CustomerManager
 import com.maliar.pro.database.Expense
+import com.maliar.pro.database.ProductReturn
 import com.maliar.pro.database.FinancialGoal
 import com.maliar.pro.database.FinancialStatusManager
 import com.maliar.pro.database.Installment
@@ -48,6 +49,7 @@ class FinancialInsightWorker(context: Context, params: WorkerParameters) : Corou
             val financialManager = FinancialStatusManager(applicationContext)
             val expenses = accountingManager.getAllExpensesList()
             val incomes = accountingManager.getAllIncomesList()
+            val productReturns = accountingManager.getAllProductReturnsList()
 
             // One shared rate fetch feeds three things below: the swing insight (compared
             // against what was cached *before* this call), today's history snapshot for the
@@ -89,10 +91,10 @@ class FinancialInsightWorker(context: Context, params: WorkerParameters) : Corou
                 buildCategorySwingInsight(expenses)
             } else null
             val savingsInsight = if (prefs.isInsightSavingsEnabled()) {
-                buildSavingsInsight(incomes, expenses)
+                buildSavingsInsight(incomes, productReturns, expenses)
             } else null
             val projectionInsight = if (prefs.isInsightProjectionEnabled()) {
-                buildProjectionInsight(incomes, expenses)
+                buildProjectionInsight(incomes, productReturns, expenses)
             } else null
             val message = periodicPaymentInsight ?: installmentInsight ?: debtInsight ?: customerInsight ?: budgetInsight
                 ?: goalInsight ?: categorySwingInsight ?: marketInsight ?: savingsInsight ?: projectionInsight
@@ -214,11 +216,13 @@ class FinancialInsightWorker(context: Context, params: WorkerParameters) : Corou
     /** A gentle nudge to save part of this month's positive net so far, only when there is
      *  a comfortable surplus (net income clearly above expenses) and no more urgent insight
      *  took priority - this is deliberately the lowest-priority candidate. */
-    private fun buildSavingsInsight(incomes: List<com.maliar.pro.database.Income>, expenses: List<Expense>): String? {
+    private fun buildSavingsInsight(incomes: List<com.maliar.pro.database.Income>, returns: List<ProductReturn>, expenses: List<Expense>): String? {
         val (year, month, day) = PersianCalendarHelper.getCurrentJalaliDate()
         if (day < 5) return null
         val monthStart = PersianCalendarHelper.jalaliToGregorianMillis(year, month, 1)
-        val incomeSoFar = incomes.filter { it.date >= monthStart }.sumOf { it.amount }
+        val incomeSoFar = incomes.filter { it.date >= monthStart }.sumOf { it.amount } -
+            returns.filter { it.date >= monthStart }.sumOf { it.revenueReversed } -
+            returns.filter { it.date >= monthStart }.sumOf { it.revenueReversed }
         val expenseSoFar = expenses.filter { it.date >= monthStart }.sumOf { it.amount }
         if (incomeSoFar <= 0.0) return null
         val netSoFar = incomeSoFar - expenseSoFar
@@ -331,7 +335,7 @@ class FinancialInsightWorker(context: Context, params: WorkerParameters) : Corou
 
     /** Projects the month-end balance from the average daily net (income - expense) recorded
      *  so far this Jalali month, extrapolated across the remaining days. */
-    private fun buildProjectionInsight(incomes: List<com.maliar.pro.database.Income>, expenses: List<Expense>): String? {
+    private fun buildProjectionInsight(incomes: List<com.maliar.pro.database.Income>, returns: List<ProductReturn>, expenses: List<Expense>): String? {
         val (year, month, day) = PersianCalendarHelper.getCurrentJalaliDate()
         if (day < 3) return null // too little data in the first couple of days to project usefully
 
