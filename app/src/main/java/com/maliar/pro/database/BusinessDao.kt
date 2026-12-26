@@ -25,4 +25,6 @@ interface BusinessDao {
     @Query("SELECT * FROM product_inventory WHERE name = :name LIMIT 1")
     suspend fun getInventoryItem(name: String): ProductInventory?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertInventory(item: ProductInventory)
+    @Query("UPDATE product_inventory SET minimumStock = :minimumStock, updatedAt = :updatedAt WHERE name = :name")
+    suspend fun updateMinimumStock(name: String, minimumStock: Double, updatedAt: Long = System.currentTimeMillis())
 }
