@@ -58,4 +58,14 @@ class CustomerLedgerCalculatorTest {
         assertEquals(300.0, CustomerLedgerCalculator.outstandingForSale(entries, 101), 0.0)
         assertEquals(300.0, CustomerLedgerCalculator.outstandingForSale(entries, 102), 0.0)
     }
+
+    @Test fun unappliedCustomerWriteOffOffsetsFutureSalesFifo() {
+        val entries = listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.ADJUSTMENT, amount = -120.0, date = 10),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 100.0, date = 20, linkedIncomeId = 101),
+            CustomerLedgerEntry(id = 3, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 80.0, date = 30, linkedIncomeId = 102)
+        )
+        assertEquals(0.0, CustomerLedgerCalculator.outstandingForSale(entries, 101), 0.0)
+        assertEquals(60.0, CustomerLedgerCalculator.outstandingForSale(entries, 102), 0.0)
+    }
 }
