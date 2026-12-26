@@ -138,7 +138,7 @@ object BusinessDashboardCalculator {
         )
         return BusinessDashboardSummary(
             todayProductSales = netPeriodSales.filter { it.sale.date >= todayStart }.sumOf { it.revenue } -
-                periodReturns.filter { (incomeById[it.saleIncomeId]?.date ?: asOfMillis) < periodStart && it.date >= todayStart }.sumOf { it.revenueReversed },
+                periodReturns.filter { (incomeById[it.saleIncomeId]?.date ?: asOfMillis) < todayStart && it.date >= todayStart }.sumOf { it.revenueReversed },
             periodProductSales = periodProductRevenue,
             periodGrossProfit = periodKnownGrossProfit,
             serviceRevenue = periodServiceRevenue,
