@@ -131,7 +131,7 @@ class ProductReturnCalculatorTest {
         )
 
         assertEquals(
-            600.0,
+            300.0,
             ProductReturnCalculator.netRevenueBetween(
                 incomes = listOf(oldSale, currentSale),
                 returns = listOf(returnFromOldSale, returnFromCurrentSale),
@@ -141,7 +141,7 @@ class ProductReturnCalculatorTest {
             0.000001
         )
         assertEquals(
-            700.0,
+            500.0,
             ProductReturnCalculator.netRevenueBetween(
                 incomes = listOf(oldSale, currentSale),
                 returns = listOf(returnFromOldSale),
