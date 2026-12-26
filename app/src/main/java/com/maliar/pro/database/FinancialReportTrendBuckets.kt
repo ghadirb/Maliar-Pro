@@ -1,7 +1,6 @@
 package com.maliar.pro.database
 
 import com.maliar.pro.utils.PersianCalendarHelper
-import java.util.Calendar
 
 /**
  * Calendar-aligned ranges for financial report trend charts.
