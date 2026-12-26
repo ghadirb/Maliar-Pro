@@ -17,9 +17,12 @@ internal object FinancialReportCashflowCalculator {
         periodIncomes: List<Income>,
         periodEntries: List<CustomerLedgerEntry>,
         periodReturns: List<ProductReturn>,
+        allEntries: List<CustomerLedgerEntry>,
         allEntriesAsOfEnd: List<CustomerLedgerEntry>
     ): Summary {
-        val creditSaleIncomeIds = allEntriesAsOfEnd
+        // Use the full ledger to identify credit-sale income rows even when the ledger
+        // event was entered after a backdated sale falls into the selected report period.
+        val creditSaleIncomeIds = allEntries
             .filter { it.type == CustomerLedgerType.CREDIT_SALE }
             .mapNotNull { it.linkedIncomeId }
             .toSet()
