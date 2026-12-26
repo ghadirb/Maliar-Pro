@@ -220,10 +220,9 @@ class FinancialInsightWorker(context: Context, params: WorkerParameters) : Corou
         val (year, month, day) = PersianCalendarHelper.getCurrentJalaliDate()
         if (day < 5) return null
         val monthStart = PersianCalendarHelper.jalaliToGregorianMillis(year, month, 1)
-        val incomeSoFar = incomes.filter { it.date >= monthStart }.sumOf { it.amount } -
-            returns.filter { it.date >= monthStart }.sumOf { it.revenueReversed } -
-            returns.filter { it.date >= monthStart }.sumOf { it.revenueReversed }
-        val expenseSoFar = expenses.filter { it.date >= monthStart }.sumOf { it.amount }
+        val asOfMillis = System.currentTimeMillis()
+        val incomeSoFar = ProductReturnCalculator.netRevenueBetween(incomes, returns, monthStart, asOfMillis)
+        val expenseSoFar = expenses.filter { it.date in monthStart..asOfMillis }.sumOf { it.amount }
         if (incomeSoFar <= 0.0) return null
         val netSoFar = incomeSoFar - expenseSoFar
         val surplusRatio = netSoFar / incomeSoFar
@@ -340,8 +339,9 @@ class FinancialInsightWorker(context: Context, params: WorkerParameters) : Corou
         if (day < 3) return null // too little data in the first couple of days to project usefully
 
         val monthStart = PersianCalendarHelper.jalaliToGregorianMillis(year, month, 1)
-        val incomeSoFar = incomes.filter { it.date >= monthStart }.sumOf { it.amount }
-        val expenseSoFar = expenses.filter { it.date >= monthStart }.sumOf { it.amount }
+        val asOfMillis = System.currentTimeMillis()
+        val incomeSoFar = ProductReturnCalculator.netRevenueBetween(incomes, returns, monthStart, asOfMillis)
+        val expenseSoFar = expenses.filter { it.date in monthStart..asOfMillis }.sumOf { it.amount }
         val netSoFar = incomeSoFar - expenseSoFar
 
         val daysInMonth = PersianCalendarHelper.daysInJalaliMonth(year, month)
