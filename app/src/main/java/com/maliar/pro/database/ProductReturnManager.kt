@@ -1,0 +1,103 @@
+package com.maliar.pro.database
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.maliar.pro.utils.ProductReturnCalculator
+
+/**
+ * Coordinates a product return across the sale, customer ledger, stock and cash account.
+ * All database effects commit or roll back together.
+ */
+class ProductReturnManager(context: Context) {
+    private val appContext = context.applicationContext
+    private val database = AppDatabase.getDatabase(appContext)
+    private val accountingDao = database.accountingDao()
+    private val customerDao = database.customerDao()
+    private val accounts = FinancialStatusManager(appContext)
+    private val business = BusinessManager(appContext)
+
+    suspend fun getReturnsForSale(saleIncomeId: Long): List<ProductReturn> =
+        accountingDao.getProductReturnsForSale(saleIncomeId)
+
+    suspend fun returnProduct(
+        saleIncomeId: Long,
+        quantity: Double,
+        refundAccountId: Long?,
+        note: String = ""
+    ): Long {
+        val id = database.withTransaction {
+            val sale = accountingDao.getIncomeById(saleIncomeId)
+                ?: error("Sale not found")
+            require(sale.isProductSale) { "Only product sales can be returned" }
+            require(sale.productName.isNotBlank()) { "A product name is required for returns" }
+
+            val previousReturns = accountingDao.getProductReturnsForSale(saleIncomeId)
+            val alreadyReturnedQuantity = previousReturns.sumOf { it.quantity }
+            val customerEntry = customerDao.getEntryByLinkedIncomeId(saleIncomeId)
+            val customerEntries = customerEntry?.let { customerDao.getEntriesList(it.customerId) }.orEmpty()
+            val outstandingReceivable = if (customerEntry != null) {
+                com.maliar.pro.utils.CustomerLedgerCalculator.outstandingForSale(
+                    customerEntries, saleIncomeId
+                )
+            } else {
+                0.0
+            }
+
+            val calculation = ProductReturnCalculator.calculate(
+                saleAmount = sale.amount,
+                saleQuantity = sale.productQuantity,
+                saleCostOfGoods = sale.costOfGoods,
+                previouslyReturnedQuantity = alreadyReturnedQuantity,
+                returnedQuantity = quantity,
+                outstandingReceivable = outstandingReceivable
+            )
+            require(calculation.cashRefund == 0.0 || refundAccountId != null) {
+                "A refund account is required when money must be returned"
+            }
+
+            val now = System.currentTimeMillis()
+            val returnId = accountingDao.insertProductReturn(
+                ProductReturn(
+                    saleIncomeId = saleIncomeId,
+                    customerId = customerEntry?.customerId,
+                    quantity = calculation.returnedQuantity,
+                    revenueReversed = calculation.revenueReversed,
+                    costOfGoodsReversed = calculation.costOfGoodsReversed,
+                    receivableReduction = calculation.receivableReduction,
+                    cashRefund = calculation.cashRefund,
+                    refundAccountId = refundAccountId.takeIf { calculation.cashRefund > 0.0 },
+                    note = note.trim(),
+                    date = now
+                )
+            )
+
+            if (customerEntry != null && calculation.receivableReduction > 0.0) {
+                customerDao.insertEntry(
+                    CustomerLedgerEntry(
+                        customerId = customerEntry.customerId,
+                        type = CustomerLedgerType.RETURN,
+                        amount = calculation.receivableReduction,
+                        date = now,
+                        note = note.trim().ifBlank { "برگشت کالا از فروش شماره $saleIncomeId" },
+                        linkedIncomeId = saleIncomeId
+                    )
+                )
+                customerDao.getById(customerEntry.customerId)?.let {
+                    customerDao.update(it.copy(updatedAt = now))
+                }
+            }
+
+            if (calculation.cashRefund > 0.0) {
+                accounts.adjustAssetBalanceStrict(refundAccountId, -calculation.cashRefund)
+            }
+            business.adjustStockForReturn(
+                sale = sale,
+                returnedQuantity = calculation.returnedQuantity,
+                returnedCost = calculation.costOfGoodsReversed
+            )
+            returnId
+        }
+        com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
+        return id
+    }
+}
