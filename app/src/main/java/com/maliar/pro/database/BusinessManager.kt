@@ -12,6 +12,15 @@ class BusinessManager(context: Context) {
 
     fun getInventory(): Flow<List<ProductInventory>> = dao.getInventory()
     fun getTransactions(): Flow<List<BusinessTransaction>> = dao.getAllTransactions()
+
+    /** Zero disables the low-stock alert; negative values are rejected. */
+    suspend fun setMinimumStock(name: String, minimumStock: Double) {
+        require(minimumStock >= 0.0 && minimumStock.isFinite()) { "Minimum stock must be a finite non-negative number" }
+        val normalizedName = name.trim()
+        require(normalizedName.isNotEmpty()) { "Product name is required" }
+        val current = dao.getInventoryItem(normalizedName) ?: ProductInventory(normalizedName)
+        dao.upsertInventory(current.copy(minimumStock = minimumStock, updatedAt = System.currentTimeMillis()))
+    }
     suspend fun inventoryCost(name: String, quantity: Double): Double =
         (dao.getInventoryItem(name.trim())?.averageUnitCost ?: 0.0) * quantity
 
