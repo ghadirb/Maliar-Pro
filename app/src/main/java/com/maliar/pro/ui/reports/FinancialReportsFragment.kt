@@ -309,7 +309,7 @@ class FinancialReportsFragment : Fragment() {
             binding.productSalesText.text = "فروش کالا: ${com.maliar.pro.utils.CurrencyFormatter.format(report.totalProductSales)}"
             binding.costOfGoodsText.text = "بهای تمام‌شده: ${com.maliar.pro.utils.CurrencyFormatter.format(report.totalCostOfGoods)}"
             binding.serviceIncomeText.text = "درآمد خدمات: ${com.maliar.pro.utils.CurrencyFormatter.format(report.totalServiceIncome)}"
-            binding.totalProfitText.text = "سود ناخالص: ${com.maliar.pro.utils.CurrencyFormatter.format(report.totalProfit)} · سود خالص: ${com.maliar.pro.utils.CurrencyFormatter.format(report.netProfit)}"
+            binding.totalProfitText.text = "سود ناخالص: ${com.maliar.pro.utils.CurrencyFormatter.format(report.totalProfit)} · سود خالص: ${com.maliar.pro.utils.CurrencyFormatter.format(report.netProfit)}\\nوجه نقد دریافتی این دوره: ${com.maliar.pro.utils.CurrencyFormatter.format(report.cashReceived)}\\nمطالبات باز تا پایان دوره: ${com.maliar.pro.utils.CurrencyFormatter.format(report.outstandingReceivables)}"
             binding.totalProfitText.setTextColor(
                 if (report.totalProfit >= 0) Color.parseColor("#4CAF50") else Color.parseColor("#F44336")
             )
