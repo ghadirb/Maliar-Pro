@@ -29,8 +29,7 @@ class BusinessManager(context: Context) {
         require(normalizedReason.isNotEmpty()) { "Adjustment reason is required" }
         database.withTransaction {
             val current = dao.getInventoryItem(normalizedName) ?: ProductInventory(normalizedName)
-            val newQuantity = current.quantity + quantityDelta
-            require(newQuantity >= 0.0 && newQuantity.isFinite()) { "Stock cannot become negative" }
+            val newQuantity = InventoryAdjustmentCalculator.apply(current.quantity, quantityDelta)
             dao.insertInventoryIfAbsent(ProductInventory(normalizedName))
             dao.updateStockPreservingMinimumStock(
                 normalizedName, newQuantity, current.averageUnitCost, System.currentTimeMillis()
