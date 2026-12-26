@@ -1,6 +1,7 @@
 package com.maliar.pro.database
 
 import android.content.Context
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 
 class AccountingManager(val context: Context) {
@@ -58,44 +59,48 @@ class AccountingManager(val context: Context) {
     }
 
     suspend fun addIncome(income: Income): Long {
-        val toSave = resolveSaleCost(income)
-        val id = accountingDao.insertIncome(toSave)
-        financialStatusManager.adjustAssetBalance(toSave.accountId, toSave.amount)
-        businessManager.adjustStockForSale(toSave.copy(id = id), 1.0)
+        val id = database.withTransaction {
+            val toSave = resolveSaleCost(income)
+            val insertedId = accountingDao.insertIncome(toSave)
+            financialStatusManager.adjustAssetBalanceStrict(toSave.accountId, toSave.amount)
+            businessManager.adjustStockForSale(toSave.copy(id = insertedId), 1.0)
+            insertedId
+        }
         com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
         return id
     }
-    
+
     suspend fun updateIncome(income: Income) {
-        require(accountingDao.getProductReturnsForSale(income.id).isEmpty()) {
-            "A sale with recorded returns cannot be edited; preserve its return audit trail"
-        }
-        val previous = accountingDao.getIncomeById(income.id)
-        if (previous != null) {
-            // Reverse the old transaction's effect on its (possibly different) account,
-            // then apply the new one - this is what makes editing an income's amount or
-            // switching which account it's linked to keep every affected balance correct,
-            // instead of just re-applying the new amount on top of the old one.
-            financialStatusManager.adjustAssetBalance(previous.accountId, -previous.amount)
+        database.withTransaction {
+            require(accountingDao.getProductReturnsForSale(income.id).isEmpty()) {
+                "A sale with recorded returns cannot be edited; preserve its return audit trail"
+            }
+            val previous = accountingDao.getIncomeById(income.id) ?: return@withTransaction
+            // A return and a sale edit share the same Room transaction boundary, so they
+            // cannot race and change the sale snapshot underneath each other.
+            financialStatusManager.adjustAssetBalanceStrict(previous.accountId, -previous.amount)
             businessManager.adjustStockForSale(previous, -1.0)
+            val toSave = resolveSaleCost(income)
+            accountingDao.updateIncome(toSave)
+            financialStatusManager.adjustAssetBalanceStrict(toSave.accountId, toSave.amount)
+            businessManager.adjustStockForSale(toSave, 1.0)
         }
-        val toSave = resolveSaleCost(income)
-        accountingDao.updateIncome(toSave)
-        financialStatusManager.adjustAssetBalance(toSave.accountId, toSave.amount)
-        businessManager.adjustStockForSale(toSave, 1.0)
         com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
     }
-    
+
     suspend fun deleteIncome(income: Income) {
-        require(accountingDao.getProductReturnsForSale(income.id).isEmpty()) {
-            "A sale with recorded returns cannot be deleted; preserve its return audit trail"
+        database.withTransaction {
+            require(accountingDao.getProductReturnsForSale(income.id).isEmpty()) {
+                "A sale with recorded returns cannot be deleted; preserve its return audit trail"
+            }
+            val persisted = accountingDao.getIncomeById(income.id) ?: return@withTransaction
+            accountingDao.deleteIncome(persisted)
+            financialStatusManager.adjustAssetBalanceStrict(persisted.accountId, -persisted.amount)
+            businessManager.adjustStockForSale(persisted, -1.0)
         }
-        accountingDao.deleteIncome(income)
-        financialStatusManager.adjustAssetBalance(income.accountId, -income.amount)
-        businessManager.adjustStockForSale(income, -1.0)
         com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
     }
-    
+
     // Expense
     fun getAllExpenses(): Flow<List<Expense>> {
         return accountingDao.getAllExpenses()
