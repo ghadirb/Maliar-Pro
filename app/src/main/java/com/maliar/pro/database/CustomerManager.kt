@@ -35,15 +35,17 @@ class CustomerManager(context: Context) {
     fun getEntries(customerId: Long): Flow<List<CustomerLedgerEntry>> = dao.getEntries(customerId)
 
     /** Lightweight per-customer reactive summary used by the detail screen. */
-    fun getBalance(customerId: Long): Flow<CustomerBalance?> = combine(getCustomer(customerId), getEntries(customerId)) { customer, entries ->
-        customer?.let { summarize(it, entries) }
-    }
+    fun getBalance(customerId: Long): Flow<CustomerBalance?> =
+        combine(getCustomer(customerId), getEntries(customerId), accounting.getAllProductReturns()) { customer, entries, returns ->
+            customer?.let { summarize(it, entries, returns) }
+        }
 
     suspend fun getEntriesList(customerId: Long): List<CustomerLedgerEntry> = dao.getEntriesList(customerId)
 
     suspend fun getBalancesList(): List<CustomerBalance> {
         val customers = getAll().first()
-        return customers.map { customer -> summarize(customer, dao.getEntriesList(customer.id)) }
+        val returns = accounting.getAllProductReturnsList()
+        return customers.map { customer -> summarize(customer, dao.getEntriesList(customer.id), returns) }
     }
 
     suspend fun add(customer: Customer): Long = database.withTransaction { dao.insert(customer) }
@@ -85,7 +87,9 @@ class CustomerManager(context: Context) {
             require(amount.isFinite() && amount > 0.0) { "Payment amount must be positive" }
             // The balance check and insertion share one write transaction. Two concurrent
             // payment attempts therefore cannot both spend the same outstanding balance.
-            val balance = summarize(customer, dao.getEntriesList(customerId)).balance
+            val balance = summarize(
+                customer, dao.getEntriesList(customerId), accounting.getAllProductReturnsList()
+            ).balance
             require(amount <= balance) { "Payment cannot exceed customer balance" }
             val id = dao.insertEntry(CustomerLedgerEntry(
                 customerId = customerId,
@@ -130,8 +134,25 @@ class CustomerManager(context: Context) {
         dao.getById(customerId)?.let { dao.update(it.copy(updatedAt = System.currentTimeMillis())) }
     }
 
-    private fun summarize(customer: Customer, entries: List<CustomerLedgerEntry>): CustomerBalance {
+    private fun summarize(
+        customer: Customer,
+        entries: List<CustomerLedgerEntry>,
+        allReturns: List<ProductReturn>
+    ): CustomerBalance {
         val totals = CustomerLedgerCalculator.totals(entries)
-        return CustomerBalance(customer, totals.sales, totals.payments, totals.adjustments, totals.returns, totals.balance, entries.maxOfOrNull { it.date })
+        val customerReturns = allReturns.filter { it.customerId == customer.id }
+        val lastActivity = maxOf(
+            entries.maxOfOrNull { it.date } ?: 0L,
+            customerReturns.maxOfOrNull { it.date } ?: 0L
+        ).takeIf { it > 0L }
+        return CustomerBalance(
+            customer = customer,
+            sales = totals.sales,
+            payments = totals.payments,
+            adjustments = totals.adjustments,
+            returns = customerReturns.sumOf { it.revenueReversed },
+            balance = totals.balance,
+            lastTransactionAt = lastActivity
+        )
     }
 }
