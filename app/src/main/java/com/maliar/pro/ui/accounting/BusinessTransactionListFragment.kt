@@ -115,7 +115,7 @@ class BusinessTransactionListFragment : Fragment() {
             setTextColor(themeColor(R.color.text_primary))
             setPadding(16, 7, 16, 7)
         }
-        box.addView(line("فروش کالای امروز", CurrencyFormatter.format(summary.todayProductSales)))
+        box.addView(line("خالص فروش کالا امروز", CurrencyFormatter.format(summary.todayProductSales)))
         box.addView(line("فروش کالا در دورهٔ جاری", CurrencyFormatter.format(summary.periodProductSales)))
         box.addView(line("سود ناخالص قابل‌محاسبهٔ کالا", CurrencyFormatter.format(summary.periodGrossProfit)))
         box.addView(line("درآمد خدمات", CurrencyFormatter.format(summary.serviceRevenue)))
