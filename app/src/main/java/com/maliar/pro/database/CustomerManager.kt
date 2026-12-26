@@ -132,7 +132,8 @@ class CustomerManager(context: Context) {
             // Removing one after a return would silently change that split without changing
             // the immutable return record. Lock only entries dated on/before an affected
             // return; later activity cannot alter the allocation at the return event time.
-            if (entry.type == CustomerLedgerType.PAYMENT ||
+            if (entry.type == CustomerLedgerType.CREDIT_SALE ||
+                entry.type == CustomerLedgerType.PAYMENT ||
                 entry.type == CustomerLedgerType.ADJUSTMENT
             ) {
                 val hasDependentReturn = accounting.getAllProductReturnsList().any { returned ->
