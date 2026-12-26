@@ -240,7 +240,10 @@ class BusinessDashboardCalculatorTest {
         val unverified = result.slowMovingProducts.single { it.name == "بدون سابقه" }
         assertEquals(null, unverified.daysSinceLastSale)
         assertEquals(0.0, unverified.soldQuantityLast90Days, 0.0)
-        assertEquals(2, result.slowMovingProducts.size)
+        val lowMovement = result.slowMovingProducts.single { it.name == "کم‌گردش" }
+        assertEquals(2.0, lowMovement.soldQuantityLast90Days, 0.0)
+        assertEquals("گردش پایین؛ فروش ۹۰روزه کمتر از ۲۵٪ موجودی فعلی است", lowMovement.status)
+        assertEquals(3, result.slowMovingProducts.size)
     }
 
 }
