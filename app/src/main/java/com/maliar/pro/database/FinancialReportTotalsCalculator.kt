@@ -30,7 +30,7 @@ internal object FinancialReportTotalsCalculator {
         val knownCostSales = productSales.filter { it.costOfGoods.isFinite() && it.costOfGoods > 0.0 }
         val returnedKnownCost = periodReturns.sumOf { returned ->
             val originalSale = allIncomesById[returned.saleIncomeId]
-            if (originalSale?.isProductSale == true &&
+            if (originalSale != null && originalSale.isProductSale &&
                 originalSale.costOfGoods.isFinite() && originalSale.costOfGoods > 0.0
             ) {
                 returned.costOfGoodsReversed.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
@@ -48,10 +48,10 @@ internal object FinancialReportTotalsCalculator {
         }
         val returnedProfit = periodReturns.sumOf { returned ->
             val originalSale = allIncomesById[returned.saleIncomeId]
-            if (originalSale?.isProductSale == true &&
+            if (originalSale != null && originalSale.isProductSale &&
                 originalSale.costOfGoods.isFinite() && originalSale.costOfGoods > 0.0
             ) {
-                returned.revenueReversed - returned.costOfGoodsReversed
+                returned.revenueReversed - (returned.costOfGoodsReversed.takeIf { it.isFinite() && it > 0.0 } ?: 0.0)
             } else {
                 0.0
             }
