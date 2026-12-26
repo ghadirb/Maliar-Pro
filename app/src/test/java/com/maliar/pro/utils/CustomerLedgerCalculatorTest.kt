@@ -103,4 +103,26 @@ class CustomerLedgerCalculatorTest {
         assertEquals(500.0, allocation.outstandingReceivable, 0.0)
         assertEquals(0.0, allocation.paidAmount, 0.0)
     }
+
+    @Test fun prepaymentBeforeWriteOffRemainsActualCashForLaterSale() {
+        val entries = listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.PAYMENT, amount = 1_000.0, date = 10),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.ADJUSTMENT, amount = -500.0, date = 20),
+            CustomerLedgerEntry(id = 3, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 1_000.0, date = 30, linkedIncomeId = 101)
+        )
+        val allocation = CustomerLedgerCalculator.allocationForSale(entries, 101)
+        assertEquals(0.0, allocation.outstandingReceivable, 0.0)
+        assertEquals(1_000.0, allocation.paidAmount, 0.0)
+    }
+
+    @Test fun writeOffBeforePrepaymentIsNotMistakenForCashPaid() {
+        val entries = listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.ADJUSTMENT, amount = -500.0, date = 10),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.PAYMENT, amount = 1_000.0, date = 20),
+            CustomerLedgerEntry(id = 3, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 1_000.0, date = 30, linkedIncomeId = 101)
+        )
+        val allocation = CustomerLedgerCalculator.allocationForSale(entries, 101)
+        assertEquals(0.0, allocation.outstandingReceivable, 0.0)
+        assertEquals(500.0, allocation.paidAmount, 0.0)
+    }
 }
