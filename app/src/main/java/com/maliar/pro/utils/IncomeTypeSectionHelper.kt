@@ -75,24 +75,27 @@ object IncomeTypeSectionHelper {
             val discount = discountInput.text.toString().toDoubleOrNull() ?: 0.0
             var preview = ProductSalePricingCalculator.calculate(amount, cost, listPrice, discount)
 
+            // Keep the nullable result in a local val so Kotlin can safely smart-cast it.
+            val initialExpectedNetAmount = preview.expectedNetAmount
             // When the user has not entered a receipt amount yet, prefill it once from
             // the list price minus discount. After that, amount remains the real cash
             // received and is the source of truth for balances and profit.
-            if (amountInput.text.isBlank() && preview.expectedNetAmount != null &&
-                preview.expectedNetAmount > 0.0
+            if (amountInput.text.isBlank() && initialExpectedNetAmount != null &&
+                initialExpectedNetAmount > 0.0
             ) {
-                amountInput.setText(formatPlain(preview.expectedNetAmount))
+                amountInput.setText(formatPlain(initialExpectedNetAmount))
                 preview = ProductSalePricingCalculator.calculate(
-                    preview.expectedNetAmount, cost, listPrice, discount
+                    initialExpectedNetAmount, cost, listPrice, discount
                 )
             }
 
             val receiptText = "دریافتی ثبت‌شده: ${CurrencyFormatter.format(preview.recordedAmount)}"
             val profitText = "سود فروش: ${CurrencyFormatter.format(preview.grossProfit)}"
+            val expectedNetAmount = preview.expectedNetAmount
             val breakdownText = when {
                 !preview.hasValidDiscount -> " · خطا: تخفیف نباید از قیمت اولیه بیشتر باشد"
-                preview.expectedNetAmount != null && !preview.amountMatchesDiscountBreakdown ->
-                    " · مبلغ پس از تخفیف: ${CurrencyFormatter.format(preview.expectedNetAmount)} (با دریافتی ثبت‌شده متفاوت است)"
+                expectedNetAmount != null && !preview.amountMatchesDiscountBreakdown ->
+                    " · مبلغ پس از تخفیف: ${CurrencyFormatter.format(expectedNetAmount)} (با دریافتی ثبت‌شده متفاوت است)"
                 else -> ""
             }
             profitPreviewText.text = "$receiptText · $profitText$breakdownText"
