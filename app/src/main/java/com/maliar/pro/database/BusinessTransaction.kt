@@ -34,3 +34,14 @@ data class ProductInventory(
     @ColumnInfo(defaultValue = "0.0") val minimumStock: Double = 0.0,
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+
+/** Auditable manual stock correction; quantityDelta is positive for additions and negative for removals. */
+@Entity(tableName = "inventory_adjustments")
+data class InventoryAdjustment(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val productName: String,
+    val quantityDelta: Double,
+    val reason: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
