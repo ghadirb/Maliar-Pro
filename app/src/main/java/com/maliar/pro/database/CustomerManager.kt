@@ -61,15 +61,15 @@ class CustomerManager(context: Context) {
         true
     }
 
-    suspend fun addCreditSale(customerId: Long, income: Income, note: String, dueDate: Long?): Long =
-        database.withTransaction {
+    suspend fun addCreditSale(customerId: Long, income: Income, note: String, dueDate: Long?): Long {
+        val entryId = database.withTransaction {
             require(dao.getById(customerId) != null) { "Customer not found" }
             require(income.amount.isFinite() && income.amount > 0.0) { "Sale amount must be positive" }
             // Keep the income, stock reduction, and receivable entry atomic. If any database
             // write fails, Room rolls back the complete credit sale rather than leaving an
             // unlinked income or a stock-only change behind.
             val incomeId = accounting.addIncome(income.copy(accountId = null))
-            val entryId = dao.insertEntry(CustomerLedgerEntry(
+            val insertedEntryId = dao.insertEntry(CustomerLedgerEntry(
                 customerId = customerId,
                 type = CustomerLedgerType.CREDIT_SALE,
                 amount = income.amount,
@@ -78,11 +78,16 @@ class CustomerManager(context: Context) {
                 linkedIncomeId = incomeId
             ))
             touch(customerId)
-            entryId
+            insertedEntryId
         }
+        // AccountingManager's nested transaction may request a widget refresh before this
+        // outer transaction commits; request again after commit so the final state is shown.
+        com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
+        return entryId
+    }
 
-    suspend fun receivePayment(customerId: Long, amount: Double, accountId: Long?, note: String): Long =
-        database.withTransaction {
+    suspend fun receivePayment(customerId: Long, amount: Double, accountId: Long?, note: String): Long {
+        val id = database.withTransaction {
             val customer = dao.getById(customerId) ?: error("Customer not found")
             require(amount.isFinite() && amount > 0.0) { "Payment amount must be positive" }
             // The balance check and insertion share one write transaction. Two concurrent
@@ -91,7 +96,7 @@ class CustomerManager(context: Context) {
                 customer, dao.getEntriesList(customerId), accounting.getAllProductReturnsList()
             ).balance
             require(amount <= balance) { "Payment cannot exceed customer balance" }
-            val id = dao.insertEntry(CustomerLedgerEntry(
+            val insertedId = dao.insertEntry(CustomerLedgerEntry(
                 customerId = customerId,
                 type = CustomerLedgerType.PAYMENT,
                 amount = amount,
@@ -100,8 +105,11 @@ class CustomerManager(context: Context) {
             ))
             accounts.adjustAssetBalanceStrict(accountId, amount)
             touch(customerId)
-            id
+            insertedId
         }
+        com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
+        return id
+    }
 
     suspend fun addAdjustment(customerId: Long, amount: Double, note: String): Long =
         database.withTransaction {
