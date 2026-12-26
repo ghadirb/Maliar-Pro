@@ -2,8 +2,9 @@ package com.maliar.pro.utils
 
 import com.maliar.pro.database.CustomerLedgerEntry
 import com.maliar.pro.database.CustomerLedgerType
+import com.maliar.pro.database.ProductReturn
 
-/** Pure balance arithmetic and FIFO sale allocation for the customer ledger. */
+/** Pure customer balance arithmetic and FIFO cash/receivable allocation. */
 object CustomerLedgerCalculator {
     data class Totals(
         val sales: Double,
@@ -14,7 +15,21 @@ object CustomerLedgerCalculator {
         val balance: Double get() = sales + adjustments - payments - returns
     }
 
-    private data class SaleBalance(val incomeId: Long, var remaining: Double)
+    data class SaleAllocation(val outstandingReceivable: Double, val paidAmount: Double)
+
+    private data class SaleBalance(
+        val incomeId: Long?,
+        var remaining: Double,
+        var paid: Double
+    )
+
+    private data class Event(
+        val date: Long,
+        val priority: Int,
+        val order: Long,
+        val entry: CustomerLedgerEntry? = null,
+        val productReturn: ProductReturn? = null
+    )
 
     fun totals(entries: List<CustomerLedgerEntry>): Totals = Totals(
         sales = entries.filter { it.type == CustomerLedgerType.CREDIT_SALE }.sumOf { it.amount },
@@ -23,49 +38,100 @@ object CustomerLedgerCalculator {
         returns = entries.filter { it.type == CustomerLedgerType.RETURN }.sumOf { it.amount }
     )
 
+    fun outstandingForSale(
+        entries: List<CustomerLedgerEntry>,
+        incomeId: Long,
+        returns: List<ProductReturn> = emptyList()
+    ): Double = allocationForSale(entries, incomeId, returns).outstandingReceivable
+
+    fun paidForSale(
+        entries: List<CustomerLedgerEntry>,
+        incomeId: Long,
+        returns: List<ProductReturn> = emptyList()
+    ): Double = allocationForSale(entries, incomeId, returns).paidAmount
+
     /**
-     * Allocates payments FIFO across credit sales and applies earlier sale-linked returns.
-     * Adjustments remain customer-level and are intentionally not assigned to a sale.
+     * Allocates payments FIFO across sales, preserves positive adjustment lots, applies
+     * write-offs to the oldest open receivables, and reverses the cash/receivable portions
+     * of prior returns against their original sale.
      */
-    fun outstandingForSale(entries: List<CustomerLedgerEntry>, incomeId: Long): Double {
-        val openSales = mutableListOf<SaleBalance>()
-        var unappliedCredit = 0.0
-        entries.sortedWith(compareBy<CustomerLedgerEntry> { it.date }.thenBy { it.id }).forEach { entry ->
-            when (entry.type) {
-                CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let {
+    fun allocationForSale(
+        entries: List<CustomerLedgerEntry>,
+        incomeId: Long,
+        returns: List<ProductReturn> = emptyList()
+    ): SaleAllocation {
+        val events = buildList {
+            entries.filter { it.type != CustomerLedgerType.RETURN }.forEach { entry ->
+                add(
+                    Event(
+                        date = entry.date,
+                        priority = if (entry.type == CustomerLedgerType.CREDIT_SALE) 0 else 1,
+                        order = entry.id,
+                        entry = entry
+                    )
+                )
+            }
+            returns.forEach { returned ->
+                add(Event(date = returned.date, priority = 2, order = returned.id, productReturn = returned))
+            }
+        }.sortedWith(compareBy<Event> { it.date }.thenBy { it.priority }.thenBy { it.order })
+
+        val openLots = mutableListOf<SaleBalance>()
+        var unappliedPayment = 0.0
+        var unappliedWriteOff = 0.0
+
+        events.forEach { event ->
+            val entry = event.entry
+            val returned = event.productReturn
+            when {
+                entry?.type == CustomerLedgerType.CREDIT_SALE -> {
                     val amount = entry.amount.coerceAtLeast(0.0)
-                    val appliedCredit = minOf(amount, unappliedCredit)
-                    unappliedCredit -= appliedCredit
-                    openSales += SaleBalance(it, amount - appliedCredit)
+                    val writeOff = minOf(amount, unappliedWriteOff)
+                    unappliedWriteOff -= writeOff
+                    val afterWriteOff = amount - writeOff
+                    val payment = minOf(afterWriteOff, unappliedPayment)
+                    unappliedPayment -= payment
+                    openLots += SaleBalance(entry.linkedIncomeId, afterWriteOff - payment, payment)
                 }
-                CustomerLedgerType.PAYMENT -> {
+                entry?.type == CustomerLedgerType.PAYMENT -> {
                     var remainingPayment = entry.amount.coerceAtLeast(0.0)
-                    for (sale in openSales) {
+                    for (lot in openLots) {
                         if (remainingPayment <= 0.0) break
-                        val applied = minOf(sale.remaining, remainingPayment)
-                        sale.remaining -= applied
+                        val applied = minOf(lot.remaining, remainingPayment)
+                        lot.remaining -= applied
+                        lot.paid += applied
                         remainingPayment -= applied
                     }
-                    unappliedCredit += remainingPayment
+                    unappliedPayment += remainingPayment
                 }
-                CustomerLedgerType.RETURN -> {
-                    val sale = openSales.firstOrNull { it.incomeId == entry.linkedIncomeId }
-                    if (sale != null) sale.remaining = (sale.remaining - entry.amount).coerceAtLeast(0.0)
-                }
-                CustomerLedgerType.ADJUSTMENT -> {
-                    // A negative account adjustment is a write-off and reduces the oldest
-                    // open receivables first. Positive adjustments remain unassigned to a sale.
-                    var writeOff = (-entry.amount).coerceAtLeast(0.0)
-                    for (sale in openSales) {
-                        if (writeOff <= 0.0) break
-                        val applied = minOf(sale.remaining, writeOff)
-                        sale.remaining -= applied
-                        writeOff -= applied
+                entry?.type == CustomerLedgerType.ADJUSTMENT -> {
+                    if (entry.amount > 0.0) {
+                        openLots += SaleBalance(null, entry.amount, 0.0)
+                    } else if (entry.amount < 0.0) {
+                        var writeOff = -entry.amount
+                        for (lot in openLots) {
+                            if (writeOff <= 0.0) break
+                            val applied = minOf(lot.remaining, writeOff)
+                            lot.remaining -= applied
+                            writeOff -= applied
+                        }
+                        unappliedWriteOff += writeOff
                     }
-                    unappliedCredit += writeOff
+                }
+                returned != null -> {
+                    val lot = openLots.firstOrNull { it.incomeId == returned.saleIncomeId }
+                    if (lot != null) {
+                        lot.remaining = (lot.remaining - returned.receivableReduction).coerceAtLeast(0.0)
+                        lot.paid = (lot.paid - returned.cashRefund).coerceAtLeast(0.0)
+                    }
                 }
             }
         }
-        return openSales.firstOrNull { it.incomeId == incomeId }?.remaining ?: 0.0
+
+        val sale = openLots.firstOrNull { it.incomeId == incomeId }
+        return SaleAllocation(
+            outstandingReceivable = sale?.remaining ?: 0.0,
+            paidAmount = sale?.paid ?: 0.0
+        )
     }
 }
