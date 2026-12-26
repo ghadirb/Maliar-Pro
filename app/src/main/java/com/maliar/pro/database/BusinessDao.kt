@@ -32,4 +32,13 @@ interface BusinessDao {
     suspend fun updateStockPreservingMinimumStock(name: String, quantity: Double, averageUnitCost: Double, updatedAt: Long = System.currentTimeMillis())
     @Query("UPDATE product_inventory SET minimumStock = :minimumStock, updatedAt = :updatedAt WHERE name = :name")
     suspend fun updateMinimumStock(name: String, minimumStock: Double, updatedAt: Long = System.currentTimeMillis())
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertInventoryAdjustment(item: InventoryAdjustment): Long
+
+    @Query("SELECT * FROM inventory_adjustments WHERE productName = :productName ORDER BY createdAt DESC, id DESC")
+    suspend fun getInventoryAdjustments(productName: String): List<InventoryAdjustment>
+
+    @Query("SELECT * FROM inventory_adjustments ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    suspend fun getRecentInventoryAdjustments(limit: Int): List<InventoryAdjustment>
 }
