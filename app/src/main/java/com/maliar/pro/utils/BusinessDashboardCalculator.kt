@@ -13,8 +13,7 @@ data class BusinessDashboardSummary(
     val periodProductSales: Double,
     val periodGrossProfit: Double,
     val serviceRevenue: Double,
-    val periodExpenses: Double,
-    val estimatedNetProfit: Double,
+    val operatingSurplusBeforeExpenses: Double,
     val uncostedProductSaleCount: Int,
     val periodSaleCount: Int,
     val inventoryCostValue: Double,
@@ -29,7 +28,7 @@ data class BusinessDashboardSummary(
     val slowMovingProducts: List<SlowMovingProductInsight>
 )
 
-data class ProductPerformance(val name: String, val sales: Double, val profit: Double, val count: Int)
+data class ProductPerformance(val name: String, val sales: Double, val count: Int, val profit: Double = 0.0)
 
 /**
  * Sales velocity and stock cover are derived from recorded product-sale quantities.
@@ -77,10 +76,16 @@ object BusinessDashboardCalculator {
         val periodServiceRevenue = periodIncomes.filter { !it.isProductSale }.sumOf { it.amount }
         val knownCostProductSales = periodSales.filter { it.costOfGoods.isFinite() && it.costOfGoods > 0.0 }
         val periodKnownGrossProfit = knownCostProductSales.sumOf { it.amount - it.costOfGoods }
-        val periodExpenseTotal = expenses.filter { it.date >= periodStart && it.date <= asOfMillis }.sumOf { it.amount }
         val uncostedSalesCount = periodSales.count { !it.costOfGoods.isFinite() || it.costOfGoods <= 0.0 }
         val products = periodSales.filter { it.productName.isNotBlank() }.groupBy { it.productName.trim() }
-            .map { (name, rows) -> ProductPerformance(name, rows.sumOf { it.amount }, rows.sumOf { it.profit }, rows.size) }
+            .map { (name, rows) -> ProductPerformance(name, rows.sumOf { it.amount }, rows.size) }
+        val productsWithKnownCost = periodSales.filter {
+            it.productName.isNotBlank() && it.costOfGoods.isFinite() && it.costOfGoods > 0.0
+        }.groupBy { it.productName.trim() }
+            .map { (name, rows) ->
+                ProductPerformance(name, rows.sumOf { it.amount },
+                    rows.sumOf { it.amount - it.costOfGoods }, rows.size)
+            }
         val turnover = calculateProductTurnover(
             incomes = incomes,
             inventory = inventory,
@@ -93,8 +98,7 @@ object BusinessDashboardCalculator {
             periodProductSales = periodSales.sumOf { it.amount },
             periodGrossProfit = periodKnownGrossProfit,
             serviceRevenue = periodServiceRevenue,
-            periodExpenses = periodExpenseTotal,
-            estimatedNetProfit = periodServiceRevenue + periodKnownGrossProfit - periodExpenseTotal,
+            operatingSurplusBeforeExpenses = periodServiceRevenue + periodKnownGrossProfit,
             uncostedProductSaleCount = uncostedSalesCount,
             periodSaleCount = periodSales.size,
             inventoryCostValue = inventory.filter {
@@ -105,7 +109,7 @@ object BusinessDashboardCalculator {
             recentPurchases = transactions.filter { it.type == BusinessTransactionType.PRODUCT_PURCHASE }
                 .sortedByDescending { it.date }.take(3),
             bestSellingProduct = products.maxByOrNull { it.sales },
-            lowestProfitProduct = products.minByOrNull { it.profit },
+            lowestProfitProduct = productsWithKnownCost.minByOrNull { it.profit },
             lowStockProducts = inventory.filter { it.minimumStock > 0.0 && it.quantity <= it.minimumStock }
                 .sortedBy { it.quantity }.take(3),
             relatedPayments = transactions.filter {
