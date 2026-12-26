@@ -37,8 +37,14 @@ class CustomerLedgerCalculatorTest {
             CustomerLedgerEntry(id = 4, customerId = 1, type = CustomerLedgerType.RETURN, amount = 200.0, date = 40, linkedIncomeId = 102)
         )
 
-        assertEquals(0.0, CustomerLedgerCalculator.outstandingForSale(entries, 101), 0.0)
-        assertEquals(400.0, CustomerLedgerCalculator.outstandingForSale(entries, 102), 0.0)
+        val returns = listOf(
+            com.maliar.pro.database.ProductReturn(
+                saleIncomeId = 102, quantity = 1.0, revenueReversed = 200.0,
+                costOfGoodsReversed = 0.0, receivableReduction = 200.0, cashRefund = 0.0, date = 40
+            )
+        )
+        assertEquals(0.0, CustomerLedgerCalculator.outstandingForSale(entries, 101, returns), 0.0)
+        assertEquals(400.0, CustomerLedgerCalculator.outstandingForSale(entries, 102, returns), 0.0)
     }
 
     @Test fun customerAdjustmentsAreNotAssignedToAnIndividualSale() {
