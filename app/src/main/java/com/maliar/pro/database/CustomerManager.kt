@@ -13,6 +13,7 @@ data class CustomerBalance(
     val sales: Double,
     val payments: Double,
     val adjustments: Double,
+    val returns: Double,
     val balance: Double,
     val lastTransactionAt: Long?
 )
@@ -130,6 +131,6 @@ class CustomerManager(context: Context) {
 
     private fun summarize(customer: Customer, entries: List<CustomerLedgerEntry>): CustomerBalance {
         val totals = CustomerLedgerCalculator.totals(entries)
-        return CustomerBalance(customer, totals.sales, totals.payments, totals.adjustments, totals.balance, entries.maxOfOrNull { it.date })
+        return CustomerBalance(customer, totals.sales, totals.payments, totals.adjustments, totals.returns, totals.balance, entries.maxOfOrNull { it.date })
     }
 }
