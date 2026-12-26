@@ -24,6 +24,15 @@ interface AccountingDao {
     @Query("SELECT * FROM incomes WHERE id = :id LIMIT 1")
     suspend fun getIncomeById(id: Long): Income?
 
+    @Query("SELECT * FROM product_returns WHERE saleIncomeId = :saleIncomeId ORDER BY date ASC, id ASC")
+    suspend fun getProductReturnsForSale(saleIncomeId: Long): List<ProductReturn>
+
+    @Query("SELECT * FROM product_returns ORDER BY date DESC, id DESC")
+    suspend fun getAllProductReturnsList(): List<ProductReturn>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertProductReturn(item: ProductReturn): Long
+
     @Query("SELECT SUM(amount) FROM incomes WHERE date >= :startDate")
     suspend fun getMonthlyIncome(startDate: Long): Double?
 
