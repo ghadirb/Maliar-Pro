@@ -108,13 +108,16 @@ object BusinessDashboardCalculator {
                     row.quantity.takeIf { it.isFinite() && it > 0.0 }
                 }
                 val quantity = validQuantity.sum()
-                val pricedRows = rows.filter {
-                    it.quantity.isFinite() && it.quantity > 0.0 &&
-                        it.averageUnitCost.isFinite() && it.averageUnitCost > 0.0
+                val positiveStockRows = rows.filter {
+                    it.quantity.isFinite() && it.quantity > 0.0
                 }
-                val pricedQuantity = pricedRows.sumOf { it.quantity }
-                val weightedCost = if (pricedQuantity > 0.0) {
-                    pricedRows.sumOf { it.quantity * it.averageUnitCost } / pricedQuantity
+                val allPositiveStockRowsArePriced = positiveStockRows.isNotEmpty() &&
+                    positiveStockRows.all {
+                        it.averageUnitCost.isFinite() && it.averageUnitCost > 0.0
+                    }
+                val pricedQuantity = positiveStockRows.sumOf { it.quantity }
+                val weightedCost = if (allPositiveStockRowsArePriced && pricedQuantity > 0.0) {
+                    positiveStockRows.sumOf { it.quantity * it.averageUnitCost } / pricedQuantity
                 } else {
                     null
                 }
