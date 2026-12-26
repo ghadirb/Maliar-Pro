@@ -1,9 +1,10 @@
 package com.maliar.pro.utils
 
 import com.maliar.pro.database.Income
+import com.maliar.pro.database.ProductReturn
 import java.util.Locale
 
-/** Aggregates named product sales without allocating general business expenses to products. */
+/** Aggregates net product sales after linked returns, without allocating general expenses. */
 object ProductPerformanceAnalyzer {
     data class ProductSummary(
         val name: String,
@@ -26,14 +27,40 @@ object ProductPerformanceAnalyzer {
         val unclassifiedRevenue: Double
     )
 
-    fun analyze(incomes: List<Income>): Summary {
-        val productSales = incomes.filter { it.isProductSale && it.amount > 0.0 }
-        // Blank product names cannot safely identify a product; keep them out of
-        // product rankings while still including individually costed sales in totals.
-        val namedSales = productSales.filter { it.productName.isNotBlank() }
-        val rows = namedSales.groupBy { it.productName.trim().lowercase(Locale.ROOT) }
+    private data class NetSale(
+        val name: String,
+        val amount: Double,
+        val costOfGoods: Double,
+        val quantity: Double
+    )
+
+    fun analyze(incomes: List<Income>, returns: List<ProductReturn> = emptyList()): Summary {
+        val returnsBySale = returns.groupBy { it.saleIncomeId }
+        val productSales = incomes.asSequence()
+            .filter { it.isProductSale && it.amount > 0.0 && it.productQuantity > 0.0 }
+            .mapNotNull { sale ->
+                val saleReturns = returnsBySale[sale.id].orEmpty()
+                val returnedAmount = saleReturns.sumOf { it.revenueReversed }
+                val returnedCost = saleReturns.sumOf { it.costOfGoodsReversed }
+                val returnedQuantity = saleReturns.sumOf { it.quantity }
+                val netAmount = (sale.amount - returnedAmount).coerceAtLeast(0.0)
+                val netQuantity = (sale.productQuantity - returnedQuantity).coerceAtLeast(0.0)
+                if (netAmount <= 0.0 || netQuantity <= 0.0) return@mapNotNull null
+                NetSale(
+                    name = sale.productName,
+                    amount = netAmount,
+                    costOfGoods = if (sale.costOfGoods > 0.0) {
+                        (sale.costOfGoods - returnedCost).coerceAtLeast(0.0)
+                    } else 0.0,
+                    quantity = netQuantity
+                )
+            }
+            .toList()
+
+        val namedSales = productSales.filter { it.name.isNotBlank() }
+        val rows = namedSales.groupBy { it.name.trim().lowercase(Locale.ROOT) }
         val products = rows.values.map { sales ->
-            val name = sales.first().productName.trim()
+            val name = sales.first().name.trim()
             val knownCostSales = sales.filter { it.costOfGoods > 0.0 }
             val hasCompleteCost = knownCostSales.size == sales.size
             val revenue = sales.sumOf { it.amount }
@@ -45,16 +72,13 @@ object ProductPerformanceAnalyzer {
                 costOfGoods = cost,
                 grossProfit = profit,
                 marginPercent = profit?.takeIf { revenue > 0.0 }?.let { it / revenue * 100.0 },
-                quantity = sales.sumOf { it.productQuantity.coerceAtLeast(0.0) },
+                quantity = sales.sumOf { it.quantity },
                 salesCount = sales.size
             )
         }.sortedWith(compareByDescending<ProductSummary> { it.revenue }.thenBy { it.name })
 
-        // Aggregate profit is calculated per sale with a recorded positive cost.
-        // This includes unnamed sales and known-cost rows from partially costed
-        // products, without pretending that missing-cost rows have a known margin.
         val knownCostSales = productSales.filter { it.costOfGoods > 0.0 }
-        val unnamedSales = productSales.filter { it.productName.isBlank() }
+        val unnamedSales = productSales.filter { it.name.isBlank() }
         val revenueWithKnownCost = knownCostSales.sumOf { it.amount }
         val knownCostOfGoods = knownCostSales.sumOf { it.costOfGoods }
         return Summary(
