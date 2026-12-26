@@ -63,31 +63,45 @@ class BusinessManager(context: Context) {
         (dao.getInventoryItem(name.trim())?.averageUnitCost ?: 0.0) * quantity
 
     suspend fun add(item: BusinessTransaction): Long {
-        val id = dao.insertTransaction(item)
-        apply(item, 1.0)
-        reconcileInventory(item.productName)
+        BusinessTransactionValidator.validate(item)
+        val id = database.withTransaction {
+            val insertedId = dao.insertTransaction(item)
+            apply(item, 1.0)
+            reconcileInventory(item.productName)
+            insertedId
+        }
+        // Catalog enrichment is best-effort and stays outside the accounting transaction.
         syncProductPricing(item)
         return id
     }
+
     suspend fun update(item: BusinessTransaction) {
-        val previous = dao.getTransaction(item.id)
-        previous?.let { apply(it, -1.0) }
-        dao.updateTransaction(item)
-        apply(item, 1.0)
-        reconcileInventory(previous?.productName.orEmpty())
-        reconcileInventory(item.productName)
-        syncProductPricing(item)
+        BusinessTransactionValidator.validate(item)
+        val shouldSyncProduct = database.withTransaction {
+            val previous = dao.getTransaction(item.id) ?: return@withTransaction false
+            apply(previous, -1.0)
+            dao.updateTransaction(item)
+            apply(item, 1.0)
+            reconcileInventory(previous.productName)
+            reconcileInventory(item.productName)
+            item.type == BusinessTransactionType.PRODUCT_PURCHASE
+        }
+        if (shouldSyncProduct) syncProductPricing(item)
     }
+
     suspend fun delete(item: BusinessTransaction) {
-        dao.deleteTransaction(item)
-        apply(item, -1.0)
-        reconcileInventory(item.productName)
+        database.withTransaction {
+            val persisted = dao.getTransaction(item.id) ?: return@withTransaction
+            dao.deleteTransaction(persisted)
+            apply(persisted, -1.0)
+            reconcileInventory(persisted.productName)
+        }
     }
 
     private suspend fun apply(item: BusinessTransaction, direction: Double) {
         when (item.type) {
             BusinessTransactionType.PRODUCT_PURCHASE -> {
-                accounts.adjustAssetBalance(item.fromAccountId, -item.amount * direction)
+                accounts.adjustAssetBalanceStrict(item.fromAccountId, -item.amount * direction)
                 val name = item.productName.trim()
                 if (name.isNotEmpty()) {
                     val old = dao.getInventoryItem(name) ?: ProductInventory(name)
@@ -100,12 +114,12 @@ class BusinessManager(context: Context) {
                 }
             }
             BusinessTransactionType.TRANSFER -> {
-                accounts.adjustAssetBalance(item.fromAccountId, -item.amount * direction)
-                accounts.adjustAssetBalance(item.toAccountId, item.amount * direction)
+                accounts.adjustAssetBalanceStrict(item.fromAccountId, -item.amount * direction)
+                accounts.adjustAssetBalanceStrict(item.toAccountId, item.amount * direction)
             }
-            BusinessTransactionType.OWNER_DRAW -> accounts.adjustAssetBalance(item.fromAccountId, -item.amount * direction)
-            BusinessTransactionType.CAPITAL_INJECTION -> accounts.adjustAssetBalance(item.toAccountId, item.amount * direction)
-            BusinessTransactionType.BANK_FEE -> accounts.adjustAssetBalance(item.fromAccountId, -item.amount * direction)
+            BusinessTransactionType.OWNER_DRAW -> accounts.adjustAssetBalanceStrict(item.fromAccountId, -item.amount * direction)
+            BusinessTransactionType.CAPITAL_INJECTION -> accounts.adjustAssetBalanceStrict(item.toAccountId, item.amount * direction)
+            BusinessTransactionType.BANK_FEE -> accounts.adjustAssetBalanceStrict(item.fromAccountId, -item.amount * direction)
         }
     }
 
