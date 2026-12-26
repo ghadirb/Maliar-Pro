@@ -31,6 +31,9 @@ interface CustomerDao {
     @Query("SELECT * FROM customer_ledger_entries WHERE customerId = :customerId ORDER BY date DESC, id DESC")
     suspend fun getEntriesList(customerId: Long): List<CustomerLedgerEntry>
 
+    @Query("SELECT * FROM customer_ledger_entries ORDER BY date ASC, id ASC")
+    suspend fun getAllEntriesList(): List<CustomerLedgerEntry>
+
     @Query("SELECT * FROM customer_ledger_entries WHERE linkedIncomeId = :incomeId AND type = 'CREDIT_SALE' LIMIT 1")
     suspend fun getEntryByLinkedIncomeId(incomeId: Long): CustomerLedgerEntry?
 

@@ -301,6 +301,8 @@ class FinancialReportsFragment : Fragment() {
         binding.netText.setTextColor(
             if (report.netProfit >= 0) Color.parseColor("#4CAF50") else Color.parseColor("#F44336")
         )
+        binding.cashReceivedText.text = "وجه نقد دریافتی این دوره: ${com.maliar.pro.utils.CurrencyFormatter.format(report.cashReceived)}"
+        binding.outstandingReceivablesText.text = "مطالبات باز تا پایان دوره: ${com.maliar.pro.utils.CurrencyFormatter.format(report.outstandingReceivables)}"
 
         // «فروش کالا»: کارت تفکیک فقط وقتی این دوره فروش کالا ثبت شده باشد نمایش داده
         // می‌شود، تا کاربران فقط-خدمات هیچ تغییری در صفحه نبینند.
