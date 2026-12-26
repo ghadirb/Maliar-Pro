@@ -229,9 +229,9 @@ class BusinessTransactionListFragment : Fragment() {
     private fun showInventoryHistory(product: ProductInventory) {
         viewLifecycleOwner.lifecycleScope.launch {
             val history = manager.getInventoryAdjustmentHistory(product.name)
-            val message = if (history.isEmpty()) "برای این کالا هنوز اصلاح دستی ثبت نشده است." else history.joinToString("\\n\\n") { item ->
+            val message = if (history.isEmpty()) "برای این کالا هنوز اصلاح دستی ثبت نشده است." else history.joinToString("\n\n") { item ->
                 val sign = if (item.quantityDelta > 0) "+" else ""
-                "${sign}${plain(item.quantityDelta)} · ${item.reason}\\n${dateFormat.format(Date(item.createdAt))}"
+                "${sign}${plain(item.quantityDelta)} · ${item.reason}\n${dateFormat.format(Date(item.createdAt))}"
             }
             AlertDialog.Builder(requireContext())
                 .setTitle("سوابق اصلاح · ${product.name}")
