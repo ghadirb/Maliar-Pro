@@ -8,10 +8,10 @@ import org.junit.Test
 
 class ProductSalePricingCalculatorTest {
     @Test fun recordedAmountRemainsTheSourceOfTruthForProfit() {
-        val preview = ProductSalePricingCalculator.calculate(900.0, 500.0, 1_000.0, 100.0)
-        assertEquals(900.0, preview.recordedAmount, 0.0)
-        assertEquals(900.0, preview.grossProfit + 500.0, 0.0)
-        assertEquals(900.0, preview.expectedNetAmount?.plus(100.0) ?: 0.0, 0.0)
+        val preview = ProductSalePricingCalculator.calculate(850.0, 500.0, 1_000.0, 100.0)
+        assertEquals(850.0, preview.recordedAmount, 0.0)
+        assertEquals(350.0, preview.grossProfit, 0.0)
+        assertEquals(900.0, preview.expectedNetAmount ?: 0.0, 0.0)
         assertFalse(preview.amountMatchesDiscountBreakdown)
     }
 
