@@ -96,4 +96,27 @@ class FinancialReportCashflowCalculatorTest {
         assertEquals(0.0, summary.cashReceived, 0.001)
         assertEquals(900.0, summary.outstandingReceivables, 0.001)
     }
+    @Test
+    fun backdatedCreditSaleIsNotMisclassifiedAsCashBeforeLedgerEntryDate() {
+        val backdatedSale = Income(
+            id = 21L, amount = 700.0, description = "فروش نسیه با تاریخ قدیمی",
+            date = 100L, isProductSale = true
+        )
+        val laterLedgerEntry = CustomerLedgerEntry(
+            id = 5L, customerId = 8L, type = CustomerLedgerType.CREDIT_SALE,
+            amount = 700.0, date = 500L, linkedIncomeId = 21L
+        )
+
+        val summary = FinancialReportCashflowCalculator.calculate(
+            periodIncomes = listOf(backdatedSale),
+            periodEntries = emptyList(),
+            periodReturns = emptyList(),
+            allEntries = listOf(laterLedgerEntry),
+            allEntriesAsOfEnd = emptyList()
+        )
+
+        assertEquals(0.0, summary.cashReceived, 0.001)
+        assertEquals(0.0, summary.outstandingReceivables, 0.001)
+    }
+
 }
