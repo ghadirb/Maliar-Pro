@@ -112,8 +112,7 @@ class BusinessTransactionListFragment : Fragment() {
         box.addView(line("فروش کالا در دورهٔ جاری", CurrencyFormatter.format(summary.periodProductSales)))
         box.addView(line("سود ناخالص قابل‌محاسبهٔ کالا", CurrencyFormatter.format(summary.periodGrossProfit)))
         box.addView(line("درآمد خدمات", CurrencyFormatter.format(summary.serviceRevenue)))
-        box.addView(line("هزینه‌های ثبت‌شده", CurrencyFormatter.format(summary.periodExpenses)))
-        box.addView(line("خالص عملیاتی تقریبی", CurrencyFormatter.format(summary.estimatedNetProfit)))
+        box.addView(line("مازاد عملیاتی پیش از هزینه‌ها", CurrencyFormatter.format(summary.operatingSurplusBeforeExpenses)))
         if (summary.uncostedProductSaleCount > 0) box.addView(line(
             "فروش با بهای نامشخص", "${summary.uncostedProductSaleCount} مورد؛ در سود ناخالص منظور نشده‌اند"
         ))
@@ -231,7 +230,7 @@ class BusinessTransactionListFragment : Fragment() {
             }
         }
         box.addView(TextView(requireContext()).apply {
-            text = "هزینه‌های عمومی و مطالبات اینجا لحاظ نشده‌اند، چون در داده‌های فعلی برچسب کسب‌وکار ندارند."
+            text = "هزینه‌های عمومی و شخصی از مازاد عملیاتی کسر نشده‌اند؛ در داده‌های فعلی امکان تشخیص مطمئن هزینه‌های مختص کسب‌وکار وجود ندارد. این عدد سود خالص نیست."
             textSize = 12f
             setTextColor(themeColor(R.color.text_secondary))
             setPadding(16, 12, 16, 4)
