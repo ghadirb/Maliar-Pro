@@ -93,7 +93,7 @@ class CustomerManager(context: Context) {
                 note = note,
                 accountId = accountId
             ))
-            accounts.adjustAssetBalance(accountId, amount)
+            accounts.adjustAssetBalanceStrict(accountId, amount)
             touch(customerId)
             id
         }
@@ -117,7 +117,7 @@ class CustomerManager(context: Context) {
             CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let { id ->
                 accounting.getAllIncomesList().firstOrNull { it.id == id }?.let { accounting.deleteIncome(it) }
             }
-            CustomerLedgerType.PAYMENT -> accounts.adjustAssetBalance(entry.accountId, -entry.amount)
+            CustomerLedgerType.PAYMENT -> accounts.adjustAssetBalanceStrict(entry.accountId, -entry.amount)
             CustomerLedgerType.ADJUSTMENT -> Unit
         }
         dao.deleteEntry(entry)
