@@ -153,4 +153,33 @@ class BusinessDashboardCalculatorTest {
         assertEquals(16.0, insight.estimatedReorderCost!! / insight.suggestedReorderQuantity, 0.0)
     }
 
+
+    @Test fun duplicateStockRowsWithMissingCostDoNotProduceEstimatedReorderCost() {
+        val day = 24L * 60L * 60L * 1000L
+        val now = 30L * day
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(
+                Income(amount = 10.0, description = "s1", date = 0, isProductSale = true,
+                    productName = "Widget", productQuantity = 10.0),
+                Income(amount = 10.0, description = "s2", date = 7 * day, isProductSale = true,
+                    productName = "widget", productQuantity = 10.0),
+                Income(amount = 10.0, description = "s3", date = 14 * day, isProductSale = true,
+                    productName = "WIDGET", productQuantity = 10.0)
+            ),
+            inventory = listOf(
+                ProductInventory("Widget", quantity = 2.0, averageUnitCost = 10.0),
+                ProductInventory("widget", quantity = 3.0, averageUnitCost = 0.0)
+            ),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0,
+            asOfMillis = now
+        )
+
+        val insight = result.productTurnover.single()
+        assertEquals(5.0, insight.currentQuantity, 0.0)
+        assertEquals(9.0, insight.suggestedReorderQuantity, 0.0)
+        assertEquals(null, insight.estimatedReorderCost)
+    }
+
 }
