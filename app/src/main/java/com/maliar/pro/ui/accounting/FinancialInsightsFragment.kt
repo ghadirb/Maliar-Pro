@@ -14,6 +14,7 @@ import com.maliar.pro.database.FinancialStatusManager
 import com.maliar.pro.database.BudgetManager
 import com.maliar.pro.utils.PersianCalendarHelper
 import com.maliar.pro.utils.CurrencyFormatter
+import com.maliar.pro.utils.ProductPerformanceAnalyzer
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -39,6 +40,7 @@ class FinancialInsightsFragment : Fragment() {
         box.removeAllViews(); box.addView(title("تحلیل مالی هوشمند"))
         box.addView(note("این بینش‌ها تقریبی و فقط بر اساس داده‌های ثبت‌شده در برنامه هستند؛ توصیهٔ قطعی مالی نیستند."))
         val start = accounting.getFinancialPeriodStartMillis()
+        renderProductPerformance(incomes.filter { it.date >= start })
         val current = expenses.filter { it.date >= start }
         val previousStart = start - (System.currentTimeMillis() - start).coerceAtLeast(24L * 60 * 60 * 1000)
         val previous = expenses.filter { it.date in previousStart until start }
@@ -66,6 +68,45 @@ class FinancialInsightsFragment : Fragment() {
         val projected = income - expense
         if (projected < 0) add("خطر کمبود تراز", "خالص فعلی دوره منفی است؛ اگر روند ثبت‌شده ادامه یابد، کسری تراز محتمل است.", "برچسب: تقریبی · مشاهدهٔ داده‌های درآمد و هزینه")
     }
+
+    private fun renderProductPerformance(periodIncomes: List<com.maliar.pro.database.Income>) {
+        val summary = ProductPerformanceAnalyzer.analyze(periodIncomes)
+        box.addView(title("عملکرد کالاها").apply { textSize = 18f; setPadding(0, 18, 0, 4) })
+        if (summary.totalProductRevenue <= 0.0) {
+            box.addView(note("در این دوره فروش کالایی ثبت نشده است."))
+            return
+        }
+        box.addView(note("فروش کالا: ${CurrencyFormatter.format(summary.totalProductRevenue)} · سود ناخالص قابل‌محاسبه: ${CurrencyFormatter.format(summary.knownGrossProfit)}"))
+        if (summary.unclassifiedSalesCount > 0) {
+            box.addView(note("${summary.unclassifiedSalesCount} فروش با نام کالای خالی ثبت شده و از رتبه‌بندی کالاها کنار گذاشته شده است؛ مبلغ آن‌ها: ${CurrencyFormatter.format(summary.unclassifiedRevenue)}."))
+        }
+        if (summary.salesWithoutRecordedCost > 0) box.addView(note("${summary.salesWithoutRecordedCost} ردیف فروش، بهای تمام‌شدهٔ کامل ندارد؛ سود آن‌ها محاسبه نشده است."))
+        summary.products.maxByOrNull { it.quantity }?.let {
+            box.addView(note("پرفروش‌ترین از نظر تعداد: ${it.name} · ${formatQuantity(it.quantity)} واحد"))
+        }
+        summary.products.filter { it.marginPercent != null }.minByOrNull { it.marginPercent!! }?.let {
+            box.addView(note("کمترین حاشیهٔ سود ثبت‌شده: ${it.name} · ${formatPercent(it.marginPercent!!)}٪"))
+        }
+        summary.products.forEach { item ->
+            val cost = item.costOfGoods?.let { CurrencyFormatter.format(it) } ?: "ثبت ناقص"
+            val profit = item.grossProfit?.let { CurrencyFormatter.format(it) } ?: "قابل محاسبه نیست"
+            val margin = item.marginPercent?.let { "${formatPercent(it)}٪" } ?: "نامشخص"
+            box.addView(LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(16, 12, 16, 12)
+                addView(title(item.name).apply { textSize = 15f })
+                addView(note("فروش: ${CurrencyFormatter.format(item.revenue)} · تعداد: ${formatQuantity(item.quantity)} · دفعات: ${item.salesCount}"))
+                addView(note("بهای تمام‌شده: $cost · سود ناخالص: $profit · حاشیه سود: $margin"))
+            })
+        }
+        box.addView(note("هزینه‌های عمومی جداگانه گزارش می‌شوند و بدون مبنای تخصیص از سود کالای خاص کم نشده‌اند."))
+    }
+
+    private fun formatQuantity(value: Double): String =
+        if (value % 1.0 == 0.0) value.toLong().toString() else String.format(java.util.Locale.US, "%.2f", value)
+
+    private fun formatPercent(value: Double): String = String.format(java.util.Locale.US, "%.1f", value)
+
     private fun add(h: String, body: String, tag: String, related: List<com.maliar.pro.database.Expense> = emptyList()) { box.addView(LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 14, 16, 14); isClickable = related.isNotEmpty(); setOnClickListener { if (related.isNotEmpty()) androidx.appcompat.app.AlertDialog.Builder(requireContext()).setTitle("تراکنش‌های مرتبط").setMessage(related.take(10).joinToString("\n") { "${it.category}: ${CurrencyFormatter.format(it.amount)} · ${it.description}" }).setPositiveButton("بستن", null).show() }; addView(title(h).apply { textSize = 16f }); addView(note(body)); addView(note(tag + if (related.isNotEmpty()) " · لمس برای مشاهده" else "")) }) }
     private fun title(t: String) = TextView(requireContext()).apply { text = t; textSize = 21f; setTypeface(null, 1); setTextColor(requireContext().getColor(R.color.text_primary)) }
     private fun note(t: String) = TextView(requireContext()).apply { text = t; textSize = 13f; setPadding(0, 5, 0, 5); setTextColor(requireContext().getColor(R.color.text_secondary)) }
