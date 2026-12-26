@@ -94,11 +94,11 @@ class FinancialReportManager(
         val totalCostOfGoods = productSaleIncomes.sumOf { it.costOfGoods } - returnsInPeriod.sumOf { it.costOfGoodsReversed }
         val totalServiceIncome = totalIncome - totalProductSales
         val recordedProfit = incomesInPeriod.sumOf {
-            if (it.isProductSale && it.costOfGoods <= 0.0) 0.0 else it.profit
+            if (it.isProductSale && (!it.costOfGoods.isFinite() || it.costOfGoods <= 0.0)) 0.0 else it.profit
         }
         val returnedProfit = returnsInPeriod.sumOf { returned ->
             val originalSale = incomeById[returned.saleIncomeId]
-            if (originalSale != null && originalSale.costOfGoods > 0.0) {
+            if (originalSale != null && originalSale.costOfGoods.isFinite() && originalSale.costOfGoods > 0.0) {
                 returned.revenueReversed - returned.costOfGoodsReversed
             } else 0.0
         }
