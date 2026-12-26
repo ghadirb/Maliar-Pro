@@ -75,13 +75,18 @@ object BusinessDashboardCalculator {
         val knownCostProductSales = periodSales.filter { it.costOfGoods.isFinite() && it.costOfGoods > 0.0 }
         val periodKnownGrossProfit = knownCostProductSales.sumOf { it.amount - it.costOfGoods }
         val uncostedSalesCount = periodSales.count { !it.costOfGoods.isFinite() || it.costOfGoods <= 0.0 }
-        val products = periodSales.filter { it.productName.isNotBlank() }.groupBy { it.productName.trim() }
-            .map { (name, rows) -> ProductPerformance(name, rows.sumOf { it.amount }, rows.size) }
+        // Product names are user-entered; treat casing/outer whitespace as formatting,
+        // not as separate products. Keep the first recorded spelling for display.
+        val products = periodSales.filter { it.productName.isNotBlank() }
+            .groupBy { it.productName.trim().lowercase(Locale.ROOT) }
+            .map { (_, rows) ->
+                ProductPerformance(rows.first().productName.trim(), rows.sumOf { it.amount }, rows.size)
+            }
         val productsWithKnownCost = periodSales.filter {
             it.productName.isNotBlank() && it.costOfGoods.isFinite() && it.costOfGoods > 0.0
-        }.groupBy { it.productName.trim() }
-            .map { (name, rows) ->
-                ProductPerformance(name, rows.sumOf { it.amount }, rows.size,
+        }.groupBy { it.productName.trim().lowercase(Locale.ROOT) }
+            .map { (_, rows) ->
+                ProductPerformance(rows.first().productName.trim(), rows.sumOf { it.amount }, rows.size,
                     rows.sumOf { it.amount - it.costOfGoods })
             }
         val turnover = calculateProductTurnover(
@@ -104,15 +109,16 @@ object BusinessDashboardCalculator {
                     it.averageUnitCost > 0.0 && it.averageUnitCost.isFinite()
             }.sumOf { it.quantity * it.averageUnitCost },
             outOfStockCount = inventory.count { it.quantity <= 0.0 },
-            recentPurchases = transactions.filter { it.type == BusinessTransactionType.PRODUCT_PURCHASE }
-                .sortedByDescending { it.date }.take(3),
+            recentPurchases = transactions.filter {
+                it.type == BusinessTransactionType.PRODUCT_PURCHASE && it.date <= asOfMillis
+            }.sortedByDescending { it.date }.take(3),
             bestSellingProduct = products.maxByOrNull { it.sales },
             lowestProfitProduct = productsWithKnownCost.minByOrNull { it.profit },
             lowStockProducts = inventory.filter { it.minimumStock > 0.0 && it.quantity <= it.minimumStock }
                 .sortedBy { it.quantity }.take(3),
             relatedPayments = transactions.filter {
                 it.type == BusinessTransactionType.BANK_FEE || it.type == BusinessTransactionType.OWNER_DRAW
-            }.filter { it.date >= periodStart }.sumOf { it.amount },
+            }.filter { it.date in periodStart..asOfMillis }.sumOf { it.amount },
             productTurnover = turnover,
             reorderRecommendations = turnover.filter { it.suggestedReorderQuantity > 0.0 },
             slowMovingProducts = calculateSlowMovingProducts(incomes, inventory, asOfMillis)
@@ -131,7 +137,8 @@ object BusinessDashboardCalculator {
     ): List<SlowMovingProductInsight> {
         val windowStart = asOfMillis - 90L * DAY_MILLIS
         val salesByName = incomes.filter {
-            it.isProductSale && it.productName.isNotBlank() && it.productQuantity.isFinite() && it.productQuantity > 0.0
+            it.isProductSale && it.date <= asOfMillis && it.productName.isNotBlank() &&
+                it.productQuantity.isFinite() && it.productQuantity > 0.0
         }.groupBy { it.productName.trim().lowercase(Locale.ROOT) }
         val stockByName = inventory
             .filter { it.name.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 }
