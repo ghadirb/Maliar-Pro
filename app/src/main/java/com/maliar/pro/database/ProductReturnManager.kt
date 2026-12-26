@@ -83,7 +83,8 @@ class ProductReturnManager(context: Context) {
                         type = CustomerLedgerType.RETURN,
                         amount = calculation.receivableReduction,
                         date = now,
-                        note = note.trim().ifBlank { "برگشت کالا از فروش شماره $saleIncomeId" },
+                        note = "برگشت ${sale.productName} از فروش شماره $saleIncomeId" +
+                            note.trim().takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
                         linkedIncomeId = saleIncomeId
                     )
                 )
