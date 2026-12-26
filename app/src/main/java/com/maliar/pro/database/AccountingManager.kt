@@ -23,6 +23,9 @@ class AccountingManager(val context: Context) {
     fun getAllProductReturns(): Flow<List<ProductReturn>> = accountingDao.getAllProductReturns()
 
     suspend fun getAllProductReturnsList(): List<ProductReturn> = accountingDao.getAllProductReturnsList()
+
+    suspend fun getProductReturnsForSale(saleIncomeId: Long): List<ProductReturn> =
+        accountingDao.getProductReturnsForSale(saleIncomeId)
     
     suspend fun getTotalIncome(): Double {
         return accountingDao.getTotalIncome() ?: 0.0
