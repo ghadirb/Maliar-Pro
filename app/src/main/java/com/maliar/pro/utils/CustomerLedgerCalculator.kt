@@ -29,10 +29,14 @@ object CustomerLedgerCalculator {
      */
     fun outstandingForSale(entries: List<CustomerLedgerEntry>, incomeId: Long): Double {
         val openSales = mutableListOf<SaleBalance>()
+        var unappliedCredit = 0.0
         entries.sortedWith(compareBy<CustomerLedgerEntry> { it.date }.thenBy { it.id }).forEach { entry ->
             when (entry.type) {
                 CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let {
-                    openSales += SaleBalance(it, entry.amount.coerceAtLeast(0.0))
+                    val amount = entry.amount.coerceAtLeast(0.0)
+                    val appliedCredit = minOf(amount, unappliedCredit)
+                    unappliedCredit -= appliedCredit
+                    openSales += SaleBalance(it, amount - appliedCredit)
                 }
                 CustomerLedgerType.PAYMENT -> {
                     var remainingPayment = entry.amount.coerceAtLeast(0.0)
@@ -42,6 +46,7 @@ object CustomerLedgerCalculator {
                         sale.remaining -= applied
                         remainingPayment -= applied
                     }
+                    unappliedCredit += remainingPayment
                 }
                 CustomerLedgerType.RETURN -> {
                     val sale = openSales.firstOrNull { it.incomeId == entry.linkedIncomeId }
@@ -57,6 +62,7 @@ object CustomerLedgerCalculator {
                         sale.remaining -= applied
                         writeOff -= applied
                     }
+                    unappliedCredit += writeOff
                 }
             }
         }
