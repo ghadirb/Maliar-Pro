@@ -28,8 +28,8 @@ object ProductPerformanceAnalyzer {
 
     fun analyze(incomes: List<Income>): Summary {
         val productSales = incomes.filter { it.isProductSale && it.amount > 0.0 }
-        // Blank product names cannot safely identify a product; keep them in an
-        // unclassified bucket rather than merging unrelated goods into one item.
+        // Blank product names cannot safely identify a product; keep them out of
+        // product rankings while still including individually costed sales in totals.
         val namedSales = productSales.filter { it.productName.isNotBlank() }
         val rows = namedSales.groupBy { it.productName.trim().lowercase(Locale.ROOT) }
         val products = rows.values.map { sales ->
@@ -50,14 +50,19 @@ object ProductPerformanceAnalyzer {
             )
         }.sortedWith(compareByDescending<ProductSummary> { it.revenue }.thenBy { it.name })
 
-        val knownRows = products.filter { it.grossProfit != null }
+        // Aggregate profit is calculated per sale with a recorded positive cost.
+        // This includes unnamed sales and known-cost rows from partially costed
+        // products, without pretending that missing-cost rows have a known margin.
+        val knownCostSales = productSales.filter { it.costOfGoods > 0.0 }
         val unnamedSales = productSales.filter { it.productName.isBlank() }
+        val revenueWithKnownCost = knownCostSales.sumOf { it.amount }
+        val knownCostOfGoods = knownCostSales.sumOf { it.costOfGoods }
         return Summary(
             products = products,
             totalProductRevenue = productSales.sumOf { it.amount },
-            revenueWithKnownCost = knownRows.sumOf { it.revenue },
-            knownCostOfGoods = knownRows.sumOf { it.costOfGoods ?: 0.0 },
-            knownGrossProfit = knownRows.sumOf { it.grossProfit ?: 0.0 },
+            revenueWithKnownCost = revenueWithKnownCost,
+            knownCostOfGoods = knownCostOfGoods,
+            knownGrossProfit = revenueWithKnownCost - knownCostOfGoods,
             salesWithoutRecordedCost = productSales.count { it.costOfGoods <= 0.0 },
             unclassifiedSalesCount = unnamedSales.size,
             unclassifiedRevenue = unnamedSales.sumOf { it.amount }

@@ -19,6 +19,8 @@ class ProductPerformanceAnalyzerTest {
         assertEquals(40.0, tea.marginPercent!!, 0.0001)
         assertEquals(3.0, tea.quantity, 0.0)
         assertEquals(550.0, result.totalProductRevenue, 0.0)
+        assertEquals(550.0, result.revenueWithKnownCost, 0.0)
+        assertEquals(310.0, result.knownCostOfGoods, 0.0)
         assertEquals(240.0, result.knownGrossProfit, 0.0)
     }
 
@@ -37,7 +39,7 @@ class ProductPerformanceAnalyzerTest {
         assertEquals(3, item.salesCount)
     }
 
-    @Test fun keepsUnnamedSalesOutOfProductRankingAndReportsThemSeparately() {
+    @Test fun keepsUnnamedSalesOutOfProductRankingButIncludesKnownCostsInTotals() {
         val result = ProductPerformanceAnalyzer.analyze(listOf(
             sale("", 200.0, 70.0, 2.0),
             sale("   ", 100.0, 30.0, 1.0),
@@ -46,11 +48,14 @@ class ProductPerformanceAnalyzerTest {
         assertEquals(1, result.products.size)
         assertEquals("چای", result.products.single().name)
         assertEquals(450.0, result.totalProductRevenue, 0.0)
+        assertEquals(450.0, result.revenueWithKnownCost, 0.0)
+        assertEquals(180.0, result.knownCostOfGoods, 0.0)
+        assertEquals(270.0, result.knownGrossProfit, 0.0)
         assertEquals(2, result.unclassifiedSalesCount)
         assertEquals(300.0, result.unclassifiedRevenue, 0.0)
     }
 
-    @Test fun missingOrZeroCostIsNotPresentedAsReliableProfit() {
+    @Test fun missingOrZeroCostIsNotPresentedAsReliableProductMargin() {
         val result = ProductPerformanceAnalyzer.analyze(listOf(
             sale("کالای نامشخص", 200.0, 0.0, 1.0),
             sale("کالای نامشخص", 100.0, 50.0, 1.0)
@@ -59,7 +64,9 @@ class ProductPerformanceAnalyzerTest {
         assertNull(item.grossProfit)
         assertNull(item.marginPercent)
         assertEquals(1, result.salesWithoutRecordedCost)
-        assertEquals(0.0, result.knownGrossProfit, 0.0)
+        assertEquals(100.0, result.revenueWithKnownCost, 0.0)
+        assertEquals(50.0, result.knownCostOfGoods, 0.0)
+        assertEquals(50.0, result.knownGrossProfit, 0.0)
     }
 
     @Test fun ignoresServicesAndNonPositiveSales() {
