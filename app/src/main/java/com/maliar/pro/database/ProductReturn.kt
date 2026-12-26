@@ -1,5 +1,6 @@
 package com.maliar.pro.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -22,6 +23,7 @@ data class ProductReturn(
     val costOfGoodsReversed: Double,
     val receivableReduction: Double,
     val cashRefund: Double,
+    @ColumnInfo(defaultValue = "0.0") val nonCashOffset: Double = 0.0,
     val refundAccountId: Long? = null,
     val note: String = "",
     val date: Long = System.currentTimeMillis(),
