@@ -8,6 +8,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BusinessDashboardCalculatorTest {
+    @Test fun lowStockUsesEachProductsConfiguredThresholdAndZeroDisablesAlert() {
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = emptyList(),
+            inventory = listOf(
+                ProductInventory("below", quantity = 2.0, minimumStock = 3.0),
+                ProductInventory("at", quantity = 4.0, minimumStock = 4.0),
+                ProductInventory("above", quantity = 5.0, minimumStock = 4.0),
+                ProductInventory("disabled", quantity = 0.0, minimumStock = 0.0)
+            ),
+            transactions = emptyList(),
+            periodStart = 0,
+            todayStart = 0
+        )
+        assertEquals(listOf("below", "at"), result.lowStockProducts.map { it.name })
+    }
+
     @Test fun usesOnlyRecordedProductSalesAndCurrentInventory() {
         val result = BusinessDashboardCalculator.calculate(
             incomes = listOf(

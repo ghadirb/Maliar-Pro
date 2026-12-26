@@ -117,6 +117,32 @@ class BusinessTransactionListFragment : Fragment() {
         summary.bestSellingProduct?.let { box.addView(line("پرفروش‌ترین کالا", "${it.name} · ${CurrencyFormatter.format(it.sales)}")) }
         summary.lowestProfitProduct?.let { box.addView(line("کم‌سودترین کالای ثبت‌شده", "${it.name} · ${CurrencyFormatter.format(it.profit)}")) }
         if (summary.lowStockProducts.isNotEmpty()) box.addView(line("رو به اتمام", summary.lowStockProducts.joinToString("، ") { "${it.name} (${plain(it.quantity)})" }))
+        if (inventory.isNotEmpty()) {
+            box.addView(TextView(requireContext()).apply {
+                text = "حداقل موجودی هر کالا"
+                textSize = 15f
+                setTypeface(null, 1)
+                setTextColor(themeColor(R.color.text_primary))
+                setPadding(16, 16, 16, 6)
+            })
+            inventory.forEach { product ->
+                val row = LinearLayout(requireContext()).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(12, 6, 12, 6)
+                }
+                row.addView(TextView(requireContext()).apply {
+                    text = "${product.name} · موجودی: ${plain(product.quantity)} · حداقل: ${plain(product.minimumStock)}"
+                    textSize = 13f
+                    setTextColor(themeColor(R.color.text_primary))
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(android.widget.Button(requireContext()).apply {
+                    text = "تنظیم"
+                    setOnClickListener { editMinimumStock(product) }
+                })
+                box.addView(row)
+            }
+        }
         if (summary.recentPurchases.isNotEmpty()) {
             box.addView(TextView(requireContext()).apply {
                 text = "خریدهای اخیر"
@@ -140,6 +166,39 @@ class BusinessTransactionListFragment : Fragment() {
             setTextColor(themeColor(R.color.text_secondary))
             setPadding(16, 12, 16, 4)
         })
+    }
+
+    private fun editMinimumStock(product: ProductInventory) {
+        val input = android.widget.EditText(requireContext()).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(if (product.minimumStock == 0.0) "" else plain(product.minimumStock))
+            hint = "۰ یعنی غیرفعال"
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle("حداقل موجودی · ${product.name}")
+            .setMessage("وقتی موجودی به این عدد یا کمتر برسد، کالا در هشدار کمبود نمایش داده می‌شود. عدد صفر هشدار را غیرفعال می‌کند.")
+            .setView(input)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ذخیره") { _, _ ->
+                val normalized = input.text.toString().trim().map { digit ->
+                    when (digit) {
+                        in '۰'..'۹' -> ('0'.code + (digit.code - '۰'.code)).toChar()
+                        in '٠'..'٩' -> ('0'.code + (digit.code - '٠'.code)).toChar()
+                        else -> digit
+                    }
+                }.joinToString("")
+                val value = normalized.toDoubleOrNull()
+                if (value == null || !value.isFinite() || value < 0.0) {
+                    android.widget.Toast.makeText(requireContext(), "یک عدد معتبر و غیرمنفی وارد کنید.", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        manager.setMinimumStock(product.name, value)
+                        android.widget.Toast.makeText(requireContext(), "حداقل موجودی ذخیره شد.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .show()
     }
 
     private fun renderTransactions(box: LinearLayout, items: List<BusinessTransaction>) {
