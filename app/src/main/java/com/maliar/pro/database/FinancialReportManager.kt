@@ -178,23 +178,14 @@ class FinancialReportManager(
         buckets: Int,
         anchorEnd: Long
     ): List<ReportPoint> {
-        val bucketMillis = when (period) {
-            ReportPeriod.DAILY -> 24L * 60 * 60 * 1000
-            ReportPeriod.WEEKLY -> 7L * 24 * 60 * 60 * 1000
-            ReportPeriod.MONTHLY -> 30L * 24 * 60 * 60 * 1000
-            ReportPeriod.YEARLY -> 365L * 24 * 60 * 60 * 1000
-        }
         val points = mutableListOf<ReportPoint>()
-        for (i in (buckets - 1) downTo 0) {
-            val bucketEnd = anchorEnd - i * bucketMillis
-            val bucketStart = bucketEnd - bucketMillis
+        for ((bucketStart, bucketEnd) in FinancialReportTrendBuckets.ranges(period, buckets, anchorEnd)) {
             val incomeSum = incomes.filter { it.date in bucketStart until bucketEnd }.sumOf { it.amount } -
                 returns.filter { it.date in bucketStart until bucketEnd }.sumOf { it.revenueReversed }
             val expenseSum = expenses.filter { it.date in bucketStart until bucketEnd }.sumOf { it.amount }
-            val (y, m, d) = PersianCalendarHelper.gregorianMillisToJalali(bucketEnd)
+            val (y, m, d) = PersianCalendarHelper.gregorianMillisToJalali(bucketEnd - 1L)
             val label = when (period) {
-                ReportPeriod.DAILY -> "$d/$m"
-                ReportPeriod.WEEKLY -> "$d/$m"
+                ReportPeriod.DAILY, ReportPeriod.WEEKLY -> "$d/$m"
                 ReportPeriod.MONTHLY -> PersianCalendarHelper.PERSIAN_MONTH_NAMES.getOrElse(m - 1) { "" }
                 ReportPeriod.YEARLY -> y.toString()
             }
