@@ -141,9 +141,17 @@ class BusinessManager(context: Context) {
         }
         val purchasedQuantity = purchases.sumOf { it.quantity }
         val purchasedValue = purchases.sumOf { it.quantity * it.unitCost }
+        val returnRows = database.accountingDao().getAllProductReturnsList().filter { returned ->
+            val originalSale = database.accountingDao().getIncomeById(returned.saleIncomeId)
+            originalSale?.productName?.trim() == name && returned.costOfGoodsReversed > 0.0
+        }
+        val returnedQuantity = returnRows.sumOf { it.quantity }
+        val returnedCost = returnRows.sumOf { it.costOfGoodsReversed }
+        val costedQuantity = purchasedQuantity + returnedQuantity
         val current = dao.getInventoryItem(name) ?: ProductInventory(name)
-        // Keep sale-reduced stock quantity; recompute only cost basis from surviving buys.
-        val average = if (purchasedQuantity > 0) purchasedValue / purchasedQuantity else 0.0
+        // Keep sale-reduced stock quantity; recompute weighted cost from purchases and
+        // returned units with a known original cost basis.
+        val average = if (costedQuantity > 0.0) (purchasedValue + returnedCost) / costedQuantity else 0.0
         saveStockPreservingMinimumStock(name, current.quantity, average)
     }
 
