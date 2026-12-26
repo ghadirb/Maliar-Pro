@@ -15,7 +15,7 @@ object CustomerLedgerInsights {
         val oldestOverdueAt: Long?
     )
 
-    private data class OpenAmount(val amount: Double, val dueDate: Long?)
+    private data class OpenAmount(val amount: Double, val dueDate: Long?, val incomeId: Long? = null)
 
     fun analyze(entries: List<CustomerLedgerEntry>, now: Long, dueSoonDays: Int = 7): AgingSummary {
         val open = mutableListOf<OpenAmount>()
@@ -27,12 +27,19 @@ object CustomerLedgerInsights {
                     val appliedCredit = minOf(entry.amount, unappliedCredit)
                     unappliedCredit -= appliedCredit
                     val remainingSale = entry.amount - appliedCredit
-                    if (remainingSale > 0.0) open += OpenAmount(remainingSale, entry.dueDate)
+                    if (remainingSale > 0.0) open += OpenAmount(remainingSale, entry.dueDate, entry.linkedIncomeId)
                 }
                 CustomerLedgerType.PAYMENT -> unappliedCredit += reduceOldest(open, entry.amount)
                 CustomerLedgerType.ADJUSTMENT -> {
-                    if (entry.amount > 0.0) open += OpenAmount(entry.amount, null)
+                    if (entry.amount > 0.0) open += OpenAmount(entry.amount, null, null)
                     else if (entry.amount < 0.0) unappliedCredit += reduceOldest(open, -entry.amount)
+                }
+                CustomerLedgerType.RETURN -> {
+                    val index = open.indexOfFirst { it.incomeId == entry.linkedIncomeId }
+                    if (index >= 0) {
+                        val lot = open[index]
+                        open[index] = lot.copy(amount = (lot.amount - entry.amount).coerceAtLeast(0.0))
+                    }
                 }
             }
         }

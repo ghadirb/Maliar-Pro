@@ -8,6 +8,7 @@ import com.maliar.pro.database.Expense
 import com.maliar.pro.database.FinancialStatusManager
 import com.maliar.pro.database.FinancialGoal
 import com.maliar.pro.database.Income
+import com.maliar.pro.database.ProductReturn
 import com.maliar.pro.database.Installment
 import com.maliar.pro.database.PeriodicPayment
 import com.maliar.pro.database.PeriodicPaymentManager
@@ -62,6 +63,36 @@ class AccountingViewModel(
     val expenseList: kotlinx.coroutines.flow.StateFlow<List<Expense>> =
         accountingManager.getAllExpenses().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val productReturnList: kotlinx.coroutines.flow.StateFlow<List<ProductReturn>> =
+        accountingManager.getAllProductReturns().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private fun netIncomeForPeriod(
+        incomes: List<Income>,
+        returns: List<ProductReturn>,
+        includeIncome: (Income) -> Boolean,
+        includeReturn: (ProductReturn) -> Boolean
+    ): Double = incomes.filter(includeIncome).sumOf { it.amount } -
+        returns.filter(includeReturn).sumOf { it.revenueReversed }
+
+    private fun netProfitForPeriod(
+        incomes: List<Income>,
+        returns: List<ProductReturn>,
+        includeIncome: (Income) -> Boolean,
+        includeReturn: (ProductReturn) -> Boolean
+    ): Double {
+        val byId = incomes.associateBy { it.id }
+        val recordedProfit = incomes.filter(includeIncome).sumOf {
+            if (it.isProductSale && (!it.costOfGoods.isFinite() || it.costOfGoods <= 0.0)) 0.0 else it.profit
+        }
+        val returnedProfit = returns.filter(includeReturn).sumOf { returned ->
+            val originalSale = byId[returned.saleIncomeId]
+            if (originalSale != null && originalSale.costOfGoods.isFinite() && originalSale.costOfGoods > 0.0) {
+                returned.revenueReversed - returned.costOfGoodsReversed
+            } else 0.0
+        }
+        return recordedProfit - returnedProfit
+    }
+
     val checkList: kotlinx.coroutines.flow.StateFlow<List<Check>> =
         accountingManager.getAllChecks().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -100,8 +131,9 @@ class AccountingViewModel(
         payments.filter { it.isActive && it.nextPaymentAt in now..horizon }.sumOf { it.amount }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
-    val totalIncome = incomeList.map { list -> list.sumOf { it.amount } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    val totalIncome = combine(incomeList, productReturnList) { incomes, returns ->
+        netIncomeForPeriod(incomes, returns, { true }, { true })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val totalExpense = expenseList.map { list -> list.sumOf { it.amount } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
@@ -109,25 +141,29 @@ class AccountingViewModel(
     /** Headline "تراز کل" income/balance - scoped to the current Jalali *year* (1 Farvardin
      *  onward), per the person's request, rather than the app's entire lifetime. Still
      *  independent of the دوره selector below, which stays month/period-scoped. */
-    val yearlyIncome = incomeList.map { list -> list.filter { isThisYear(it.date) }.sumOf { it.amount } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    val yearlyIncome = combine(incomeList, productReturnList) { incomes, returns ->
+        netIncomeForPeriod(incomes, returns, { isThisYear(it.date) }, { isThisYear(it.date) })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val yearlyExpense = expenseList.map { list -> list.filter { isThisYear(it.date) }.sumOf { it.amount } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     /** Annual net profit: product revenue becomes profit only after cost of goods. */
-    val balance = combine(incomeList, yearlyExpense) { incomes, exp ->
-        incomes.filter { isThisYear(it.date) }.sumOf { it.profit } - exp
+    val balance = combine(incomeList, productReturnList, yearlyExpense) { incomes, returns, exp ->
+        netProfitForPeriod(incomes, returns, { isThisYear(it.date) }, { isThisYear(it.date) }) - exp
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
-    val monthlyIncome = incomeList.map { list -> list.filter { isThisMonth(it.date) }.sumOf { it.amount } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    val monthlyIncome = combine(incomeList, productReturnList) { incomes, returns ->
+        netIncomeForPeriod(incomes, returns, { isThisMonth(it.date) }, { isThisMonth(it.date) })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val monthlyExpense = expenseList.map { list -> list.filter { isThisMonth(it.date) }.sumOf { it.amount } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
-    val monthlyProfit = incomeList.map { list -> list.filter { isThisMonth(it.date) }.sumOf { it.profit } }
+    val monthlyProfit = combine(incomeList, productReturnList) { incomes, returns ->
+        netProfitForPeriod(incomes, returns, { isThisMonth(it.date) }, { isThisMonth(it.date) })
+    }
     val monthlyBalance = combine(monthlyProfit, monthlyExpense) { profit, exp -> profit - exp }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 

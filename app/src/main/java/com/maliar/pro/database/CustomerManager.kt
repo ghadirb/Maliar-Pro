@@ -13,6 +13,7 @@ data class CustomerBalance(
     val sales: Double,
     val payments: Double,
     val adjustments: Double,
+    val returns: Double,
     val balance: Double,
     val lastTransactionAt: Long?
 )
@@ -34,15 +35,17 @@ class CustomerManager(context: Context) {
     fun getEntries(customerId: Long): Flow<List<CustomerLedgerEntry>> = dao.getEntries(customerId)
 
     /** Lightweight per-customer reactive summary used by the detail screen. */
-    fun getBalance(customerId: Long): Flow<CustomerBalance?> = combine(getCustomer(customerId), getEntries(customerId)) { customer, entries ->
-        customer?.let { summarize(it, entries) }
-    }
+    fun getBalance(customerId: Long): Flow<CustomerBalance?> =
+        combine(getCustomer(customerId), getEntries(customerId), accounting.getAllProductReturns()) { customer, entries, returns ->
+            customer?.let { summarize(it, entries, returns) }
+        }
 
     suspend fun getEntriesList(customerId: Long): List<CustomerLedgerEntry> = dao.getEntriesList(customerId)
 
     suspend fun getBalancesList(): List<CustomerBalance> {
         val customers = getAll().first()
-        return customers.map { customer -> summarize(customer, dao.getEntriesList(customer.id)) }
+        val returns = accounting.getAllProductReturnsList()
+        return customers.map { customer -> summarize(customer, dao.getEntriesList(customer.id), returns) }
     }
 
     suspend fun add(customer: Customer): Long = database.withTransaction { dao.insert(customer) }
@@ -58,15 +61,15 @@ class CustomerManager(context: Context) {
         true
     }
 
-    suspend fun addCreditSale(customerId: Long, income: Income, note: String, dueDate: Long?): Long =
-        database.withTransaction {
+    suspend fun addCreditSale(customerId: Long, income: Income, note: String, dueDate: Long?): Long {
+        val entryId = database.withTransaction {
             require(dao.getById(customerId) != null) { "Customer not found" }
             require(income.amount.isFinite() && income.amount > 0.0) { "Sale amount must be positive" }
             // Keep the income, stock reduction, and receivable entry atomic. If any database
             // write fails, Room rolls back the complete credit sale rather than leaving an
             // unlinked income or a stock-only change behind.
             val incomeId = accounting.addIncome(income.copy(accountId = null))
-            val entryId = dao.insertEntry(CustomerLedgerEntry(
+            val insertedEntryId = dao.insertEntry(CustomerLedgerEntry(
                 customerId = customerId,
                 type = CustomerLedgerType.CREDIT_SALE,
                 amount = income.amount,
@@ -75,18 +78,25 @@ class CustomerManager(context: Context) {
                 linkedIncomeId = incomeId
             ))
             touch(customerId)
-            entryId
+            insertedEntryId
         }
+        // AccountingManager's nested transaction may request a widget refresh before this
+        // outer transaction commits; request again after commit so the final state is shown.
+        com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
+        return entryId
+    }
 
-    suspend fun receivePayment(customerId: Long, amount: Double, accountId: Long?, note: String): Long =
-        database.withTransaction {
+    suspend fun receivePayment(customerId: Long, amount: Double, accountId: Long?, note: String): Long {
+        val id = database.withTransaction {
             val customer = dao.getById(customerId) ?: error("Customer not found")
             require(amount.isFinite() && amount > 0.0) { "Payment amount must be positive" }
             // The balance check and insertion share one write transaction. Two concurrent
             // payment attempts therefore cannot both spend the same outstanding balance.
-            val balance = summarize(customer, dao.getEntriesList(customerId)).balance
+            val balance = summarize(
+                customer, dao.getEntriesList(customerId), accounting.getAllProductReturnsList()
+            ).balance
             require(amount <= balance) { "Payment cannot exceed customer balance" }
-            val id = dao.insertEntry(CustomerLedgerEntry(
+            val insertedId = dao.insertEntry(CustomerLedgerEntry(
                 customerId = customerId,
                 type = CustomerLedgerType.PAYMENT,
                 amount = amount,
@@ -95,8 +105,11 @@ class CustomerManager(context: Context) {
             ))
             accounts.adjustAssetBalanceStrict(accountId, amount)
             touch(customerId)
-            id
+            insertedId
         }
+        com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
+        return id
+    }
 
     suspend fun addAdjustment(customerId: Long, amount: Double, note: String): Long =
         database.withTransaction {
@@ -112,24 +125,61 @@ class CustomerManager(context: Context) {
             id
         }
 
-    suspend fun deleteEntry(entry: CustomerLedgerEntry) = database.withTransaction {
-        when (entry.type) {
-            CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let { id ->
-                accounting.getAllIncomesList().firstOrNull { it.id == id }?.let { accounting.deleteIncome(it) }
+    suspend fun deleteEntry(entry: CustomerLedgerEntry) {
+        database.withTransaction {
+            // Payments and adjustments are historical inputs to the FIFO allocation used
+            // when a return splits its value between receivable reduction and cash refund.
+            // Removing one after a return would silently change that split without changing
+            // the immutable return record. Lock only entries dated on/before an affected
+            // return; later activity cannot alter the allocation at the return event time.
+            if (entry.type == CustomerLedgerType.CREDIT_SALE ||
+                entry.type == CustomerLedgerType.PAYMENT ||
+                entry.type == CustomerLedgerType.ADJUSTMENT
+            ) {
+                val hasDependentReturn = accounting.getAllProductReturnsList().any { returned ->
+                    returned.customerId == entry.customerId && returned.date >= entry.date
+                }
+                require(!hasDependentReturn) {
+                    "This ledger entry is part of a recorded product-return allocation and cannot be deleted"
+                }
             }
-            CustomerLedgerType.PAYMENT -> accounts.adjustAssetBalanceStrict(entry.accountId, -entry.amount)
-            CustomerLedgerType.ADJUSTMENT -> Unit
+            when (entry.type) {
+                CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let { id ->
+                    accounting.getAllIncomesList().firstOrNull { it.id == id }?.let { accounting.deleteIncome(it) }
+                }
+                CustomerLedgerType.PAYMENT -> accounts.adjustAssetBalanceStrict(entry.accountId, -entry.amount)
+                CustomerLedgerType.ADJUSTMENT -> Unit
+                CustomerLedgerType.RETURN -> error("A product return ledger entry cannot be deleted separately")
+            }
+            dao.deleteEntry(entry)
+            touch(entry.customerId)
         }
-        dao.deleteEntry(entry)
-        touch(entry.customerId)
+        com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
     }
 
     private suspend fun touch(customerId: Long) {
         dao.getById(customerId)?.let { dao.update(it.copy(updatedAt = System.currentTimeMillis())) }
     }
 
-    private fun summarize(customer: Customer, entries: List<CustomerLedgerEntry>): CustomerBalance {
+    private fun summarize(
+        customer: Customer,
+        entries: List<CustomerLedgerEntry>,
+        allReturns: List<ProductReturn>
+    ): CustomerBalance {
         val totals = CustomerLedgerCalculator.totals(entries)
-        return CustomerBalance(customer, totals.sales, totals.payments, totals.adjustments, totals.balance, entries.maxOfOrNull { it.date })
+        val customerReturns = allReturns.filter { it.customerId == customer.id }
+        val lastActivity = maxOf(
+            entries.maxOfOrNull { it.date } ?: 0L,
+            customerReturns.maxOfOrNull { it.date } ?: 0L
+        ).takeIf { it > 0L }
+        return CustomerBalance(
+            customer = customer,
+            sales = totals.sales,
+            payments = totals.payments,
+            adjustments = totals.adjustments,
+            returns = customerReturns.sumOf { it.revenueReversed },
+            balance = totals.balance,
+            lastTransactionAt = lastActivity
+        )
     }
 }

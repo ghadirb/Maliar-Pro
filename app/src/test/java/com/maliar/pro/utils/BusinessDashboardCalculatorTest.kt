@@ -367,4 +367,41 @@ class BusinessDashboardCalculatorTest {
         assertEquals(100.0, result.lowestProfitProduct?.profit ?: 0.0, 0.0)
     }
 
+
+    @Test fun productReturnsReducePeriodRevenueAndKnownGrossProfit() {
+        val sale = Income(
+            amount = 1_000.0, description = "sale", date = 150,
+            isProductSale = true, productName = "کالا", productQuantity = 2.0, costOfGoods = 600.0
+        ).copy(id = 51)
+        val returned = com.maliar.pro.database.ProductReturn(
+            saleIncomeId = 51, quantity = 1.0, revenueReversed = 500.0,
+            costOfGoodsReversed = 300.0, receivableReduction = 0.0, cashRefund = 500.0, date = 170
+        )
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(sale), inventory = emptyList(), transactions = emptyList(),
+            periodStart = 100, todayStart = 160, asOfMillis = 200, returns = listOf(returned)
+        )
+        assertEquals(500.0, result.periodProductSales, 0.0)
+        assertEquals(200.0, result.periodGrossProfit, 0.0)
+        assertEquals(200.0, result.operatingSurplusBeforeExpenses, 0.0)
+        assertEquals(-500.0, result.todayProductSales, 0.0)
+    }
+
+    @Test fun returnOfSaleFromEarlierPeriodReducesCurrentPeriodNetSales() {
+        val oldSale = Income(
+            amount = 1_000.0, description = "old sale", date = 50,
+            isProductSale = true, productName = "کالا", productQuantity = 2.0, costOfGoods = 600.0
+        ).copy(id = 52)
+        val returned = com.maliar.pro.database.ProductReturn(
+            saleIncomeId = 52, quantity = 1.0, revenueReversed = 500.0,
+            costOfGoodsReversed = 300.0, receivableReduction = 0.0, cashRefund = 500.0, date = 150
+        )
+        val result = BusinessDashboardCalculator.calculate(
+            incomes = listOf(oldSale), inventory = emptyList(), transactions = emptyList(),
+            periodStart = 100, todayStart = 100, asOfMillis = 200, returns = listOf(returned)
+        )
+        assertEquals(-500.0, result.periodProductSales, 0.0)
+        assertEquals(-200.0, result.periodGrossProfit, 0.0)
+    }
+
 }

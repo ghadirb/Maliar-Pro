@@ -30,17 +30,25 @@ class FinancialInsightsFragment : Fragment() {
     override fun onViewCreated(v: View, s: Bundle?) {
         super.onViewCreated(v, s)
         lifecycleScope.launch {
-            combine(accounting.getAllExpenses(), accounting.getAllIncomes(), financial.getAllDebts(), financial.getAllGoals()) { e, i, d, g -> arrayOf(e, i, d, g) }
+            combine(accounting.getAllExpenses(), accounting.getAllIncomes(), financial.getAllDebts(), financial.getAllGoals(), accounting.getAllProductReturns()) { e, i, d, g, r -> arrayOf(e, i, d, g, r) }
                 .collect { values ->
-                    @Suppress("UNCHECKED_CAST") render(values[0] as List<com.maliar.pro.database.Expense>, values[1] as List<com.maliar.pro.database.Income>, values[2] as List<com.maliar.pro.database.Debt>, values[3] as List<com.maliar.pro.database.FinancialGoal>)
+                    @Suppress("UNCHECKED_CAST") render(
+                        values[0] as List<com.maliar.pro.database.Expense>,
+                        values[1] as List<com.maliar.pro.database.Income>,
+                        values[2] as List<com.maliar.pro.database.Debt>,
+                        values[3] as List<com.maliar.pro.database.FinancialGoal>,
+                        values[4] as List<com.maliar.pro.database.ProductReturn>
+                    )
                 }
         }
     }
-    private fun render(expenses: List<com.maliar.pro.database.Expense>, incomes: List<com.maliar.pro.database.Income>, debts: List<com.maliar.pro.database.Debt>, goals: List<com.maliar.pro.database.FinancialGoal>) {
+    private suspend fun render(expenses: List<com.maliar.pro.database.Expense>, incomes: List<com.maliar.pro.database.Income>, debts: List<com.maliar.pro.database.Debt>, goals: List<com.maliar.pro.database.FinancialGoal>, returns: List<com.maliar.pro.database.ProductReturn>) {
         box.removeAllViews(); box.addView(title("تحلیل مالی هوشمند"))
         box.addView(note("این بینش‌ها تقریبی و فقط بر اساس داده‌های ثبت‌شده در برنامه هستند؛ توصیهٔ قطعی مالی نیستند."))
         val start = accounting.getFinancialPeriodStartMillis()
-        renderProductPerformance(incomes.filter { it.date >= start })
+        val periodIncomes = incomes.filter { it.date >= start }
+        val periodReturns = returns.filter { it.date >= start }
+        renderProductPerformance(periodIncomes, periodReturns, incomes)
         val current = expenses.filter { it.date >= start }
         val previousStart = start - (System.currentTimeMillis() - start).coerceAtLeast(24L * 60 * 60 * 1000)
         val previous = expenses.filter { it.date in previousStart until start }
@@ -60,7 +68,7 @@ class FinancialInsightsFragment : Fragment() {
             val avg = current.sumOf { it.amount } / current.size
             current.maxByOrNull { it.amount }?.takeIf { it.amount > avg * 2 }?.let { add("هزینهٔ غیرعادی", "هزینهٔ «${it.description.ifBlank { it.category }}» بیش از دو برابر میانگین این دوره است؛ بررسی آن پیشنهاد می‌شود.", "برچسب: پیشنهاد · تراکنش مرتبط", listOf(it)) }
         }
-        val income = incomes.filter { it.date >= start }.sumOf { it.profit }; val expense = current.sumOf { it.amount }
+        val income = accounting.getMonthlyProfit(); val expense = current.sumOf { it.amount }
         add("وضعیت پس‌انداز", "خالص دورهٔ جاری: ${CurrencyFormatter.format(income - expense)}.", "برچسب: تقریبی · درآمد: ${CurrencyFormatter.format(income)} · هزینه: ${CurrencyFormatter.format(expense)}")
         val unpaid = debts.filter { !it.isPaid }.sumOf { it.amount }
         if (unpaid > 0) add("بدهی ثبت‌شده", "${CurrencyFormatter.format(unpaid)} بدهی پرداخت‌نشده در برنامه ثبت شده است.", "برچسب: بر اساس داده‌های ثبت‌شده")
@@ -69,14 +77,27 @@ class FinancialInsightsFragment : Fragment() {
         if (projected < 0) add("خطر کمبود تراز", "خالص فعلی دوره منفی است؛ اگر روند ثبت‌شده ادامه یابد، کسری تراز محتمل است.", "برچسب: تقریبی · مشاهدهٔ داده‌های درآمد و هزینه")
     }
 
-    private fun renderProductPerformance(periodIncomes: List<com.maliar.pro.database.Income>) {
-        val summary = ProductPerformanceAnalyzer.analyze(periodIncomes)
+    private fun renderProductPerformance(
+        periodIncomes: List<com.maliar.pro.database.Income>,
+        periodReturns: List<com.maliar.pro.database.ProductReturn>,
+        allIncomes: List<com.maliar.pro.database.Income>
+    ) {
+        val periodSaleIds = periodIncomes.map { it.id }.toSet()
+        val summary = ProductPerformanceAnalyzer.analyze(periodIncomes, periodReturns, allIncomes)
         box.addView(title("عملکرد کالاها").apply { textSize = 18f; setPadding(0, 18, 0, 4) })
         if (summary.totalProductRevenue <= 0.0) {
-            box.addView(note("در این دوره فروش کالایی ثبت نشده است."))
+            if (periodReturns.isNotEmpty()) {
+                box.addView(note("در این دوره برگشت کالا به مبلغ ${CurrencyFormatter.format(periodReturns.sumOf { it.revenueReversed })} ثبت شده است."))
+            } else {
+                box.addView(note("در این دوره فروش کالایی ثبت نشده است."))
+            }
             return
         }
-        box.addView(note("فروش کالا: ${CurrencyFormatter.format(summary.totalProductRevenue)} · سود ناخالص قابل‌محاسبه: ${CurrencyFormatter.format(summary.knownGrossProfit)}"))
+        box.addView(note("فروش خالص کالا پس از برگشت‌های همین دوره: ${CurrencyFormatter.format(summary.totalProductRevenue)} · سود ناخالص قابل‌محاسبه: ${CurrencyFormatter.format(summary.knownGrossProfit)}"))
+        if (periodReturns.isNotEmpty()) {
+            val linkedOldSales = periodReturns.filter { it.saleIncomeId !in periodSaleIds }
+            if (linkedOldSales.isNotEmpty()) box.addView(note("برگشت از فروش‌های دوره‌های قبل: ${CurrencyFormatter.format(linkedOldSales.sumOf { it.revenueReversed })}؛ این مبلغ در خالص درآمد و سود دوره کسر شده است."))
+        }
         if (summary.unclassifiedSalesCount > 0) {
             box.addView(note("${summary.unclassifiedSalesCount} فروش با نام کالای خالی ثبت شده و از رتبه‌بندی کالاها کنار گذاشته شده است؛ مبلغ آن‌ها: ${CurrencyFormatter.format(summary.unclassifiedRevenue)}."))
         }

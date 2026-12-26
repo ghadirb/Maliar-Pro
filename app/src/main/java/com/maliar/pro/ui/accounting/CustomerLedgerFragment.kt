@@ -84,7 +84,7 @@ class CustomerLedgerFragment : Fragment() {
                     rows.addView(note("هنوز مشتری ثبت نشده است."))
                 } else balances.forEach { item ->
                     rows.addView(TextView(requireContext()).apply {
-                        text = "${item.customer.name}\nمانده: ${CurrencyFormatter.format(item.balance)} · خرید: ${CurrencyFormatter.format(item.sales)} · پرداخت: ${CurrencyFormatter.format(item.payments)}"
+                        text = "${item.customer.name}\nمانده: ${CurrencyFormatter.format(item.balance)} · خرید: ${CurrencyFormatter.format(item.sales)} · دریافت: ${CurrencyFormatter.format(item.payments)} · برگشت: ${CurrencyFormatter.format(item.returns)}"
                         textSize = 15f; setTextColor(color(R.color.text_primary)); setPadding(16, 16, 16, 16)
                         setOnClickListener { showCustomer(item.customer) }
                     })
@@ -110,7 +110,7 @@ class CustomerLedgerFragment : Fragment() {
         content.addView(rows)
         observer = viewLifecycleOwner.lifecycleScope.launch {
             manager.getBalance(customer.id).collectLatest { balance ->
-                if (balance != null) summary.text = "مانده فعلی: ${CurrencyFormatter.format(balance.balance)}\nفروش نسیه: ${CurrencyFormatter.format(balance.sales)} · دریافت: ${CurrencyFormatter.format(balance.payments)}"
+                if (balance != null) summary.text = "مانده فعلی: ${CurrencyFormatter.format(balance.balance)}\nفروش نسیه: ${CurrencyFormatter.format(balance.sales)} · دریافت: ${CurrencyFormatter.format(balance.payments)} · برگشت: ${CurrencyFormatter.format(balance.returns)}"
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
@@ -121,7 +121,12 @@ class CustomerLedgerFragment : Fragment() {
                     rows.addView(TextView(requireContext()).apply {
                         text = "${entryLabel(entry.type)} · ${CurrencyFormatter.format(entry.amount)}${entry.note.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: ""}"
                         textSize = 14f; setTextColor(color(R.color.text_primary)); setPadding(16, 14, 16, 14)
-                        setOnLongClickListener { confirmDeleteEntry(entry); true }
+                        setOnLongClickListener {
+                            if (entry.type == CustomerLedgerType.RETURN) {
+                                android.widget.Toast.makeText(requireContext(), "سابقه برگشت کالا جداگانه حذف نمی‌شود.", android.widget.Toast.LENGTH_LONG).show()
+                            } else confirmDeleteEntry(entry)
+                            true
+                        }
                     })
                 }
             }
@@ -217,10 +222,21 @@ class CustomerLedgerFragment : Fragment() {
     private fun confirmDeleteEntry(entry: CustomerLedgerEntry) {
         AlertDialog.Builder(requireContext()).setTitle("حذف گردش حساب")
             .setMessage("این عملیات و اثر مالی وابسته به آن اصلاح می‌شود.")
-            .setNegativeButton("لغو", null).setPositiveButton("حذف") { _, _ -> viewLifecycleOwner.lifecycleScope.launch { manager.deleteEntry(entry) } }.show()
+            .setNegativeButton("لغو", null).setPositiveButton("حذف") { _, _ ->
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching { manager.deleteEntry(entry) }
+                        .onFailure {
+                            android.widget.Toast.makeText(
+                                requireContext(),
+                                "این گردش قابل حذف نیست؛ ممکن است فروش سابقه برگشت کالا داشته باشد.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                }
+            }.show()
     }
 
-    private fun entryLabel(type: CustomerLedgerType) = when (type) { CustomerLedgerType.CREDIT_SALE -> "فروش نسیه"; CustomerLedgerType.PAYMENT -> "دریافت وجه"; CustomerLedgerType.ADJUSTMENT -> "اصلاح حساب" }
+    private fun entryLabel(type: CustomerLedgerType) = when (type) { CustomerLedgerType.CREDIT_SALE -> "فروش نسیه"; CustomerLedgerType.PAYMENT -> "دریافت وجه"; CustomerLedgerType.ADJUSTMENT -> "اصلاح حساب"; CustomerLedgerType.RETURN -> "برگشت کالا" }
     private fun title(value: String) = TextView(requireContext()).apply { text = value; textSize = 20f; setTypeface(null, 1); setTextColor(color(R.color.text_primary)) }
     private fun note(value: String) = TextView(requireContext()).apply { text = value; setTextColor(color(R.color.text_secondary)); setPadding(16, 16, 16, 16) }
     private fun formBox() = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 12, 36, 12) }

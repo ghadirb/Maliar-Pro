@@ -57,4 +57,16 @@ class CustomerLedgerInsightsTest {
     }
 
     companion object { private const val DAY = 24L * 60L * 60L * 1000L }
+
+    @Test fun productReturnReducesTheLinkedInvoiceBeforeOverdueAging() {
+        val now = 10L * DAY
+        val result = CustomerLedgerInsights.analyze(listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 1_000.0, date = DAY, dueDate = 5L * DAY, linkedIncomeId = 77),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.RETURN, amount = 400.0, date = 8L * DAY, linkedIncomeId = 77)
+        ), now)
+
+        assertEquals(600.0, result.outstanding, 0.0)
+        assertEquals(600.0, result.overdue, 0.0)
+        assertEquals(0.0, result.dueSoon, 0.0)
+    }
 }

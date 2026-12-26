@@ -22,17 +22,16 @@ data class FinancialReport(
     /** Every category's share of this period's total expense, sorted descending - used for
      *  the "مقایسه با میانگین" benchmark card, not just the single top category above. */
     val categoryBreakdown: List<CategoryTotal> = emptyList(),
-    /** «فروش کالا»: [totalIncome] above stays the *cash* figure it always was (every
-     *  toman that actually landed in an account, service income + full product sale price
-     *  alike). These four fields break that down further so reports can show real profit
-     *  alongside real cash flow instead of conflating the two. All default so old call
-     *  sites/tests that only pass the first eight params keep compiling unchanged. */
+    /** «فروش کالا»: product revenue and cost are net of returns recorded in this period.
+     *  [totalIncome] is recognized revenue, not necessarily cash collected for credit sales.
+     *  These fields let reports show net revenue and known-cost profit without treating
+     *  a receivable cancellation as a cash receipt. Defaults preserve old call sites. */
     val totalProductSales: Double = 0.0,
     val totalCostOfGoods: Double = 0.0,
     val totalServiceIncome: Double = totalIncome,
     val totalProfit: Double = totalIncome
 ) {
-    /** خالص نقدی (cash-based) - unchanged meaning from before this field existed. */
+    /** Net recognized revenue after expenses; credit-sale returns are included by return date. */
     val net: Double get() = totalIncome - totalExpense
 
     /** سود کل واقعی دوره (خدمات + سود فروش کالا) منهای هزینه‌ها. برای کسب‌وکارهایی که
@@ -58,13 +57,16 @@ class FinancialReportManager(
     suspend fun buildReport(period: ReportPeriod, offset: Int = 0, topN: Int = 5, trendBuckets: Int = 7): FinancialReport {
         val allExpenses = accountingManager.getAllExpensesList()
         val allIncomes = accountingManager.getAllIncomesList()
+        val allReturns = accountingManager.getAllProductReturnsList()
 
         val (rangeStart, rangeEnd) = periodRange(period, offset)
         val expensesInPeriod = allExpenses.filter { it.date >= rangeStart && it.date < rangeEnd }
         val incomesInPeriod = allIncomes.filter { it.date >= rangeStart && it.date < rangeEnd }
+        val returnsInPeriod = allReturns.filter { it.date >= rangeStart && it.date < rangeEnd }
+        val incomeById = allIncomes.associateBy { it.id }
 
         val totalExpense = expensesInPeriod.sumOf { it.amount }
-        val totalIncome = incomesInPeriod.sumOf { it.amount }
+        val totalIncome = incomesInPeriod.sumOf { it.amount } - returnsInPeriod.sumOf { it.revenueReversed }
 
         val topExpenses = expensesInPeriod.sortedByDescending { it.amount }.take(topN)
         val topIncomes = incomesInPeriod.sortedByDescending { it.amount }.take(topN)
@@ -76,7 +78,7 @@ class FinancialReportManager(
             .maxByOrNull { it.value }
             ?.let { CategoryTotal(it.key, it.value) }
 
-        val trend = buildTrend(allIncomes, allExpenses, period, trendBuckets, rangeEnd)
+        val trend = buildTrend(allIncomes, allExpenses, allReturns, period, trendBuckets, rangeEnd)
 
         val categoryBreakdown = expensesInPeriod
             .filter { it.category.isNotBlank() }
@@ -84,15 +86,23 @@ class FinancialReportManager(
             .map { (category, list) -> CategoryTotal(category, list.sumOf { it.amount }) }
             .sortedByDescending { it.total }
 
-        // «فروش کالا»: split this period's incomes into product-sale vs. service, and cash
-        // vs. profit. For anyone who has never used the feature, isProductSale is always
-        // false so totalProductSales/totalCostOfGoods are 0 and totalProfit == totalIncome,
-        // exactly matching pre-feature behavior.
+        // «فروش کالا»: split this period's recognized revenue into product-sale vs. service,
+        // and net revenue vs. known-cost profit. Unknown product costs are not treated as
+        // profit, and returns are attributed to the period in which they were recorded.
         val productSaleIncomes = incomesInPeriod.filter { it.isProductSale }
-        val totalProductSales = productSaleIncomes.sumOf { it.amount }
-        val totalCostOfGoods = productSaleIncomes.sumOf { it.costOfGoods }
+        val totalProductSales = productSaleIncomes.sumOf { it.amount } - returnsInPeriod.sumOf { it.revenueReversed }
+        val totalCostOfGoods = productSaleIncomes.sumOf { it.costOfGoods } - returnsInPeriod.sumOf { it.costOfGoodsReversed }
         val totalServiceIncome = totalIncome - totalProductSales
-        val totalProfit = incomesInPeriod.sumOf { it.profit }
+        val recordedProfit = incomesInPeriod.sumOf {
+            if (it.isProductSale && (!it.costOfGoods.isFinite() || it.costOfGoods <= 0.0)) 0.0 else it.profit
+        }
+        val returnedProfit = returnsInPeriod.sumOf { returned ->
+            val originalSale = incomeById[returned.saleIncomeId]
+            if (originalSale != null && originalSale.costOfGoods.isFinite() && originalSale.costOfGoods > 0.0) {
+                returned.revenueReversed - returned.costOfGoodsReversed
+            } else 0.0
+        }
+        val totalProfit = recordedProfit - returnedProfit
 
         return FinancialReport(
             period, totalIncome, totalExpense, topExpenses, topIncomes, topCategory, trend, categoryBreakdown,
@@ -163,6 +173,7 @@ class FinancialReportManager(
     private fun buildTrend(
         incomes: List<Income>,
         expenses: List<Expense>,
+        returns: List<ProductReturn>,
         period: ReportPeriod,
         buckets: Int,
         anchorEnd: Long
@@ -177,7 +188,8 @@ class FinancialReportManager(
         for (i in (buckets - 1) downTo 0) {
             val bucketEnd = anchorEnd - i * bucketMillis
             val bucketStart = bucketEnd - bucketMillis
-            val incomeSum = incomes.filter { it.date in bucketStart until bucketEnd }.sumOf { it.amount }
+            val incomeSum = incomes.filter { it.date in bucketStart until bucketEnd }.sumOf { it.amount } -
+                returns.filter { it.date in bucketStart until bucketEnd }.sumOf { it.revenueReversed }
             val expenseSum = expenses.filter { it.date in bucketStart until bucketEnd }.sumOf { it.amount }
             val (y, m, d) = PersianCalendarHelper.gregorianMillisToJalali(bucketEnd)
             val label = when (period) {
