@@ -1,5 +1,8 @@
 package com.maliar.pro.utils
 
+import com.maliar.pro.database.Income
+import com.maliar.pro.database.ProductReturn
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -110,5 +113,49 @@ class ProductReturnCalculatorTest {
         assertEquals(500.0, result.receivableReduction, 0.000001)
         assertEquals(0.0, result.cashRefund, 0.000001)
         assertEquals(500.0, result.nonCashOffset, 0.000001)
+    }
+
+    @Test
+    fun netRevenueUsesReturnEventDateNotOriginalSaleDate() {
+        val oldSale = Income(amount = 1_000.0, description = "old sale", date = 50).copy(id = 7)
+        val currentSale = Income(amount = 800.0, description = "current sale", date = 150).copy(id = 8)
+        val returnFromOldSale = ProductReturn(
+            saleIncomeId = 7, quantity = 1.0, revenueReversed = 300.0,
+            costOfGoodsReversed = 100.0, receivableReduction = 0.0,
+            cashRefund = 300.0, date = 160
+        )
+        val returnFromCurrentSale = ProductReturn(
+            saleIncomeId = 8, quantity = 1.0, revenueReversed = 200.0,
+            costOfGoodsReversed = 80.0, receivableReduction = 0.0,
+            cashRefund = 200.0, date = 170
+        )
+
+        assertEquals(
+            600.0,
+            ProductReturnCalculator.netRevenueBetween(
+                incomes = listOf(oldSale, currentSale),
+                returns = listOf(returnFromOldSale, returnFromCurrentSale),
+                startInclusive = 100,
+                endInclusive = 180
+            ),
+            0.000001
+        )
+        assertEquals(
+            700.0,
+            ProductReturnCalculator.netRevenueBetween(
+                incomes = listOf(oldSale, currentSale),
+                returns = listOf(returnFromOldSale),
+                startInclusive = 100,
+                endInclusive = 180
+            ),
+            0.000001
+        )
+    }
+
+    @Test
+    fun netRevenueRejectsReversedDateWindow() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ProductReturnCalculator.netRevenueBetween(emptyList(), emptyList(), 200, 100)
+        }
     }
 }
