@@ -18,8 +18,9 @@ class BusinessManager(context: Context) {
         require(minimumStock >= 0.0 && minimumStock.isFinite()) { "Minimum stock must be a finite non-negative number" }
         val normalizedName = name.trim()
         require(normalizedName.isNotEmpty()) { "Product name is required" }
-        val current = dao.getInventoryItem(normalizedName) ?: ProductInventory(normalizedName)
-        dao.upsertInventory(current.copy(minimumStock = minimumStock, updatedAt = System.currentTimeMillis()))
+        // Update only the threshold column: a concurrent sale/purchase must not be
+        // overwritten by a stale quantity or average-cost snapshot.
+        dao.updateMinimumStock(normalizedName, minimumStock, System.currentTimeMillis())
     }
     suspend fun inventoryCost(name: String, quantity: Double): Double =
         (dao.getInventoryItem(name.trim())?.averageUnitCost ?: 0.0) * quantity
