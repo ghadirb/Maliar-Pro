@@ -173,7 +173,8 @@ class BusinessManager(context: Context) {
         val newAverageCost = when {
             returnedCost <= 0.0 -> old.averageUnitCost
             newQuantity <= 0.0 -> old.averageUnitCost
-            old.quantity < 0.0 -> returnedCost / returnedQuantity
+            old.quantity <= 0.0 -> returnedCost / returnedQuantity
+            old.averageUnitCost <= 0.0 -> 0.0
             else -> ((old.quantity * old.averageUnitCost) + returnedCost) / newQuantity
         }
         saveStockPreservingMinimumStock(name, newQuantity, newAverageCost)
