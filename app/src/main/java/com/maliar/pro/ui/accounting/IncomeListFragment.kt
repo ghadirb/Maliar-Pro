@@ -17,12 +17,14 @@ import com.maliar.pro.dialogs.ProductReturnDialog
 import com.maliar.pro.viewmodels.AccountingViewModel
 import com.maliar.pro.viewmodels.AccountingViewModelFactory
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
 import com.maliar.pro.utils.PersianCalendarHelper
 
 class IncomeListFragment : Fragment() {
     private lateinit var binding: FragmentIncomeListBinding
     private lateinit var adapter: IncomeAdapter
     private var allIncomes: List<com.maliar.pro.database.Income> = emptyList()
+    private var allReturns: List<com.maliar.pro.database.ProductReturn> = emptyList()
     private var selectedMonth: Pair<Int, Int>? = null
     private val accountingManager by lazy { AccountingManager(requireContext()) }
     private val viewModel: AccountingViewModel by viewModels {
@@ -60,9 +62,17 @@ class IncomeListFragment : Fragment() {
 
     private fun loadIncomes() {
         lifecycleScope.launch {
-            viewModel.incomeList.collect {
-                allIncomes = it
-                adapter.submitList(selectedMonth?.let { (y, m) -> it.filter { item -> PersianCalendarHelper.gregorianMillisToJalali(item.date).let { d -> d.first == y && d.second == m } } } ?: it)
+            combine(viewModel.incomeList, accountingManager.getAllProductReturns()) { incomes, returns ->
+                incomes to returns
+            }.collect { (incomes, returns) ->
+                allIncomes = incomes
+                allReturns = returns
+                val visible = selectedMonth?.let { (y, m) ->
+                    incomes.filter { item ->
+                        PersianCalendarHelper.gregorianMillisToJalali(item.date).let { d -> d.first == y && d.second == m }
+                    }
+                } ?: incomes
+                adapter.submitList(visible, allReturns)
             }
         }
     }
@@ -72,12 +82,12 @@ class IncomeListFragment : Fragment() {
         val month = android.widget.EditText(requireContext()).apply { hint = "ماه ۱ تا ۱۲"; inputType = 2 }
         val box = android.widget.LinearLayout(requireContext()).apply { orientation = 1; addView(year); addView(month) }
         androidx.appcompat.app.AlertDialog.Builder(requireContext()).setTitle("انتخاب ماه و سال")
-            .setView(box).setNegativeButton("پاک کردن فیلتر") { _, _ -> selectedMonth = null; binding.incomeFilterLabel.text = "همه درآمدها"; adapter.submitList(allIncomes) }
+            .setView(box).setNegativeButton("پاک کردن فیلتر") { _, _ -> selectedMonth = null; binding.incomeFilterLabel.text = "همه درآمدها"; adapter.submitList(allIncomes, allReturns) }
             .setPositiveButton("نمایش") { _, _ ->
                 val y = year.text.toString().toIntOrNull(); val m = month.text.toString().toIntOrNull()
                 if (y == null || m == null || m !in 1..12) return@setPositiveButton
                 selectedMonth = y to m; binding.incomeFilterLabel.text = "درآمدهای $m/$y"
-                adapter.submitList(allIncomes.filter { PersianCalendarHelper.gregorianMillisToJalali(it.date).let { d -> d.first == y && d.second == m } })
+                adapter.submitList(allIncomes.filter { PersianCalendarHelper.gregorianMillisToJalali(it.date).let { d -> d.first == y && d.second == m } }, allReturns)
             }.show()
     }
 
