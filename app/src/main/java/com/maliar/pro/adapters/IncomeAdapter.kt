@@ -18,7 +18,8 @@ import com.maliar.pro.utils.PersianCalendarHelper
  */
 class IncomeAdapter(
     private val onItemClick: (Income) -> Unit,
-    private val onDeleteClick: (Income) -> Unit
+    private val onDeleteClick: (Income) -> Unit,
+    private val onReturnClick: (Income) -> Unit = {}
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var rows: List<GroupedRow<Income>> = emptyList()
@@ -77,6 +78,8 @@ class IncomeAdapter(
 
             binding.root.setOnClickListener { onItemClick(income) }
             binding.deleteButton.setOnClickListener { onDeleteClick(income) }
+            binding.returnButton.visibility = if (income.isProductSale) android.view.View.VISIBLE else android.view.View.GONE
+            binding.returnButton.setOnClickListener { onReturnClick(income) }
         }
 
         // Was SimpleDateFormat("yyyy/MM/dd", Locale("fa","IR")) before, which despite the
