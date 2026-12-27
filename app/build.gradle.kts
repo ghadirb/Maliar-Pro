@@ -36,7 +36,7 @@ if (keystorePropertiesFile.exists()) {
 // secret (it's just an endpoint, same as any other API base URL). Payment URLs remain
 // separately configured in SubscriptionManager.kt.
 val aiBackendUrl = projectSetting("AI_BACKEND_URL").ifBlank {
-    "https://script.google.com/macros/s/AKfycbyknX6jghzFv6Ofm1t5MgU0reB2UpEht2j0cyEfJbDFOdCA2YlVD0R9cQVbyUjONGI/exec"
+    "https://script.google.com/macros/s/AKfycbzh8tDg66U3vCSVbHJYjEwBbAktOMPxj7N4tspLPyw9bT5lBm-CS-d7R46qxfLRxwbW/exec"
 }
 
 android {
