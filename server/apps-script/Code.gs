@@ -106,14 +106,16 @@ function getDeviceRecord_(deviceId) {
 
 function grantPremiumDays_(deviceId, days, orderKey) {
   const record = getDeviceRecord_(deviceId);
-  // Store the entitlement and a bounded idempotency ledger in one property write.
-  // A retry after an order-save failure therefore cannot grant this order twice.
+  // Hash provider tokens/order identifiers so the bounded ledger stays compact.
+  const fingerprint = orderKey
+    ? Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(orderKey)))
+    : '';
   const applied = Array.isArray(record.appliedPaymentOrderKeys) ? record.appliedPaymentOrderKeys : [];
-  if (orderKey && applied.indexOf(orderKey) !== -1) return record.premiumUntil || 0;
+  if (fingerprint && applied.indexOf(fingerprint) !== -1) return record.premiumUntil || 0;
   const current = record.premiumUntil || 0;
   const base = Math.max(current, Date.now());
   const premiumUntil = base + days * 24 * 60 * 60 * 1000;
-  const nextApplied = orderKey ? applied.concat([orderKey]).slice(-100) : applied;
+  const nextApplied = fingerprint ? applied.concat([fingerprint]).slice(-100) : applied;
   PropertiesService.getScriptProperties().setProperty('device_' + deviceId, JSON.stringify({
     premiumUntil: premiumUntil,
     appliedPaymentOrderKeys: nextApplied
@@ -303,8 +305,10 @@ function handleVerifyStore_(params) {
       if (completed) {
         return jsonOutput_({ verified: true, premiumUntil: getDeviceRecord_(deviceId).premiumUntil || 0, alreadyProcessed: true });
       }
+      // Grant first with the receipt key in the device ledger. If saving the
+      // purchase record fails, a retry will complete the record without re-granting.
+      const premiumUntil = grantPremiumDays_(deviceId, planConfig.days, purchaseKey);
       saveStorePurchase_(purchaseKey, { deviceId: deviceId, plan: plan, channel: channel, createdAt: Date.now() });
-      const premiumUntil = grantPremiumDays_(deviceId, planConfig.days);
       return jsonOutput_({ verified: true, premiumUntil: premiumUntil });
     } finally {
       lock.releaseLock();
