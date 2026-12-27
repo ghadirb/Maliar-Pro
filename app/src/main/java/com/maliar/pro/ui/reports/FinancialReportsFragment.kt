@@ -89,6 +89,7 @@ class FinancialReportsFragment : Fragment() {
         }
         binding.exportPdfButton.setOnClickListener {
             if (!SubscriptionManager.isPremium(requireContext())) {
+                SubscriptionManager.trackEvent(requireContext(), "premium_gate_export")
                 showPremiumExportPrompt()
                 return@setOnClickListener
             }
