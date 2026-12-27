@@ -860,6 +860,11 @@ function aiUsageKey_(deviceId) {
 
 function consumeAiQuota_(deviceId) {
   if (!deviceId || String(deviceId).length > 128) return false;
+  // Paid subscribers and the server-issued trial bypass the shared AI quota.
+  // This is enforced server-side too; the APK's local cache is never authoritative.
+  const entitlement = getDeviceRecord_(String(deviceId));
+  const now = Date.now();
+  if (Number(entitlement.premiumUntil || 0) > now || Number(entitlement.trialUntil || 0) > now) return true;
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
