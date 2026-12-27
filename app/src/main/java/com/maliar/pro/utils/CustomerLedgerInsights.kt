@@ -48,10 +48,15 @@ object CustomerLedgerInsights {
                     else if (entry.amount < 0.0) unappliedCredit += reduceOldest(open, -entry.amount)
                 }
                 CustomerLedgerType.RETURN -> {
-                    val index = open.indexOfFirst { it.incomeId == entry.linkedIncomeId }
-                    if (index >= 0) {
-                        val lot = open[index]
-                        open[index] = lot.copy(amount = (lot.amount - entry.amount).coerceAtLeast(0.0))
+                    // A return must identify its original sale. Null IDs must never match
+                    // adjustment lots (or any other unlinked balance) whose incomeId is null.
+                    val linkedIncomeId = entry.linkedIncomeId
+                    if (linkedIncomeId != null) {
+                        val index = open.indexOfFirst { it.incomeId == linkedIncomeId }
+                        if (index >= 0) {
+                            val lot = open[index]
+                            open[index] = lot.copy(amount = (lot.amount - entry.amount).coerceAtLeast(0.0))
+                        }
                     }
                 }
             }
