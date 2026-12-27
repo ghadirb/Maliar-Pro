@@ -6,6 +6,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.maliar.pro.billing.StoreChannel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -48,6 +50,7 @@ object SubscriptionManager {
     const val STATUS_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=status"
     const val REQUEST_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=request"
     const val TRIAL_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=trial"
+    const val EVENT_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=event"
     const val FREE_TRIAL_DAYS = 7
 
     // Verifies a Bazaar/Myket in-app-purchase token server-to-server (with Bazaar's/
@@ -173,6 +176,26 @@ object SubscriptionManager {
         } catch (e: Exception) {
             android.util.Log.w("SubscriptionManager", "refreshFromServer failed: ${e.javaClass.simpleName}: ${e.message}")
             false
+        }
+    }
+
+    /** Sends an allow-listed, anonymous aggregate funnel event; no device or business data is transmitted. */
+    fun trackEvent(context: Context, eventName: String) {
+        val allowed = setOf("premium_screen_view", "trial_start_attempt", "trial_start_success", "trial_start_failed",
+            "premium_gate_insights", "premium_gate_export", "purchase_monthly_click", "purchase_yearly_click", "purchase_verified")
+        if (eventName !in allowed) return
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val url = URL(appendParam(EVENT_URL, "name", eventName))
+                val connection = url.openConnection() as HttpURLConnection
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 5000
+                connection.readTimeout = 5000
+                connection.inputStream.close()
+                connection.disconnect()
+            } catch (e: Exception) {
+                android.util.Log.d("SubscriptionManager", "trackEvent skipped: ${e.javaClass.simpleName}")
+            }
         }
     }
 
