@@ -50,7 +50,7 @@ jobs:
           echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/maliar-release.jks"
 
       - name: Build release APK and AAB
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         env:
           KEYSTORE_STORE_FILE: ${{ runner.temp }}/maliar-release.jks
           KEYSTORE_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
@@ -64,7 +64,7 @@ jobs:
           ./gradlew ":app:assemble${flavor}Release" ":app:bundle${flavor}Release" --no-daemon
 
       - name: Upload release APK
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         uses: actions/upload-artifact@v4
         with:
           name: maliar-${{ matrix.store }}-release-apk
@@ -72,7 +72,7 @@ jobs:
           retention-days: 1
 
       - name: Upload release AAB
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         uses: actions/upload-artifact@v4
         with:
           name: maliar-${{ matrix.store }}-release-aab
@@ -90,7 +90,7 @@ jobs:
           ./gradlew ":app:assemble${flavor}Debug" --no-daemon
 
       - name: Upload debug APK
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'debug' }}
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'debug') }}
         uses: actions/upload-artifact@v4
         with:
           name: maliar-${{ matrix.store }}-debug-apk
