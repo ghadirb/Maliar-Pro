@@ -33,6 +33,7 @@ class FinancialInsightsFragment : Fragment() {
     override fun onViewCreated(v: View, s: Bundle?) {
         super.onViewCreated(v, s)
         if (!SubscriptionManager.isPremium(requireContext())) {
+            SubscriptionManager.trackEvent(requireContext(), "premium_gate_insights")
             renderPremiumPreview()
             return
         }
