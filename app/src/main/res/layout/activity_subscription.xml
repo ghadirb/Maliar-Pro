@@ -149,12 +149,16 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingVertical="4dp"
-                    android:text="✓ پیش‌بینی ۳۰، ۶۰ و ۹۰ روزه موجودی و هشدار کسری احتمالی" />
+                    android:text="✓ پیش‌بینی ۳۰، ۶۰ و ۹۰ روزه موجودی و هشدار کسری احتمالی"
+                    android:textColor="#493A1B"
+                    android:textSize="14sp" />
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingVertical="4dp"
-                    android:text="✓ تحلیل کالای کم‌گردش، پوشش موجودی و پیشنهاد سفارش مجدد" />
+                    android:text="✓ تحلیل کالای کم‌گردش، پوشش موجودی و پیشنهاد سفارش مجدد"
+                    android:textColor="#493A1B"
+                    android:textSize="14sp" />
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
