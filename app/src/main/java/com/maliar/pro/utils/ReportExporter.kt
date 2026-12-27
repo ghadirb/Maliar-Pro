@@ -33,6 +33,8 @@ object ReportExporter {
                 writer.appendLine("مازاد درآمد پس از کسر هزینه‌ها,${report.net}")
                 writer.appendLine("وجه نقد دریافتی این دوره,${report.cashReceived}")
                 writer.appendLine("مطالبات باز تا پایان دوره,${report.outstandingReceivables}")
+                writer.appendLine("مطالبات سررسیدگذشته تا پایان دوره,${report.overdueReceivables}")
+                writer.appendLine("مطالبات سررسیدشونده در ۷ روز بعد,${report.dueSoonReceivables}")
                 // «فروش کالا»: فقط وقتی داده‌ای برای نمایش هست این سطرها اضافه می‌شوند.
                 if (report.totalProductSales != 0.0 || report.totalCostOfGoods != 0.0) {
                     writer.appendLine("فروش کالا,${report.totalProductSales}")
@@ -75,6 +77,8 @@ object ReportExporter {
         y = drawParagraph(canvas, "مازاد درآمد پس از کسر هزینه‌ها: ${format(report.net)} تومان", pageWidth, margin, y, 13f, true)
         y = drawParagraph(canvas, "وجه نقد دریافتی این دوره: ${format(report.cashReceived)} تومان", pageWidth, margin, y, 12f)
         y = drawParagraph(canvas, "مطالبات باز تا پایان دوره: ${format(report.outstandingReceivables)} تومان", pageWidth, margin, y, 12f)
+        y = drawParagraph(canvas, "مطالبات سررسیدگذشته: ${format(report.overdueReceivables)} تومان", pageWidth, margin, y, 12f)
+        y = drawParagraph(canvas, "مطالبات سررسیدشونده در ۷ روز بعد: ${format(report.dueSoonReceivables)} تومان", pageWidth, margin, y, 12f)
         if (report.totalProductSales != 0.0 || report.totalCostOfGoods != 0.0) {
             y = drawParagraph(canvas, "فروش کالا: ${format(report.totalProductSales)} تومان", pageWidth, margin, y, 12f)
             y = drawParagraph(canvas, "بهای تمام‌شده کالا: ${format(report.totalCostOfGoods)} تومان", pageWidth, margin, y, 12f)
