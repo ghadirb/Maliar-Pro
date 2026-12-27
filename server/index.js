@@ -17,6 +17,18 @@ const SANDBOX = (process.env.ZARINPAL_SANDBOX || 'true') === 'true';
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || 'http://localhost:3000';
 const PORT = process.env.PORT || 3000;
 
+// Serialize payment completion within this Node process so concurrent callbacks cannot
+// grant the same order twice. The Apps Script production backend uses ScriptLock.
+let paymentMutationTail = Promise.resolve();
+async function withPaymentMutation(action) {
+  const previous = paymentMutationTail;
+  let release;
+  paymentMutationTail = new Promise(resolve => { release = resolve; });
+  await previous;
+  try { return await action(); }
+  finally { release(); }
+}
+
 // Prices are in Rial (Zarinpal's unit) - 1 Toman = 10 Rial.
 // Monthly: 199,000 Toman = 1,990,000 Rial. Yearly: 1,890,000 Toman = 18,900,000 Rial.
 const PLANS = {
@@ -210,19 +222,40 @@ app.post('/payment/verify-store', async (req, res) => {
       return res.json({ verified: false, premiumUntil: getPremiumUntil(deviceId) });
     }
 
-    // Re-read after the network verification too: two callbacks can be in flight at
-    // once, and only the first one is allowed to grant this token's entitlement.
-    const latestDb = loadDb();
-    if (latestDb.storePurchases && latestDb.storePurchases[purchaseKey]) {
-      return res.json({ verified: true, premiumUntil: getPremiumUntil(deviceId), alreadyProcessed: true });
+    // Serialize the final read-modify-write. Without this lock, two verified
+    // requests for the same receipt can both observe a missing record and grant twice.
+    const completion = await withPaymentMutation(() => {
+      const latestDb = loadDb();
+      latestDb.storePurchases = latestDb.storePurchases || {};
+      const completedPurchase = latestDb.storePurchases[purchaseKey];
+      if (completedPurchase) {
+        if (completedPurchase.deviceId !== deviceId || completedPurchase.plan !== plan) {
+          return { conflict: true };
+        }
+        return {
+          alreadyProcessed: true,
+          premiumUntil: (latestDb.devices[deviceId] && latestDb.devices[deviceId].premiumUntil) || 0
+        };
+      }
+
+      latestDb.devices = latestDb.devices || {};
+      const currentUntil = (latestDb.devices[deviceId] && latestDb.devices[deviceId].premiumUntil) || 0;
+      const premiumUntil = Math.max(currentUntil, Date.now()) + planConfig.days * 24 * 60 * 60 * 1000;
+      latestDb.devices[deviceId] = { premiumUntil };
+      latestDb.storePurchases[purchaseKey] = { deviceId, plan, channel, createdAt: Date.now() };
+      // Persist the receipt and entitlement together so a retry cannot grant twice
+      // if the process stops immediately after the database write.
+      saveDb(latestDb);
+      return { premiumUntil, alreadyProcessed: false };
+    });
+    if (completion.conflict) {
+      return res.status(409).json({ verified: false, error: 'purchase_already_linked' });
     }
-    // Persist the token before granting access. A repeated callback then returns the
-    // original entitlement instead of extending premium a second time.
-    latestDb.storePurchases = latestDb.storePurchases || {};
-    latestDb.storePurchases[purchaseKey] = { deviceId, plan, channel, createdAt: Date.now() };
-    saveDb(latestDb);
-    const premiumUntil = grantPremiumDays(deviceId, planConfig.days);
-    res.json({ verified: true, premiumUntil });
+    res.json({
+      verified: true,
+      premiumUntil: completion.premiumUntil,
+      ...(completion.alreadyProcessed ? { alreadyProcessed: true } : {})
+    });
   } catch (e) {
     console.error('POST /payment/verify-store failed:', e);
     // Fails closed (verified:false) rather than 500-ing into a false grant - a
@@ -234,7 +267,6 @@ app.post('/payment/verify-store', async (req, res) => {
 
 app.get('/payment/callback', async (req, res) => {
   const { Authority, Status, deviceId, plan } = req.query;
-  const planConfig = PLANS[plan];
 
   const fail = (message) => res.status(200).send(`
     <html dir="rtl" lang="fa"><body style="font-family:tahoma;text-align:center;padding:40px">
@@ -242,7 +274,7 @@ app.get('/payment/callback', async (req, res) => {
     <p>می‌توانید این صفحه را ببندید و به اپ مالیار پرو برگردید.</p>
     </body></html>`);
 
-  if (Status !== 'OK' || !Authority || !deviceId || !planConfig) {
+  if (Status !== 'OK' || !Authority) {
     return fail('پرداخت توسط شما لغو شد یا اطلاعات ناقص بود.');
   }
 
@@ -250,6 +282,11 @@ app.get('/payment/callback', async (req, res) => {
     const db = loadDb();
     const order = db.orders[Authority];
     if (!order) return fail('این تراکنش شناخته نشده است.');
+    if ((deviceId && deviceId !== order.deviceId) || (plan && plan !== order.plan)) {
+      return fail('اطلاعات سفارش با تراکنش ثبت‌شده همخوانی ندارد.');
+    }
+    const orderPlan = PLANS[order.plan];
+    if (!order.deviceId || !orderPlan) return fail('اطلاعات سفارش معتبر نیست.');
     if (order.verified) {
       return res.send(successHtml());
     }
@@ -267,11 +304,26 @@ app.get('/payment/callback', async (req, res) => {
 
     // 100 = verified now, 101 = already verified before - both count as success.
     if (zpData && zpData.data && (zpData.data.code === 100 || zpData.data.code === 101)) {
-      order.verified = true;
-      order.refId = zpData.data.ref_id;
-      db.orders[Authority] = order;
-      saveDb(db);
-      grantPremiumDays(deviceId, planConfig.days);
+      const completed = await withPaymentMutation(() => {
+        const latestDb = loadDb();
+        const latestOrder = latestDb.orders[Authority];
+        if (!latestOrder || latestOrder.deviceId !== order.deviceId || latestOrder.plan !== order.plan) {
+          return false;
+        }
+        if (latestOrder.verified) return true;
+        const latestPlan = PLANS[latestOrder.plan];
+        if (!latestPlan) return false;
+        latestOrder.verified = true;
+        latestOrder.refId = zpData.data.ref_id;
+        latestDb.orders[Authority] = latestOrder;
+        const currentUntil = (latestDb.devices[latestOrder.deviceId] &&
+          latestDb.devices[latestOrder.deviceId].premiumUntil) || 0;
+        const premiumUntil = Math.max(currentUntil, Date.now()) + latestPlan.days * 24 * 60 * 60 * 1000;
+        latestDb.devices[latestOrder.deviceId] = { premiumUntil };
+        saveDb(latestDb);
+        return true;
+      });
+      if (!completed) return fail('تکمیل سفارش ممکن نشد؛ لطفاً دوباره وضعیت پرداخت را بررسی کنید.');
       return res.send(successHtml());
     }
 

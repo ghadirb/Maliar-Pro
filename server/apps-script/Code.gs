@@ -104,11 +104,22 @@ function getDeviceRecord_(deviceId) {
   return raw ? JSON.parse(raw) : { premiumUntil: 0 };
 }
 
-function grantPremiumDays_(deviceId, days) {
-  const current = getDeviceRecord_(deviceId).premiumUntil || 0;
+function grantPremiumDays_(deviceId, days, orderKey) {
+  const record = getDeviceRecord_(deviceId);
+  // Hash provider tokens/order identifiers so the bounded ledger stays compact.
+  const fingerprint = orderKey
+    ? Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(orderKey)))
+    : '';
+  const applied = Array.isArray(record.appliedPaymentOrderKeys) ? record.appliedPaymentOrderKeys : [];
+  if (fingerprint && applied.indexOf(fingerprint) !== -1) return record.premiumUntil || 0;
+  const current = record.premiumUntil || 0;
   const base = Math.max(current, Date.now());
   const premiumUntil = base + days * 24 * 60 * 60 * 1000;
-  PropertiesService.getScriptProperties().setProperty('device_' + deviceId, JSON.stringify({ premiumUntil: premiumUntil }));
+  const nextApplied = fingerprint ? applied.concat([fingerprint]).slice(-100) : applied;
+  PropertiesService.getScriptProperties().setProperty('device_' + deviceId, JSON.stringify({
+    premiumUntil: premiumUntil,
+    appliedPaymentOrderKeys: nextApplied
+  }));
   return premiumUntil;
 }
 
@@ -128,6 +139,33 @@ function getStorePurchase_(key) {
 
 function saveStorePurchase_(key, purchase) {
   PropertiesService.getScriptProperties().setProperty('store_purchase_' + key, JSON.stringify(purchase));
+}
+
+// Complete a gateway payment exactly once. Callback query parameters are never used
+// to choose the beneficiary or plan; those values come from the server-side order.
+function completeVerifiedOrder_(key, refId) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return { ok: false, busy: true };
+  try {
+    const order = getOrder_(key);
+    if (!order || !order.deviceId || !getPlans_()[order.plan]) return { ok: false };
+    if (order.verified) return { ok: true, alreadyProcessed: true };
+    // Apply the entitlement idempotently before marking the order complete.
+    // The device record stores premiumUntil and the order key in one write.
+    // Use one stable order identity even when a gateway callback resolves an alias key.
+    const idempotencyKey = order.paymentCode || order.clientRefId || key;
+    const premiumUntil = grantPremiumDays_(order.deviceId, getPlans_()[order.plan].days, idempotencyKey);
+    order.verified = true;
+    order.refId = refId || '';
+    saveOrder_(key, order);
+    if (order.paymentCode && order.paymentCode !== key) saveOrder_(order.paymentCode, order);
+    if (order.clientRefId && order.clientRefId !== key && order.clientRefId !== order.paymentCode) {
+      saveOrder_(order.clientRefId, order);
+    }
+    return { ok: true, premiumUntil: premiumUntil };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // --- HTTP response helpers -----------------------------------------------------------
@@ -267,8 +305,10 @@ function handleVerifyStore_(params) {
       if (completed) {
         return jsonOutput_({ verified: true, premiumUntil: getDeviceRecord_(deviceId).premiumUntil || 0, alreadyProcessed: true });
       }
+      // Grant first with the receipt key in the device ledger. If saving the
+      // purchase record fails, a retry will complete the record without re-granting.
+      const premiumUntil = grantPremiumDays_(deviceId, planConfig.days, purchaseKey);
       saveStorePurchase_(purchaseKey, { deviceId: deviceId, plan: plan, channel: channel, createdAt: Date.now() });
-      const premiumUntil = grantPremiumDays_(deviceId, planConfig.days);
       return jsonOutput_({ verified: true, premiumUntil: premiumUntil });
     } finally {
       lock.releaseLock();
@@ -415,6 +455,10 @@ function handleCallbackPayping_(params) {
   if (!order) {
     return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>این تراکنش شناخته نشده است.</p>');
   }
+  if ((params.deviceId && params.deviceId !== order.deviceId) ||
+      (params.plan && params.plan !== order.plan)) {
+    return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>اطلاعات سفارش با تراکنش ثبت‌شده همخوانی ندارد.</p>');
+  }
   if (order.verified) {
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال است.</p>');
   }
@@ -445,12 +489,14 @@ function handleCallbackPayping_(params) {
   const data = text ? JSON.parse(text) : {};
 
   if (status >= 200 && status < 300) {
-    order.verified = true;
-    order.refId = refId;
-    order.verifyResponse = data;
-    saveOrder_(paymentCode || order.paymentCode, order);
-    saveOrder_(clientRefId || order.clientRefId, order);
-    grantPremiumDays_(order.deviceId, getPlans_()[order.plan].days);
+    const completed = completeVerifiedOrder_(order.paymentCode || paymentCode || clientRefId, refId);
+    if (!completed.ok) {
+      return htmlOutput_('<h2>⏳ تایید پرداخت در حال انجام است</h2><p>چند لحظه دیگر دوباره وضعیت اشتراک را بررسی کنید.</p>');
+    }
+    const finalOrder = getOrder_(order.paymentCode || paymentCode || clientRefId) || order;
+    finalOrder.verifyResponse = data;
+    if (finalOrder.paymentCode) saveOrder_(finalOrder.paymentCode, finalOrder);
+    if (finalOrder.clientRefId) saveOrder_(finalOrder.clientRefId, finalOrder);
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال شد.</p>');
   }
 
@@ -464,13 +510,19 @@ function handleCallbackZarinpal_(params) {
   const plan = params.plan;
   const planConfig = getPlans_()[plan];
 
-  if (status !== 'OK' || !authority || !deviceId || !planConfig) {
+  if (status !== 'OK' || !authority) {
     return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>پرداخت لغو شد یا اطلاعات ناقص بود.</p>');
   }
 
   const order = getOrder_(authority);
   if (!order) {
     return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>این تراکنش شناخته نشده است.</p>');
+  }
+  if ((deviceId && deviceId !== order.deviceId) || (plan && plan !== order.plan)) {
+    return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>اطلاعات سفارش با تراکنش ثبت‌شده همخوانی ندارد.</p>');
+  }
+  if (!order.deviceId || !getPlans_()[order.plan]) {
+    return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>اطلاعات سفارش معتبر نیست.</p>');
   }
   if (order.verified) {
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال است.</p>');
@@ -488,10 +540,10 @@ function handleCallbackZarinpal_(params) {
 
   // 100 = verified now, 101 = already verified before - both count as success.
   if (data && data.data && (data.data.code === 100 || data.data.code === 101)) {
-    order.verified = true;
-    order.refId = data.data.ref_id;
-    saveOrder_(authority, order);
-    grantPremiumDays_(deviceId, planConfig.days);
+    const completed = completeVerifiedOrder_(authority, data.data.ref_id);
+    if (!completed.ok) {
+      return htmlOutput_('<h2>⏳ تایید پرداخت در حال انجام است</h2><p>چند لحظه دیگر دوباره وضعیت اشتراک را بررسی کنید.</p>');
+    }
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال شد.</p>');
   }
 
@@ -505,13 +557,19 @@ function handleCallbackNextpay_(params) {
   const plan = params.plan;
   const planConfig = getPlans_()[plan];
 
-  if (!transId || !deviceId || !planConfig) {
+  if (!transId) {
     return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>پرداخت لغو شد یا اطلاعات ناقص بود.</p>');
   }
 
   const order = getOrder_(transId);
   if (!order) {
     return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>این تراکنش شناخته نشده است.</p>');
+  }
+  if ((deviceId && deviceId !== order.deviceId) || (plan && plan !== order.plan)) {
+    return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>اطلاعات سفارش با تراکنش ثبت‌شده همخوانی ندارد.</p>');
+  }
+  if (!order.deviceId || !getPlans_()[order.plan]) {
+    return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>اطلاعات سفارش معتبر نیست.</p>');
   }
   if (order.verified) {
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال است.</p>');
@@ -534,9 +592,10 @@ function handleCallbackNextpay_(params) {
   // Unlike the token step above, a *verify* success is code === 0 here - this is
   // NextPay's own convention, not a typo copied from the token step.
   if (data && Number(data.code) === 0) {
-    order.verified = true;
-    saveOrder_(transId, order);
-    grantPremiumDays_(deviceId, planConfig.days);
+    const completed = completeVerifiedOrder_(transId, '');
+    if (!completed.ok) {
+      return htmlOutput_('<h2>⏳ تایید پرداخت در حال انجام است</h2><p>چند لحظه دیگر دوباره وضعیت اشتراک را بررسی کنید.</p>');
+    }
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال شد.</p>');
   }
 
