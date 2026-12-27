@@ -290,7 +290,7 @@ app.post('/payment/verify-store', async (req, res) => {
       latestDb.devices = latestDb.devices || {};
       const currentUntil = (latestDb.devices[deviceId] && latestDb.devices[deviceId].premiumUntil) || 0;
       const premiumUntil = Math.max(currentUntil, Date.now()) + planConfig.days * 24 * 60 * 60 * 1000;
-      latestDb.devices[deviceId] = { premiumUntil };
+      latestDb.devices[deviceId] = { ...(latestDb.devices[deviceId] || {}), premiumUntil };
       latestDb.storePurchases[purchaseKey] = { deviceId, plan, channel, createdAt: Date.now() };
       // Persist the receipt and entitlement together so a retry cannot grant twice
       // if the process stops immediately after the database write.
@@ -368,7 +368,7 @@ app.get('/payment/callback', async (req, res) => {
         const currentUntil = (latestDb.devices[latestOrder.deviceId] &&
           latestDb.devices[latestOrder.deviceId].premiumUntil) || 0;
         const premiumUntil = Math.max(currentUntil, Date.now()) + latestPlan.days * 24 * 60 * 60 * 1000;
-        latestDb.devices[latestOrder.deviceId] = { premiumUntil };
+        latestDb.devices[latestOrder.deviceId] = { ...(latestDb.devices[latestOrder.deviceId] || {}), premiumUntil };
         saveDb(latestDb);
         return true;
       });
