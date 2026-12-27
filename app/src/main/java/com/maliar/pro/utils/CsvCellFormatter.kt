@@ -8,7 +8,7 @@ package com.maliar.pro.utils
  */
 internal object CsvCellFormatter {
     fun format(value: String): String {
-        val firstMeaningful = value.dropWhile { it == ' ' || it == '\t' || it == '\r' || it == '\n' }
+        val firstMeaningful = value.dropWhile { it.isWhitespace() }
             .firstOrNull()
         val safeValue = if (firstMeaningful in setOf('=', '+', '-', '@')) "'" + value else value
         return "\"" + safeValue.replace("\"", "\"\"") + "\""
