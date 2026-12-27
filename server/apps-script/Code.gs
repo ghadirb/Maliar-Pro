@@ -196,7 +196,7 @@ function verifyBazaarPurchase_(sku, purchaseToken) {
   if (!apiSecret) return false;
   const packageName = getSetting_('APP_PACKAGE_NAME', 'com.maliar.pro');
   const url = 'https://pardakht.cafebazaar.ir/devapi/v2/api/validate/' + packageName +
-    '/inapp/' + sku + '/purchases/' + purchaseToken;
+    '/inapp/' + sku + '/purchases/' + encodeURIComponent(purchaseToken);
   const response = UrlFetchApp.fetch(url, {
     method: 'get',
     muteHttpExceptions: true,
