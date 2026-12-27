@@ -103,7 +103,7 @@ class SubscriptionActivity : AppCompatActivity() {
         button.isEnabled = false
         lifecycleScope.launch {
             val started = SubscriptionManager.startFreeTrial(this@SubscriptionActivity)
-            statusLoaded = started
+            statusLoaded = SubscriptionManager.refreshFromServer(this@SubscriptionActivity)
             SubscriptionManager.trackEvent(this@SubscriptionActivity, if (started) "trial_start_success" else "trial_start_failed")
             renderStatus(findViewById(R.id.statusText))
             Toast.makeText(
