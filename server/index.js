@@ -164,6 +164,34 @@ async function verifyMyketPurchase(sku, purchaseToken) {
 
 app.get('/', (req, res) => res.send('Maliar Pro billing backend is running.'));
 
+const FUNNEL_EVENT_NAMES = new Set([
+  'premium_screen_view', 'trial_start_attempt', 'trial_start_success', 'trial_start_failed',
+  'premium_gate_insights', 'premium_gate_export', 'purchase_monthly_click',
+  'purchase_yearly_click', 'purchase_verified'
+]);
+
+app.get('/analytics/event', async (req, res) => {
+  const name = String(req.query.name || '');
+  if (!FUNNEL_EVENT_NAMES.has(name)) return res.status(400).json({ ok: false, error: 'invalid_event' });
+  const result = await withPaymentMutation(() => {
+    const db = loadDb();
+    db.analytics = db.analytics || {};
+    db.analytics[name] = (db.analytics[name] || 0) + 1;
+    saveDb(db);
+    return { ok: true };
+  });
+  res.json(result);
+});
+
+app.get('/analytics/metrics', (req, res) => {
+  const expected = process.env.FUNNEL_METRICS_TOKEN || '';
+  if (!expected || String(req.query.token || '') !== expected) return res.status(401).json({ error: 'unauthorized' });
+  const db = loadDb();
+  const counts = {};
+  for (const name of FUNNEL_EVENT_NAMES) counts[name] = (db.analytics && db.analytics[name]) || 0;
+  res.json({ counts, note: 'Aggregated event counts; not unique users.' });
+});
+
 app.get('/subscription/status', (req, res) => {
   const deviceId = String(req.query.deviceId || '');
   if (!deviceId) return res.status(400).json({ error: 'deviceId is required' });
