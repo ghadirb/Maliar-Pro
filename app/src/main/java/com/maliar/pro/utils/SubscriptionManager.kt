@@ -22,11 +22,10 @@ import java.util.concurrent.TimeUnit
  * Decides whether the person is allowed to make an AI-backed request right now, and talks
  * to the (separately deployed) payment backend to activate/refresh a premium subscription.
  *
- * The model: everything that doesn't cost the app owner money (reminders, calendar,
- * accounting, the full-screen alarm, etc.) is always free and unlimited. Only calls that
- * use the *shared, auto-provisioned* AI key (see APIKey.isAutoProvisioned) are metered,
- * because that's the only usage the app owner actually pays for. Anyone who added their
- * own personal AI key, or who is on an active premium subscription, is unlimited.
+ * The model: core accounting, customer records, reminders and basic reports remain free.
+ * Premium unlocks advanced financial insights, report exports and unlimited use of the
+ * shared, auto-provisioned AI key. A server-issued seven-day trial uses the same entitlement
+ * checks as a paid subscription. Personal AI keys remain the user's own provider expense.
  *
  * IMPORTANT (TODO for the app owner): set [STATUS_URL]/[REQUEST_URL]/[VERIFY_STORE_URL] to
  * your deployed backend's real URLs (see the /server folder for a ready-to-deploy Node.js
