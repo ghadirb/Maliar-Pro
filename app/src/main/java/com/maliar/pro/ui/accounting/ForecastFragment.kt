@@ -1,5 +1,6 @@
 package com.maliar.pro.ui.accounting
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -12,6 +13,8 @@ import com.maliar.pro.database.AccountingManager
 import com.maliar.pro.database.FinancialStatusManager
 import com.maliar.pro.databinding.FragmentForecastBinding
 import com.maliar.pro.utils.CurrencyFormatter
+import com.maliar.pro.utils.SubscriptionManager
+import com.maliar.pro.ui.profile.SubscriptionActivity
 import com.maliar.pro.viewmodels.AccountingViewModel
 import com.maliar.pro.viewmodels.AccountingViewModelFactory
 import kotlinx.coroutines.launch
@@ -47,6 +50,20 @@ class ForecastFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        if (!SubscriptionManager.isPremium(requireContext())) {
+            SubscriptionManager.trackEvent(requireContext(), "premium_gate_forecast")
+            binding.forecastPremiumPreview.visibility = View.VISIBLE
+            binding.forecastPeriodToggle.visibility = View.GONE
+            binding.forecastBreakdownCard.visibility = View.GONE
+            binding.forecastInsufficientDataText.visibility = View.GONE
+            binding.forecastAlertCard.visibility = View.GONE
+            binding.forecastPremiumPreviewButton.setOnClickListener {
+                startActivity(Intent(requireContext(), SubscriptionActivity::class.java))
+            }
+            return
+        }
+        binding.forecastPremiumPreview.visibility = View.GONE
+        binding.forecastPeriodToggle.visibility = View.VISIBLE
         binding.forecastPeriodToggle.check(R.id.forecast30Button)
         binding.forecastPeriodToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
