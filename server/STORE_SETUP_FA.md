@@ -43,7 +43,7 @@
 از پنل بازار و پنل مایکت، کلید عمومی RSA برنامه را بگیرید. این کلیدها محرمانه نیستند، ولی
 در مخزن عمومی هم قرار ندهید تا تغییر آن‌ها کنترل‌شده بماند.
 
-برای ساخت محلی، این دو خط را به `keystore.properties` (که نباید commit شود) اضافه کنید:
+برای ساخت محلی، این دو خط را به `keystore.properties` (که نباید commit شود) اضافه کنید. Gradle این مقادیر را از همین فایل، Gradle properties یا متغیرهای محیطی می‌خواند:
 
 ```properties
 BAZAAR_IAB_PUBLIC_KEY=کلید عمومی بازار
@@ -53,8 +53,9 @@ MYKET_IAB_PUBLIC_KEY=کلید عمومی مایکت
 برای GitHub Actions همان نام‌ها را در Settings > Secrets and variables > Actions > Secrets
 به‌عنوان Secret وارد کنید. workflow باید آن‌ها را به environment ساخت بدهد.
 
-همچنین برای امضای Release این چهار Secret را اضافه کنید. مقادیر آمادهٔ آن‌ها در فایل محلی
-`release/github-release-secrets.txt` قرار دارد و این فایل نباید وارد Git شود:
+همچنین برای امضای Release این چهار Secret را در GitHub Actions ذخیره کنید.
+مقادیر واقعی را فقط از محل امن نگهداری رمزها دریافت کنید؛ آن‌ها را در فایل متنی محلی،
+مخزن Git یا پیام‌ها قرار ندهید:
 
 ```text
 RELEASE_KEYSTORE_BASE64
@@ -62,6 +63,9 @@ RELEASE_KEYSTORE_PASSWORD
 RELEASE_KEY_ALIAS
 RELEASE_KEY_PASSWORD
 ```
+
+در رویدادهای Pull Request فقط نسخه Debug ساخته می‌شود و به کلید امضای انتشار نیاز نیست؛
+ساخت Release در push شاخه‌های اصلی و اجرای دستی Release انجام می‌شود.
 
 ## مرحله 4: تنظیم سرور اعتبارسنجی
 

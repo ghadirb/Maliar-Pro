@@ -42,7 +42,7 @@ jobs:
       # The keystore is decoded only in the temporary CI workspace. Do not generate a
       # new key per run: published Android apps must keep the same signing identity.
       - name: Restore release keystore
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
@@ -50,7 +50,7 @@ jobs:
           echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/maliar-release.jks"
 
       - name: Build release APK and AAB
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         env:
           KEYSTORE_STORE_FILE: ${{ runner.temp }}/maliar-release.jks
           KEYSTORE_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
@@ -64,7 +64,7 @@ jobs:
           ./gradlew ":app:assemble${flavor}Release" ":app:bundle${flavor}Release" --no-daemon
 
       - name: Upload release APK
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         uses: actions/upload-artifact@v4
         with:
           name: maliar-${{ matrix.store }}-release-apk
@@ -72,7 +72,7 @@ jobs:
           retention-days: 1
 
       - name: Upload release AAB
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_type == 'release' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
         uses: actions/upload-artifact@v4
         with:
           name: maliar-${{ matrix.store }}-release-aab
@@ -80,7 +80,7 @@ jobs:
           retention-days: 1
 
       - name: Build debug APK
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'debug' }}
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'debug') }}
         env:
           BAZAAR_IAB_PUBLIC_KEY: ${{ secrets.BAZAAR_IAB_PUBLIC_KEY }}
           MYKET_IAB_PUBLIC_KEY: ${{ secrets.MYKET_IAB_PUBLIC_KEY }}
@@ -90,9 +90,24 @@ jobs:
           ./gradlew ":app:assemble${flavor}Debug" --no-daemon
 
       - name: Upload debug APK
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'debug' }}
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'debug') }}
         uses: actions/upload-artifact@v4
         with:
           name: maliar-${{ matrix.store }}-debug-apk
           path: app/build/outputs/apk/${{ matrix.store }}/debug/*.apk
           retention-days: 1
+
+  backend-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate Node.js payment backend syntax
+        run: node --check server/index.js
+
+      - name: Validate Google Apps Script syntax
+        run: cp server/apps-script/Code.gs "$RUNNER_TEMP/Code.gs.js" && node --check "$RUNNER_TEMP/Code.gs.js"
