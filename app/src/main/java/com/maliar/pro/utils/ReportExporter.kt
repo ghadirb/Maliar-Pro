@@ -75,7 +75,7 @@ object ReportExporter {
         y = drawParagraph(canvas, "مازاد درآمد پس از کسر هزینه‌ها: ${format(report.net)} تومان", pageWidth, margin, y, 13f, true)
         y = drawParagraph(canvas, "وجه نقد دریافتی این دوره: ${format(report.cashReceived)} تومان", pageWidth, margin, y, 12f)
         y = drawParagraph(canvas, "مطالبات باز تا پایان دوره: ${format(report.outstandingReceivables)} تومان", pageWidth, margin, y, 12f)
-        if (report.totalProductSales > 0 || report.totalCostOfGoods > 0) {
+        if (report.totalProductSales != 0.0 || report.totalCostOfGoods != 0.0) {
             y = drawParagraph(canvas, "فروش کالا: ${format(report.totalProductSales)} تومان", pageWidth, margin, y, 12f)
             y = drawParagraph(canvas, "بهای تمام‌شده کالا: ${format(report.totalCostOfGoods)} تومان", pageWidth, margin, y, 12f)
             y = drawParagraph(canvas, "درآمد خدمات: ${format(report.totalServiceIncome)} تومان", pageWidth, margin, y, 12f)
