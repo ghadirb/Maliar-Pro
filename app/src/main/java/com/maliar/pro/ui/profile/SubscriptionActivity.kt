@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 class SubscriptionActivity : AppCompatActivity() {
     private var storeChannel = StoreChannel.DIRECT
     private var storeReady = false
+    private var statusLoaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,12 +64,12 @@ class SubscriptionActivity : AppCompatActivity() {
 
     private fun refreshStatus(showToast: Boolean) {
         val statusView = findViewById<TextView>(R.id.statusText)
+        findViewById<android.view.View>(R.id.startTrialButton).isEnabled = false
         lifecycleScope.launch {
-            SubscriptionManager.refreshFromServer(this@SubscriptionActivity)
+            statusLoaded = SubscriptionManager.refreshFromServer(this@SubscriptionActivity)
             renderStatus(statusView)
             if (showToast) Toast.makeText(this@SubscriptionActivity, "وضعیت اشتراک به‌روزرسانی شد", Toast.LENGTH_SHORT).show()
         }
-        renderStatus(statusView)
     }
 
     private fun renderStatus(statusView: TextView) {
@@ -76,10 +77,14 @@ class SubscriptionActivity : AppCompatActivity() {
         val trialButton = findViewById<android.view.View>(R.id.startTrialButton)
         val trialStatus = findViewById<TextView>(R.id.trialStatusText)
         val trialActive = prefs.getTrialUntil() > System.currentTimeMillis()
-        val trialEligible = !prefs.hasUsedTrial() && !trialActive && !SubscriptionManager.isPremium(this)
+        val alreadyPremium = prefs.getPremiumUntil() > System.currentTimeMillis()
+        val trialEligible = statusLoaded && !prefs.hasUsedTrial() && !trialActive && !alreadyPremium
         trialButton.visibility = if (trialEligible) android.view.View.VISIBLE else android.view.View.GONE
+        trialButton.isEnabled = statusLoaded && !trialActive && !alreadyPremium
         trialStatus.text = when {
+            !statusLoaded -> "برای بررسی شرایط دوره آزمایشی، اتصال اینترنت را برقرار و وضعیت را تازه‌سازی کنید."
             trialActive -> "دوره آزمایشی شما فعال است؛ تا پایان آن به امکانات پرمیوم دسترسی دارید."
+            alreadyPremium -> "اشتراک پرمیوم شما فعال است."
             prefs.hasUsedTrial() -> "دوره آزمایشی قبلاً استفاده شده است. می‌توانید اشتراک ماهانه یا سالانه تهیه کنید."
             else -> "۷ روز استفاده رایگان از امکانات پرمیوم؛ بدون پرداخت در زمان شروع."
         }
@@ -96,6 +101,7 @@ class SubscriptionActivity : AppCompatActivity() {
         button.isEnabled = false
         lifecycleScope.launch {
             val started = SubscriptionManager.startFreeTrial(this@SubscriptionActivity)
+            statusLoaded = started
             renderStatus(findViewById(R.id.statusText))
             Toast.makeText(
                 this@SubscriptionActivity,
