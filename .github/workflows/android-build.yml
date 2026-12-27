@@ -35,7 +35,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      # GitHub-hosted Ubuntu runners already provide ANDROID_HOME and Android command-line tools.
+      # setup-android@v3 requests the retired `tools` SDK package and fails before Gradle starts.
       - uses: gradle/actions/setup-gradle@v3
 
       # The keystore is decoded only in the temporary CI workspace. Do not generate a
