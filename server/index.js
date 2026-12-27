@@ -74,6 +74,25 @@ function getPremiumUntil(deviceId) {
   return (db.devices[deviceId] && db.devices[deviceId].premiumUntil) || 0;
 }
 
+app.get('/subscription/trial', async (req, res) => {
+  const deviceId = String(req.query.deviceId || '').trim();
+  if (!deviceId || deviceId.length > 128) return res.status(400).json({ started: false, error: 'deviceId is required' });
+  const result = await withPaymentMutation(() => {
+    const db = loadDb();
+    db.devices = db.devices || {};
+    const record = db.devices[deviceId] || { premiumUntil: 0 };
+    const now = Date.now();
+    if ((record.premiumUntil || 0) > now) return { started: false, alreadyPremium: true, trialUsed: !!record.trialStartedAt, trialUntil: record.trialUntil || 0, premiumUntil: record.premiumUntil };
+    if (record.trialStartedAt) return { started: false, trialUsed: true, trialUntil: record.trialUntil || 0, premiumUntil: record.premiumUntil || 0 };
+    record.trialStartedAt = now;
+    record.trialUntil = now + 7 * 24 * 60 * 60 * 1000;
+    db.devices[deviceId] = record;
+    saveDb(db);
+    return { started: true, trialUsed: true, trialUntil: record.trialUntil, premiumUntil: record.premiumUntil || 0, isPremium: true };
+  });
+  res.json(result);
+});
+
 /** Extends (never shortens) the device's premium expiry by `days` from whichever is
  *  later: now, or their current expiry - so buying more time while already premium
  *  stacks on top instead of wasting the remaining days. */
@@ -82,7 +101,7 @@ function grantPremiumDays(deviceId, days) {
   const current = (db.devices[deviceId] && db.devices[deviceId].premiumUntil) || 0;
   const base = Math.max(current, Date.now());
   const premiumUntil = base + days * 24 * 60 * 60 * 1000;
-  db.devices[deviceId] = { premiumUntil };
+  db.devices[deviceId] = { ...(db.devices[deviceId] || {}), premiumUntil };
   saveDb(db);
   return premiumUntil;
 }
@@ -149,8 +168,11 @@ app.get('/', (req, res) => res.send('Maliar Pro billing backend is running.'));
 app.get('/subscription/status', (req, res) => {
   const deviceId = String(req.query.deviceId || '');
   if (!deviceId) return res.status(400).json({ error: 'deviceId is required' });
-  const premiumUntil = getPremiumUntil(deviceId);
-  res.json({ isPremium: premiumUntil > Date.now(), premiumUntil });
+  const db = loadDb();
+  const record = (db.devices && db.devices[deviceId]) || {};
+  const premiumUntil = record.premiumUntil || 0;
+  const trialUntil = record.trialUntil || 0;
+  res.json({ isPremium: premiumUntil > Date.now() || trialUntil > Date.now(), premiumUntil, trialUntil, trialUsed: !!record.trialStartedAt });
 });
 
 app.get('/payment/request', async (req, res) => {
