@@ -150,7 +150,9 @@ function completeVerifiedOrder_(key, refId) {
     if (order.verified) return { ok: true, alreadyProcessed: true };
     // Apply the entitlement idempotently before marking the order complete.
     // The device record stores premiumUntil and the order key in one write.
-    const premiumUntil = grantPremiumDays_(order.deviceId, getPlans_()[order.plan].days, key);
+    // Use one stable order identity even when a gateway callback resolves an alias key.
+    const idempotencyKey = order.paymentCode || order.clientRefId || key;
+    const premiumUntil = grantPremiumDays_(order.deviceId, getPlans_()[order.plan].days, idempotencyKey);
     order.verified = true;
     order.refId = refId || '';
     saveOrder_(key, order);
