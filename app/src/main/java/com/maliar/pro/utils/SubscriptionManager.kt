@@ -47,6 +47,8 @@ object SubscriptionManager {
     //      "https://script.google.com/macros/s/XXXXX/exec?path=verifyStore"
     const val STATUS_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=status"
     const val REQUEST_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=request"
+    const val TRIAL_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=trial"
+    const val FREE_TRIAL_DAYS = 7
 
     // Verifies a Bazaar/Myket in-app-purchase token server-to-server (with Bazaar's/
     // Myket's own APIs) BEFORE granting premium days - see /server/index.js's
@@ -65,7 +67,8 @@ object SubscriptionManager {
 
     fun isPremium(context: Context): Boolean {
         val prefs = PreferencesManager(context)
-        return prefs.getPremiumUntil() > System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        return prefs.getPremiumUntil() > now || prefs.getTrialUntil() > now
     }
 
     /** True if the person has added at least one active AI key themselves (not the
@@ -148,16 +151,20 @@ object SubscriptionManager {
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
                 val premiumUntil = json.optLong("premiumUntil", 0L)
+                val trialUntil = json.optLong("trialUntil", 0L)
+                val trialUsed = json.optBoolean("trialUsed", trialUntil > 0L)
                 val prefs = PreferencesManager(context)
                 prefs.setPremiumUntil(premiumUntil)
+                prefs.setTrialState(trialUntil, trialUsed)
+                val effectiveUntil = maxOf(premiumUntil, trialUntil)
                 prefs.setLastSubscriptionCheck(System.currentTimeMillis())
-                if (premiumUntil > System.currentTimeMillis()) {
+                if (effectiveUntil > System.currentTimeMillis()) {
                     // Active premium (fresh purchase or still-valid renewal) - clear the
                     // "quota exhausted" flag so it can fire again if they ever let a
                     // future subscription lapse, and (re)schedule the expiry reminder for
                     // this specific premiumUntil.
                     prefs.setNotifiedQuotaExhausted(false)
-                    scheduleExpiryReminder(context, premiumUntil)
+                    if (premiumUntil > System.currentTimeMillis()) scheduleExpiryReminder(context, premiumUntil)
                 }
                 true
             } else {
@@ -165,6 +172,33 @@ object SubscriptionManager {
             }
         } catch (e: Exception) {
             android.util.Log.w("SubscriptionManager", "refreshFromServer failed: ${e.javaClass.simpleName}: ${e.message}")
+            false
+        }
+    }
+
+    /** Starts the one-time, server-recorded 7-day trial. A local preference is never
+     *  sufficient to grant trial access; the backend performs the atomic eligibility check. */
+    suspend fun startFreeTrial(context: Context): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val deviceId = PreferencesManager(context).getOrCreateDeviceId()
+            val url = URL(appendParam(TRIAL_URL, "deviceId", deviceId))
+            val connection = url.openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 15000
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext false
+            val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val trialUntil = json.optLong("trialUntil", 0L)
+            val trialUsed = json.optBoolean("trialUsed", trialUntil > 0L)
+            val started = json.optBoolean("started", false)
+            val prefs = PreferencesManager(context)
+            prefs.setTrialState(trialUntil, trialUsed)
+            if (trialUntil > System.currentTimeMillis()) {
+                prefs.setNotifiedQuotaExhausted(false)
+                true
+            } else started && trialUntil > 0L
+        } catch (e: Exception) {
+            android.util.Log.w("SubscriptionManager", "startFreeTrial failed: ${e.javaClass.simpleName}: ${e.message}")
             false
         }
     }
@@ -285,9 +319,14 @@ object SubscriptionManager {
 
     /** Human-readable Persian label for the premium expiry, or null if not premium. */
     fun premiumExpiryLabel(context: Context): String? {
-        val until = PreferencesManager(context).getPremiumUntil()
+        val prefs = PreferencesManager(context)
+        val paidUntil = prefs.getPremiumUntil()
+        val trialUntil = prefs.getTrialUntil()
+        val until = maxOf(paidUntil, trialUntil)
         if (until <= System.currentTimeMillis()) return null
         val formatted = SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(until))
-        return "اشتراک پریمیوم شما تا $formatted فعال است"
+        return if (trialUntil >= paidUntil && trialUntil > System.currentTimeMillis()) {
+            "دوره آزمایشی رایگان شما تا $formatted فعال است"
+        } else "اشتراک پریمیوم شما تا $formatted فعال است"
     }
 }
