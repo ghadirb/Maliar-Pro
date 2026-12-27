@@ -130,6 +130,27 @@ function saveStorePurchase_(key, purchase) {
   PropertiesService.getScriptProperties().setProperty('store_purchase_' + key, JSON.stringify(purchase));
 }
 
+// Complete a gateway payment exactly once. Callback query parameters are never used
+// to choose the beneficiary or plan; those values come from the server-side order.
+function completeVerifiedOrder_(key, refId) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return { ok: false, busy: true };
+  try {
+    const order = getOrder_(key);
+    if (!order || !order.deviceId || !getPlans_()[order.plan]) return { ok: false };
+    if (order.verified) return { ok: true, alreadyProcessed: true };
+    order.verified = true;
+    order.refId = refId || '';
+    saveOrder_(key, order);
+    if (order.paymentCode) saveOrder_(order.paymentCode, order);
+    if (order.clientRefId) saveOrder_(order.clientRefId, order);
+    const premiumUntil = grantPremiumDays_(order.deviceId, getPlans_()[order.plan].days);
+    return { ok: true, premiumUntil: premiumUntil };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // --- HTTP response helpers -----------------------------------------------------------
 
 function jsonOutput_(obj) {
@@ -415,6 +436,10 @@ function handleCallbackPayping_(params) {
   if (!order) {
     return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>این تراکنش شناخته نشده است.</p>');
   }
+  if ((params.deviceId && params.deviceId !== order.deviceId) ||
+      (params.plan && params.plan !== order.plan)) {
+    return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>اطلاعات سفارش با تراکنش ثبت‌شده همخوانی ندارد.</p>');
+  }
   if (order.verified) {
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال است.</p>');
   }
@@ -445,12 +470,14 @@ function handleCallbackPayping_(params) {
   const data = text ? JSON.parse(text) : {};
 
   if (status >= 200 && status < 300) {
-    order.verified = true;
-    order.refId = refId;
-    order.verifyResponse = data;
-    saveOrder_(paymentCode || order.paymentCode, order);
-    saveOrder_(clientRefId || order.clientRefId, order);
-    grantPremiumDays_(order.deviceId, getPlans_()[order.plan].days);
+    const completed = completeVerifiedOrder_(order.paymentCode || paymentCode || clientRefId, refId);
+    if (!completed.ok) {
+      return htmlOutput_('<h2>⏳ تایید پرداخت در حال انجام است</h2><p>چند لحظه دیگر دوباره وضعیت اشتراک را بررسی کنید.</p>');
+    }
+    const finalOrder = getOrder_(order.paymentCode || paymentCode || clientRefId) || order;
+    finalOrder.verifyResponse = data;
+    if (finalOrder.paymentCode) saveOrder_(finalOrder.paymentCode, finalOrder);
+    if (finalOrder.clientRefId) saveOrder_(finalOrder.clientRefId, finalOrder);
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال شد.</p>');
   }
 
@@ -464,13 +491,19 @@ function handleCallbackZarinpal_(params) {
   const plan = params.plan;
   const planConfig = getPlans_()[plan];
 
-  if (status !== 'OK' || !authority || !deviceId || !planConfig) {
+  if (status !== 'OK' || !authority) {
     return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>پرداخت لغو شد یا اطلاعات ناقص بود.</p>');
   }
 
   const order = getOrder_(authority);
   if (!order) {
     return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>این تراکنش شناخته نشده است.</p>');
+  }
+  if ((deviceId && deviceId !== order.deviceId) || (plan && plan !== order.plan)) {
+    return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>اطلاعات سفارش با تراکنش ثبت‌شده همخوانی ندارد.</p>');
+  }
+  if (!order.deviceId || !getPlans_()[order.plan]) {
+    return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>اطلاعات سفارش معتبر نیست.</p>');
   }
   if (order.verified) {
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال است.</p>');
@@ -488,10 +521,10 @@ function handleCallbackZarinpal_(params) {
 
   // 100 = verified now, 101 = already verified before - both count as success.
   if (data && data.data && (data.data.code === 100 || data.data.code === 101)) {
-    order.verified = true;
-    order.refId = data.data.ref_id;
-    saveOrder_(authority, order);
-    grantPremiumDays_(deviceId, planConfig.days);
+    const completed = completeVerifiedOrder_(authority, data.data.ref_id);
+    if (!completed.ok) {
+      return htmlOutput_('<h2>⏳ تایید پرداخت در حال انجام است</h2><p>چند لحظه دیگر دوباره وضعیت اشتراک را بررسی کنید.</p>');
+    }
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال شد.</p>');
   }
 
@@ -505,13 +538,19 @@ function handleCallbackNextpay_(params) {
   const plan = params.plan;
   const planConfig = getPlans_()[plan];
 
-  if (!transId || !deviceId || !planConfig) {
+  if (!transId) {
     return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>پرداخت لغو شد یا اطلاعات ناقص بود.</p>');
   }
 
   const order = getOrder_(transId);
   if (!order) {
     return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>این تراکنش شناخته نشده است.</p>');
+  }
+  if ((deviceId && deviceId !== order.deviceId) || (plan && plan !== order.plan)) {
+    return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>اطلاعات سفارش با تراکنش ثبت‌شده همخوانی ندارد.</p>');
+  }
+  if (!order.deviceId || !getPlans_()[order.plan]) {
+    return htmlOutput_('<h2>❌ پرداخت ناموفق</h2><p>اطلاعات سفارش معتبر نیست.</p>');
   }
   if (order.verified) {
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال است.</p>');
@@ -534,9 +573,10 @@ function handleCallbackNextpay_(params) {
   // Unlike the token step above, a *verify* success is code === 0 here - this is
   // NextPay's own convention, not a typo copied from the token step.
   if (data && Number(data.code) === 0) {
-    order.verified = true;
-    saveOrder_(transId, order);
-    grantPremiumDays_(deviceId, planConfig.days);
+    const completed = completeVerifiedOrder_(transId, '');
+    if (!completed.ok) {
+      return htmlOutput_('<h2>⏳ تایید پرداخت در حال انجام است</h2><p>چند لحظه دیگر دوباره وضعیت اشتراک را بررسی کنید.</p>');
+    }
     return htmlOutput_('<h2>✅ پرداخت با موفقیت انجام شد</h2><p>اشتراک پریمیوم شما فعال شد.</p>');
   }
 
