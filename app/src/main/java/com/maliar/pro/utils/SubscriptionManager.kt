@@ -46,16 +46,16 @@ object SubscriptionManager {
     //      "https://script.google.com/macros/s/XXXXX/exec?path=status"
     //      "https://script.google.com/macros/s/XXXXX/exec?path=request"
     //      "https://script.google.com/macros/s/XXXXX/exec?path=verifyStore"
-    const val STATUS_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=status"
-    const val REQUEST_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=request"
-    const val TRIAL_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=trial"
-    const val EVENT_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=event"
+    const val STATUS_URL = "https://script.google.com/macros/s/AKfycbzh8tDg66U3vCSVbHJYjEwBbAktOMPxj7N4tspLPyw9bT5lBm-CS-d7R46qxfLRxwbW/exec?path=status"
+    const val REQUEST_URL = "https://script.google.com/macros/s/AKfycbzh8tDg66U3vCSVbHJYjEwBbAktOMPxj7N4tspLPyw9bT5lBm-CS-d7R46qxfLRxwbW/exec?path=request"
+    const val TRIAL_URL = "https://script.google.com/macros/s/AKfycbzh8tDg66U3vCSVbHJYjEwBbAktOMPxj7N4tspLPyw9bT5lBm-CS-d7R46qxfLRxwbW/exec?path=trial"
+    const val EVENT_URL = "https://script.google.com/macros/s/AKfycbzh8tDg66U3vCSVbHJYjEwBbAktOMPxj7N4tspLPyw9bT5lBm-CS-d7R46qxfLRxwbW/exec?path=event"
     const val FREE_TRIAL_DAYS = 7
 
     // Verifies a Bazaar/Myket in-app-purchase token server-to-server (with Bazaar's/
     // Myket's own APIs) BEFORE granting premium days - see /server/index.js's
     // /payment/verify-store route and README for the API credentials you need to fill in.
-    const val VERIFY_STORE_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=verifyStore"
+    const val VERIFY_STORE_URL = "https://script.google.com/macros/s/AKfycbzh8tDg66U3vCSVbHJYjEwBbAktOMPxj7N4tspLPyw9bT5lBm-CS-d7R46qxfLRxwbW/exec?path=verifyStore"
 
     const val FREE_AI_LIFETIME_LIMIT = 15
 
