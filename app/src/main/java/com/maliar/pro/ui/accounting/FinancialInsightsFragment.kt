@@ -1,6 +1,7 @@
 package com.maliar.pro.ui.accounting
 
 import android.os.Bundle
+import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -15,6 +16,8 @@ import com.maliar.pro.database.BudgetManager
 import com.maliar.pro.utils.PersianCalendarHelper
 import com.maliar.pro.utils.CurrencyFormatter
 import com.maliar.pro.utils.ProductPerformanceAnalyzer
+import com.maliar.pro.utils.SubscriptionManager
+import com.maliar.pro.ui.profile.SubscriptionActivity
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -29,6 +32,10 @@ class FinancialInsightsFragment : Fragment() {
     }
     override fun onViewCreated(v: View, s: Bundle?) {
         super.onViewCreated(v, s)
+        if (!SubscriptionManager.isPremium(requireContext())) {
+            renderPremiumPreview()
+            return
+        }
         lifecycleScope.launch {
             combine(accounting.getAllExpenses(), accounting.getAllIncomes(), financial.getAllDebts(), financial.getAllGoals(), accounting.getAllProductReturns()) { e, i, d, g, r -> arrayOf(e, i, d, g, r) }
                 .collect { values ->
@@ -42,6 +49,20 @@ class FinancialInsightsFragment : Fragment() {
                 }
         }
     }
+    /** Keeps ordinary accounting free while reserving the advanced interpretation layer for Pro. */
+    private fun renderPremiumPreview() {
+        box.removeAllViews()
+        box.addView(title("تحلیل مالی هوشمند · مالیار پرو"))
+        box.addView(note("ثبت درآمد، هزینه، بدهی و مشاهده گزارش‌های پایه همچنان رایگان است. تحلیل روندها، عملکرد کالاها و پیشنهادهای هوشمند در نسخه پرمیوم فعال می‌شود."))
+        box.addView(note("نمونه امکانات پرمیوم: مقایسه دوره‌های مالی، شناسایی هزینه‌های غیرعادی، بررسی حاشیه سود کالاها و تحلیل وضعیت اهداف مالی."))
+        val button = com.google.android.material.button.MaterialButton(requireContext()).apply {
+            text = "مشاهده و فعال‌سازی پرمیوم"
+            setOnClickListener { startActivity(Intent(requireContext(), SubscriptionActivity::class.java)) }
+        }
+        box.addView(button)
+        box.addView(note("برای تجربه همه این امکانات، می‌توانید دوره آزمایشی رایگان ۷ روزه را فعال کنید."))
+    }
+
     private suspend fun render(expenses: List<com.maliar.pro.database.Expense>, incomes: List<com.maliar.pro.database.Income>, debts: List<com.maliar.pro.database.Debt>, goals: List<com.maliar.pro.database.FinancialGoal>, returns: List<com.maliar.pro.database.ProductReturn>) {
         box.removeAllViews(); box.addView(title("تحلیل مالی هوشمند"))
         box.addView(note("این بینش‌ها تقریبی و فقط بر اساس داده‌های ثبت‌شده در برنامه هستند؛ توصیهٔ قطعی مالی نیستند."))
