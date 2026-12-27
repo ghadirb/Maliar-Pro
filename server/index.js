@@ -4,6 +4,7 @@
 // database calls (Postgres, MongoDB, etc.) without touching the routes below.
 
 const express = require('express');
+const { startTrial } = require('./subscription-trial');
 const fs = require('fs');
 const path = require('path');
 
@@ -81,14 +82,12 @@ app.get('/subscription/trial', async (req, res) => {
     const db = loadDb();
     db.devices = db.devices || {};
     const record = db.devices[deviceId] || { premiumUntil: 0 };
-    const now = Date.now();
-    if ((record.premiumUntil || 0) > now) return { started: false, alreadyPremium: true, trialUsed: !!record.trialStartedAt, trialUntil: record.trialUntil || 0, premiumUntil: record.premiumUntil };
-    if (record.trialStartedAt) return { started: false, trialUsed: true, trialUntil: record.trialUntil || 0, premiumUntil: record.premiumUntil || 0 };
-    record.trialStartedAt = now;
-    record.trialUntil = now + 7 * 24 * 60 * 60 * 1000;
-    db.devices[deviceId] = record;
-    saveDb(db);
-    return { started: true, trialUsed: true, trialUntil: record.trialUntil, premiumUntil: record.premiumUntil || 0, isPremium: true };
+    const result = startTrial(record, Date.now());
+    if (result.started) {
+      db.devices[deviceId] = record;
+      saveDb(db);
+    }
+    return result;
   });
   res.json(result);
 });
