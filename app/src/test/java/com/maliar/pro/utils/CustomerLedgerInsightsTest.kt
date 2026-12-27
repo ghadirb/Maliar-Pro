@@ -56,6 +56,23 @@ class CustomerLedgerInsightsTest {
         assertNull(result.oldestOverdueAt)
     }
 
+    @Test fun sameTimestampReturnIsAppliedAfterItsLinkedSaleEvenWithLowerRowId() {
+        val result = CustomerLedgerInsights.analyze(listOf(
+            CustomerLedgerEntry(
+                id = 1, customerId = 1, type = CustomerLedgerType.RETURN,
+                amount = 40.0, date = 5L * DAY, linkedIncomeId = 77
+            ),
+            CustomerLedgerEntry(
+                id = 2, customerId = 1, type = CustomerLedgerType.CREDIT_SALE,
+                amount = 100.0, date = 5L * DAY, dueDate = 6L * DAY, linkedIncomeId = 77
+            )
+        ), 10L * DAY)
+
+        assertEquals(60.0, result.outstanding, 0.0)
+        assertEquals(60.0, result.overdue, 0.0)
+        assertEquals(0.0, result.dueSoon, 0.0)
+    }
+
     companion object { private const val DAY = 24L * 60L * 60L * 1000L }
 
     @Test fun productReturnReducesTheLinkedInvoiceBeforeOverdueAging() {
