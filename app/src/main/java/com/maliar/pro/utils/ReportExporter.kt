@@ -56,7 +56,7 @@ object ReportExporter {
         }
     }
 
-    private fun csv(value: String): String = "\"${value.replace("\"", "\"\"")}\""
+    private fun csv(value: String): String = CsvCellFormatter.format(value)
 
     fun exportPdf(context: Context, uri: Uri, report: FinancialReport, periodLabel: String) {
         val pageWidth = 595 // A4 at 72dpi
