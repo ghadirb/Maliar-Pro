@@ -27,6 +27,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.maliar.pro.utils.PersianCalendarHelper
+import com.maliar.pro.utils.SubscriptionManager
+import com.maliar.pro.ui.profile.SubscriptionActivity
+import android.content.Intent
 
 /** "گزارش‌های مالی حرفه‌ای": period-scoped income/expense totals, biggest individual
  *  expenses/incomes, the category that ate the most money, and an income-vs-expense trend
@@ -74,12 +77,20 @@ class FinancialReportsFragment : Fragment() {
         }
 
         binding.exportCsvButton.setOnClickListener {
+            if (!SubscriptionManager.isPremium(requireContext())) {
+                showPremiumExportPrompt()
+                return@setOnClickListener
+            }
             val period = viewModel.selectedPeriod.value.name.lowercase()
             val offset = viewModel.periodOffset.value
             val suffix = if (offset > 0) "-${offset}back" else ""
             csvExportLauncher.launch("maliar-pro-report-$period$suffix.csv")
         }
         binding.exportPdfButton.setOnClickListener {
+            if (!SubscriptionManager.isPremium(requireContext())) {
+                showPremiumExportPrompt()
+                return@setOnClickListener
+            }
             val period = viewModel.selectedPeriod.value.name.lowercase()
             val offset = viewModel.periodOffset.value
             val suffix = if (offset > 0) "-${offset}back" else ""
@@ -115,6 +126,17 @@ class FinancialReportsFragment : Fragment() {
                 if (report != null) renderReport(report)
             }
         }
+    }
+
+    private fun showPremiumExportPrompt() {
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("خروجی حرفه‌ای گزارش‌ها")
+            .setMessage("مشاهده گزارش‌های پایه و اطلاعات مالی رایگان است. دریافت خروجی PDF و CSV از گزارش‌های تحلیلی در نسخه پرمیوم فعال می‌شود.")
+            .setNegativeButton("فعلاً نه", null)
+            .setPositiveButton("مشاهده پرمیوم") { _, _ ->
+                startActivity(Intent(requireContext(), SubscriptionActivity::class.java))
+            }
+            .show()
     }
 
     private fun showJalaliMonthPicker() {
