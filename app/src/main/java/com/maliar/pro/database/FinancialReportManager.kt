@@ -33,7 +33,11 @@ data class FinancialReport(
     /** Cash actually received in this period, excluding credit-sale recognition. */
     val cashReceived: Double = totalIncome,
     /** Positive customer receivables still open at the end of the selected period. */
-    val outstandingReceivables: Double = 0.0
+    val outstandingReceivables: Double = 0.0,
+    /** Portion of open receivables whose due date has passed at the report cutoff. */
+    val overdueReceivables: Double = 0.0,
+    /** Portion of open receivables due within the next seven days at the report cutoff. */
+    val dueSoonReceivables: Double = 0.0
 ) {
     /** Net recognized revenue after expenses; credit-sale returns are included by return date. */
     val net: Double get() = totalIncome - totalExpense
@@ -105,13 +109,15 @@ class FinancialReportManager(
             periodEntries = allCustomerEntries.filter { it.date >= rangeStart && it.date < rangeEnd },
             periodReturns = returnsInPeriod,
             allEntries = allCustomerEntries,
-            allEntriesAsOfEnd = allCustomerEntries.filter { it.date < rangeEnd }
+            allEntriesAsOfEnd = allCustomerEntries.filter { it.date < rangeEnd },
+            asOfMillis = rangeEnd - 1L
         )
 
         return FinancialReport(
             period, totalIncome, totalExpense, topExpenses, topIncomes, topCategory, trend, categoryBreakdown,
             totalProductSales, totalCostOfGoods, totalServiceIncome, totalProfit,
-            cashflow.cashReceived, cashflow.outstandingReceivables
+            cashflow.cashReceived, cashflow.outstandingReceivables,
+            cashflow.overdueReceivables, cashflow.dueSoonReceivables
         )
     }
 
