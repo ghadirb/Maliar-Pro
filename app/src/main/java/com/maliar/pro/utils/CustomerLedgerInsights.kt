@@ -21,7 +21,20 @@ object CustomerLedgerInsights {
         val open = mutableListOf<OpenAmount>()
         // Credits that exceed the currently open debt remain available for future sales.
         var unappliedCredit = 0.0
-        entries.sortedWith(compareBy<CustomerLedgerEntry> { it.date }.thenBy { it.id }).forEach { entry ->
+        // Match CustomerLedgerCalculator's event ordering: sales first, then payments and
+        // adjustments, and returns last. In particular, a same-timestamp RETURN must not
+        // be processed before its linked CREDIT_SALE just because its row ID is smaller.
+        entries.sortedWith(
+            compareBy<CustomerLedgerEntry> { it.date }
+                .thenBy { entry ->
+                    when (entry.type) {
+                        CustomerLedgerType.CREDIT_SALE -> 0
+                        CustomerLedgerType.PAYMENT, CustomerLedgerType.ADJUSTMENT -> 1
+                        CustomerLedgerType.RETURN -> 2
+                    }
+                }
+                .thenBy { it.id }
+        ).forEach { entry ->
             when (entry.type) {
                 CustomerLedgerType.CREDIT_SALE -> if (entry.amount > 0.0) {
                     val appliedCredit = minOf(entry.amount, unappliedCredit)
