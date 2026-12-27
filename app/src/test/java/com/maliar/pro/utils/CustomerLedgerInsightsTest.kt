@@ -73,6 +73,23 @@ class CustomerLedgerInsightsTest {
         assertEquals(0.0, result.dueSoon, 0.0)
     }
 
+    @Test fun returnWithoutLinkedIncomeDoesNotReduceUnrelatedAdjustmentBalance() {
+        val result = CustomerLedgerInsights.analyze(listOf(
+            CustomerLedgerEntry(
+                id = 1, customerId = 1, type = CustomerLedgerType.ADJUSTMENT,
+                amount = 50.0, date = DAY
+            ),
+            CustomerLedgerEntry(
+                id = 2, customerId = 1, type = CustomerLedgerType.RETURN,
+                amount = 30.0, date = 2L * DAY, linkedIncomeId = null
+            )
+        ), 10L * DAY)
+
+        assertEquals(50.0, result.outstanding, 0.0)
+        assertEquals(0.0, result.overdue, 0.0)
+        assertEquals(0.0, result.dueSoon, 0.0)
+    }
+
     companion object { private const val DAY = 24L * 60L * 60L * 1000L }
 
     @Test fun productReturnReducesTheLinkedInvoiceBeforeOverdueAging() {
