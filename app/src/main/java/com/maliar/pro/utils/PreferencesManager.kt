@@ -80,6 +80,8 @@ class PreferencesManager(context: Context) {
         // --- Subscription / entitlement ---
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_PREMIUM_UNTIL = "premium_until"
+        private const val KEY_TRIAL_UNTIL = "premium_trial_until"
+        private const val KEY_TRIAL_USED = "premium_trial_used"
         private const val KEY_LAST_SUBSCRIPTION_CHECK = "last_subscription_check"
         private const val KEY_DAILY_AI_COUNT = "daily_ai_count"
         private const val KEY_DAILY_AI_COUNT_DATE = "daily_ai_count_date"
@@ -361,6 +363,12 @@ class PreferencesManager(context: Context) {
 
     fun setPremiumUntil(epochMillis: Long) {
         prefs.edit().putLong(KEY_PREMIUM_UNTIL, epochMillis).apply()
+    }
+
+    fun getTrialUntil(): Long = prefs.getLong(KEY_TRIAL_UNTIL, 0L)
+    fun hasUsedTrial(): Boolean = prefs.getBoolean(KEY_TRIAL_USED, false)
+    fun setTrialState(until: Long, used: Boolean) {
+        prefs.edit().putLong(KEY_TRIAL_UNTIL, until).putBoolean(KEY_TRIAL_USED, used).apply()
     }
 
     fun getLastSubscriptionCheck(): Long = prefs.getLong(KEY_LAST_SUBSCRIPTION_CHECK, 0L)

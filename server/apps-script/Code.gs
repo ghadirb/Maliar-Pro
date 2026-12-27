@@ -135,10 +135,9 @@ function grantPremiumDays_(deviceId, days, orderKey) {
   const base = Math.max(current, Date.now());
   const premiumUntil = base + days * 24 * 60 * 60 * 1000;
   const nextApplied = fingerprint ? applied.concat([fingerprint]).slice(-100) : applied;
-  PropertiesService.getScriptProperties().setProperty('device_' + deviceId, JSON.stringify({
-    premiumUntil: premiumUntil,
-    appliedPaymentOrderKeys: nextApplied
-  }));
+  record.premiumUntil = premiumUntil;
+  record.appliedPaymentOrderKeys = nextApplied;
+  PropertiesService.getScriptProperties().setProperty('device_' + deviceId, JSON.stringify(record));
   return premiumUntil;
 }
 function getOrder_(key) {
@@ -223,6 +222,9 @@ function routeRequest_(e) {
   const path = params.path;
 
   if (path === 'status') return handleStatus_(params);
+  if (path === 'trial') return handleStartTrial_(params);
+  if (path === 'event') return handleFunnelEvent_(params);
+  if (path === 'metrics') return handleFunnelMetrics_(params);
   if (path === 'request') return handleRequest_(params);
   if (path === 'callback') return handleCallback_(params);
   if (path === 'paypingCallback') return handleCallbackPayping_(params);
@@ -860,6 +862,11 @@ function aiUsageKey_(deviceId) {
 
 function consumeAiQuota_(deviceId) {
   if (!deviceId || String(deviceId).length > 128) return false;
+  // Paid subscribers and the server-issued trial bypass the shared AI quota.
+  // This is enforced server-side too; the APK's local cache is never authoritative.
+  const entitlement = getDeviceRecord_(String(deviceId));
+  const now = Date.now();
+  if (Number(entitlement.premiumUntil || 0) > now || Number(entitlement.trialUntil || 0) > now) return true;
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -1083,9 +1090,81 @@ function handleVerifyStore_(params) {
 }
 function handleStatus_(params) {
   const deviceId = params.deviceId;
-  if (!deviceId) return jsonOutput_({ error: 'deviceId is required' });
+  if (!deviceId || String(deviceId).length > 128) return jsonOutput_({ error: 'deviceId is required' });
   const record = getDeviceRecord_(deviceId);
-  return jsonOutput_({ isPremium: record.premiumUntil > Date.now(), premiumUntil: record.premiumUntil });
+  const now = Date.now();
+  const paidUntil = Number(record.premiumUntil || 0);
+  const trialUntil = Number(record.trialUntil || 0);
+  return jsonOutput_({
+    isPremium: paidUntil > now || trialUntil > now,
+    premiumUntil: paidUntil,
+    trialUntil: trialUntil,
+    trialUsed: !!record.trialStartedAt
+  });
+}
+
+// A trial is granted once per stable install/device identifier and stored server-side.
+// Local preferences never grant trial access. LockService prevents concurrent taps from
+// extending or restarting the seven-day period.
+const FUNNEL_EVENT_NAMES_ = [
+  'premium_screen_view', 'trial_start_attempt', 'trial_start_success', 'trial_start_failed',
+  'premium_gate_insights', 'premium_gate_export', 'purchase_monthly_click',
+  'purchase_yearly_click', 'purchase_verified'
+];
+
+// Aggregate only allow-listed event counters. No device IDs, customer data, or financial
+// records are accepted or stored by this lightweight funnel endpoint.
+function handleFunnelEvent_(params) {
+  const name = String(params.name || '');
+  if (FUNNEL_EVENT_NAMES_.indexOf(name) === -1) return jsonOutput_({ ok: false, error: 'invalid_event' });
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return jsonOutput_({ ok: false, error: 'event_busy' });
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const key = 'FUNNEL_EVENT_' + name;
+    const count = parseInt(props.getProperty(key) || '0', 10) + 1;
+    props.setProperty(key, String(count));
+    return jsonOutput_({ ok: true });
+  } finally { lock.releaseLock(); }
+}
+
+// Read-only metrics are disabled until the owner sets FUNNEL_METRICS_TOKEN in Script
+// Properties. The token is never shipped in the APK.
+function handleFunnelMetrics_(params) {
+  const expected = getSetting_('FUNNEL_METRICS_TOKEN', '');
+  if (!expected || String(params.token || '') !== expected) return jsonOutput_({ error: 'unauthorized' });
+  const props = PropertiesService.getScriptProperties();
+  const counts = {};
+  FUNNEL_EVENT_NAMES_.forEach(function(name) {
+    counts[name] = parseInt(props.getProperty('FUNNEL_EVENT_' + name) || '0', 10);
+  });
+  return jsonOutput_({ counts: counts, note: 'Aggregated event counts; not unique users.' });
+}
+
+function handleStartTrial_(params) {
+  const deviceId = String(params.deviceId || '').trim();
+  if (!deviceId || deviceId.length > 128) return jsonOutput_({ started: false, error: 'deviceId is required' });
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return jsonOutput_({ started: false, error: 'trial_busy' });
+  try {
+    const record = getDeviceRecord_(deviceId);
+    const now = Date.now();
+    const paidUntil = Number(record.premiumUntil || 0);
+    if (paidUntil > now) {
+      return jsonOutput_({ started: false, alreadyPremium: true, premiumUntil: paidUntil,
+        trialUntil: Number(record.trialUntil || 0), trialUsed: !!record.trialStartedAt });
+    }
+    if (record.trialStartedAt) {
+      return jsonOutput_({ started: false, trialUsed: true, trialUntil: Number(record.trialUntil || 0), premiumUntil: paidUntil });
+    }
+    const trialUntil = now + 7 * 24 * 60 * 60 * 1000;
+    record.trialStartedAt = now;
+    record.trialUntil = trialUntil;
+    PropertiesService.getScriptProperties().setProperty('device_' + deviceId, JSON.stringify(record));
+    return jsonOutput_({ started: true, trialUsed: true, trialUntil: trialUntil, premiumUntil: paidUntil, isPremium: true });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function handleRequest_(params) {
