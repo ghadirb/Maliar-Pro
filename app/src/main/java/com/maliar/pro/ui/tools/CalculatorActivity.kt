@@ -64,6 +64,7 @@ class CalculatorActivity : AppCompatActivity() {
         }
         if (expression.endsWith("%") || expression.endsWith(")")) expression += "*"
         expression += digit
+        lastResult = null
         renderDisplay()
     }
 
@@ -73,16 +74,19 @@ class CalculatorActivity : AppCompatActivity() {
             displayedExpression = ""
             justEvaluated = false
         }
-        val currentNumber = expression.substringAfterLast(Regex("[+\\-*/()]"))
+        val separatorIndex = expression.indexOfLast { it in "+-*/()" }
+        val currentNumber = expression.substring(separatorIndex + 1)
         if ('.' !in currentNumber) {
             expression += if (expression.isEmpty() || expression.last() in "+-*/(") "0." else "."
         }
+        lastResult = null
         renderDisplay()
     }
 
     private fun appendOperator(operator: Char) {
         if (justEvaluated) {
             expression = lastResult?.let(CalculatorEngine::format) ?: expression
+            lastResult = null
             displayedExpression = ""
             justEvaluated = false
         }
@@ -104,6 +108,7 @@ class CalculatorActivity : AppCompatActivity() {
     private fun appendPercent() {
         if (justEvaluated) {
             expression = lastResult?.let(CalculatorEngine::format) ?: expression
+            lastResult = null
             displayedExpression = ""
             justEvaluated = false
         }
@@ -116,6 +121,7 @@ class CalculatorActivity : AppCompatActivity() {
     private fun toggleSign() {
         if (justEvaluated) {
             expression = lastResult?.let(CalculatorEngine::format) ?: expression
+            lastResult = null
             displayedExpression = ""
             justEvaluated = false
         }
@@ -142,6 +148,7 @@ class CalculatorActivity : AppCompatActivity() {
             return
         }
         if (expression.isNotEmpty()) expression = expression.dropLast(1)
+        lastResult = null
         renderDisplay()
     }
 
