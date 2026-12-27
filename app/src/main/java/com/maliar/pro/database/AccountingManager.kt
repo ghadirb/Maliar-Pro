@@ -25,6 +25,9 @@ class AccountingManager(val context: Context) {
 
     suspend fun getAllProductReturnsList(): List<ProductReturn> = accountingDao.getAllProductReturnsList()
 
+    suspend fun getAllCustomerLedgerEntriesList(): List<CustomerLedgerEntry> =
+        database.customerDao().getAllEntriesList()
+
     suspend fun getProductReturnsForSale(saleIncomeId: Long): List<ProductReturn> =
         accountingDao.getProductReturnsForSale(saleIncomeId)
     

@@ -29,7 +29,11 @@ data class FinancialReport(
     val totalProductSales: Double = 0.0,
     val totalCostOfGoods: Double = 0.0,
     val totalServiceIncome: Double = totalIncome,
-    val totalProfit: Double = totalIncome
+    val totalProfit: Double = totalIncome,
+    /** Cash actually received in this period, excluding credit-sale recognition. */
+    val cashReceived: Double = totalIncome,
+    /** Positive customer receivables still open at the end of the selected period. */
+    val outstandingReceivables: Double = 0.0
 ) {
     /** Net recognized revenue after expenses; credit-sale returns are included by return date. */
     val net: Double get() = totalIncome - totalExpense
@@ -58,6 +62,7 @@ class FinancialReportManager(
         val allExpenses = accountingManager.getAllExpensesList()
         val allIncomes = accountingManager.getAllIncomesList()
         val allReturns = accountingManager.getAllProductReturnsList()
+        val allCustomerEntries = accountingManager.getAllCustomerLedgerEntriesList()
 
         val (rangeStart, rangeEnd) = periodRange(period, offset)
         val expensesInPeriod = allExpenses.filter { it.date >= rangeStart && it.date < rangeEnd }
@@ -95,10 +100,18 @@ class FinancialReportManager(
         val totalCostOfGoods = totals.totalCostOfGoods
         val totalServiceIncome = totals.totalServiceIncome
         val totalProfit = totals.totalProfit
+        val cashflow = FinancialReportCashflowCalculator.calculate(
+            periodIncomes = incomesInPeriod,
+            periodEntries = allCustomerEntries.filter { it.date >= rangeStart && it.date < rangeEnd },
+            periodReturns = returnsInPeriod,
+            allEntries = allCustomerEntries,
+            allEntriesAsOfEnd = allCustomerEntries.filter { it.date < rangeEnd }
+        )
 
         return FinancialReport(
             period, totalIncome, totalExpense, topExpenses, topIncomes, topCategory, trend, categoryBreakdown,
-            totalProductSales, totalCostOfGoods, totalServiceIncome, totalProfit
+            totalProductSales, totalCostOfGoods, totalServiceIncome, totalProfit,
+            cashflow.cashReceived, cashflow.outstandingReceivables
         )
     }
 
