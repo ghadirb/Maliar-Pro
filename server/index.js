@@ -92,7 +92,7 @@ function grantPremiumDays(deviceId, days) {
 async function verifyBazaarPurchase(sku, purchaseToken) {
   const apiSecret = process.env.BAZAAR_API_TOKEN || '';
   if (!apiSecret) return false;
-  const url = `https://pardakht.cafebazaar.ir/devapi/v2/api/validate/${APP_PACKAGE_NAME}/inapp/${sku}/purchases/${purchaseToken}`;
+  const url = `https://pardakht.cafebazaar.ir/devapi/v2/api/validate/${APP_PACKAGE_NAME}/inapp/${sku}/purchases/${encodeURIComponent(purchaseToken)}`;
   const resp = await fetch(url, {
     headers: { 'CAFEBAZAAR-PISHKHAN-API-SECRET': apiSecret }
   });
