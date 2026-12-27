@@ -222,19 +222,40 @@ app.post('/payment/verify-store', async (req, res) => {
       return res.json({ verified: false, premiumUntil: getPremiumUntil(deviceId) });
     }
 
-    // Re-read after the network verification too: two callbacks can be in flight at
-    // once, and only the first one is allowed to grant this token's entitlement.
-    const latestDb = loadDb();
-    if (latestDb.storePurchases && latestDb.storePurchases[purchaseKey]) {
-      return res.json({ verified: true, premiumUntil: getPremiumUntil(deviceId), alreadyProcessed: true });
+    // Serialize the final read-modify-write. Without this lock, two verified
+    // requests for the same receipt can both observe a missing record and grant twice.
+    const completion = await withPaymentMutation(() => {
+      const latestDb = loadDb();
+      latestDb.storePurchases = latestDb.storePurchases || {};
+      const completedPurchase = latestDb.storePurchases[purchaseKey];
+      if (completedPurchase) {
+        if (completedPurchase.deviceId !== deviceId || completedPurchase.plan !== plan) {
+          return { conflict: true };
+        }
+        return {
+          alreadyProcessed: true,
+          premiumUntil: (latestDb.devices[deviceId] && latestDb.devices[deviceId].premiumUntil) || 0
+        };
+      }
+
+      latestDb.devices = latestDb.devices || {};
+      const currentUntil = (latestDb.devices[deviceId] && latestDb.devices[deviceId].premiumUntil) || 0;
+      const premiumUntil = Math.max(currentUntil, Date.now()) + planConfig.days * 24 * 60 * 60 * 1000;
+      latestDb.devices[deviceId] = { premiumUntil };
+      latestDb.storePurchases[purchaseKey] = { deviceId, plan, channel, createdAt: Date.now() };
+      // Persist the receipt and entitlement together so a retry cannot grant twice
+      // if the process stops immediately after the database write.
+      saveDb(latestDb);
+      return { premiumUntil, alreadyProcessed: false };
+    });
+    if (completion.conflict) {
+      return res.status(409).json({ verified: false, error: 'purchase_already_linked' });
     }
-    // Persist the token before granting access. A repeated callback then returns the
-    // original entitlement instead of extending premium a second time.
-    latestDb.storePurchases = latestDb.storePurchases || {};
-    latestDb.storePurchases[purchaseKey] = { deviceId, plan, channel, createdAt: Date.now() };
-    saveDb(latestDb);
-    const premiumUntil = grantPremiumDays(deviceId, planConfig.days);
-    res.json({ verified: true, premiumUntil });
+    res.json({
+      verified: true,
+      premiumUntil: completion.premiumUntil,
+      ...(completion.alreadyProcessed ? { alreadyProcessed: true } : {})
+    });
   } catch (e) {
     console.error('POST /payment/verify-store failed:', e);
     // Fails closed (verified:false) rather than 500-ing into a false grant - a
