@@ -1108,7 +1108,7 @@ function handleStatus_(params) {
 // extending or restarting the seven-day period.
 const FUNNEL_EVENT_NAMES_ = [
   'premium_screen_view', 'trial_start_attempt', 'trial_start_success', 'trial_start_failed',
-  'premium_gate_insights', 'premium_gate_export', 'purchase_monthly_click',
+  'premium_gate_insights', 'premium_gate_export', 'premium_gate_forecast', 'purchase_monthly_click',
   'purchase_yearly_click', 'purchase_verified'
 ];
 
