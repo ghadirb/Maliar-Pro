@@ -24,10 +24,13 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 } else {
     // CI build: load from environment variables (GitHub Secrets)
-    keystoreProperties.setProperty("storePassword", System.getenv("KEYSTORE_STORE_PASSWORD") ?: "MaliarPro123!")
-    keystoreProperties.setProperty("keyPassword", System.getenv("KEYSTORE_KEY_PASSWORD") ?: "MaliarPro123!")
-    keystoreProperties.setProperty("keyAlias", System.getenv("KEYSTORE_KEY_ALIAS") ?: "maliar_pro_key")
-    keystoreProperties.setProperty("storeFile", System.getenv("KEYSTORE_STORE_FILE") ?: "android_release_key.jks")
+    // Never use a built-in fallback for release signing credentials.
+    // Debug builds do not need a release keystore; release CI validates all
+    // required secrets before invoking Gradle.
+    keystoreProperties.setProperty("storePassword", System.getenv("KEYSTORE_STORE_PASSWORD").orEmpty())
+    keystoreProperties.setProperty("keyPassword", System.getenv("KEYSTORE_KEY_PASSWORD").orEmpty())
+    keystoreProperties.setProperty("keyAlias", System.getenv("KEYSTORE_KEY_ALIAS").orEmpty())
+    keystoreProperties.setProperty("storeFile", System.getenv("KEYSTORE_STORE_FILE").orEmpty())
 }
 
 // Dedicated Google Apps Script Web App for AI proxy requests (chat/STT/TTS). The real
