@@ -104,11 +104,20 @@ function getDeviceRecord_(deviceId) {
   return raw ? JSON.parse(raw) : { premiumUntil: 0 };
 }
 
-function grantPremiumDays_(deviceId, days) {
-  const current = getDeviceRecord_(deviceId).premiumUntil || 0;
+function grantPremiumDays_(deviceId, days, orderKey) {
+  const record = getDeviceRecord_(deviceId);
+  // Store the entitlement and a bounded idempotency ledger in one property write.
+  // A retry after an order-save failure therefore cannot grant this order twice.
+  const applied = Array.isArray(record.appliedPaymentOrderKeys) ? record.appliedPaymentOrderKeys : [];
+  if (orderKey && applied.indexOf(orderKey) !== -1) return record.premiumUntil || 0;
+  const current = record.premiumUntil || 0;
   const base = Math.max(current, Date.now());
   const premiumUntil = base + days * 24 * 60 * 60 * 1000;
-  PropertiesService.getScriptProperties().setProperty('device_' + deviceId, JSON.stringify({ premiumUntil: premiumUntil }));
+  const nextApplied = orderKey ? applied.concat([orderKey]).slice(-100) : applied;
+  PropertiesService.getScriptProperties().setProperty('device_' + deviceId, JSON.stringify({
+    premiumUntil: premiumUntil,
+    appliedPaymentOrderKeys: nextApplied
+  }));
   return premiumUntil;
 }
 
@@ -139,12 +148,16 @@ function completeVerifiedOrder_(key, refId) {
     const order = getOrder_(key);
     if (!order || !order.deviceId || !getPlans_()[order.plan]) return { ok: false };
     if (order.verified) return { ok: true, alreadyProcessed: true };
+    // Apply the entitlement idempotently before marking the order complete.
+    // The device record stores premiumUntil and the order key in one write.
+    const premiumUntil = grantPremiumDays_(order.deviceId, getPlans_()[order.plan].days, key);
     order.verified = true;
     order.refId = refId || '';
     saveOrder_(key, order);
-    if (order.paymentCode) saveOrder_(order.paymentCode, order);
-    if (order.clientRefId) saveOrder_(order.clientRefId, order);
-    const premiumUntil = grantPremiumDays_(order.deviceId, getPlans_()[order.plan].days);
+    if (order.paymentCode && order.paymentCode !== key) saveOrder_(order.paymentCode, order);
+    if (order.clientRefId && order.clientRefId !== key && order.clientRefId !== order.paymentCode) {
+      saveOrder_(order.clientRefId, order);
+    }
     return { ok: true, premiumUntil: premiumUntil };
   } finally {
     lock.releaseLock();
