@@ -166,7 +166,7 @@ app.get('/', (req, res) => res.send('Maliar Pro billing backend is running.'));
 
 const FUNNEL_EVENT_NAMES = new Set([
   'premium_screen_view', 'trial_start_attempt', 'trial_start_success', 'trial_start_failed',
-  'premium_gate_insights', 'premium_gate_export', 'premium_gate_forecast', 'purchase_monthly_click',
+  'premium_gate_insights', 'premium_gate_export', 'premium_gate_forecast', 'premium_gate_customer_analytics', 'purchase_monthly_click',
   'purchase_yearly_click', 'purchase_verified'
 ]);
 

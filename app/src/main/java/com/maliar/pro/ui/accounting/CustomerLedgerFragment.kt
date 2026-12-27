@@ -1,5 +1,6 @@
 package com.maliar.pro.ui.accounting
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -12,6 +13,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.maliar.pro.R
+import com.maliar.pro.ui.profile.SubscriptionActivity
 import com.maliar.pro.database.Asset
 import com.maliar.pro.database.Customer
 import com.maliar.pro.database.CustomerLedgerEntry
@@ -23,6 +25,8 @@ import com.maliar.pro.database.SmartReminderManager
 import com.maliar.pro.utils.AccountSpinnerHelper
 import com.maliar.pro.utils.CurrencyFormatter
 import com.maliar.pro.utils.CustomerLedgerInsights
+import com.maliar.pro.utils.CustomerAnalytics
+import com.maliar.pro.utils.SubscriptionManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -32,6 +36,7 @@ class CustomerLedgerFragment : Fragment() {
     private val manager by lazy { CustomerManager(requireContext()) }
     private lateinit var content: LinearLayout
     private var observer: Job? = null
+    private var customerAnalyticsGateTracked = false
 
     override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         content = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 24, 32, 48) }
@@ -67,8 +72,13 @@ class CustomerLedgerFragment : Fragment() {
                         .thenBy { it.customer.name })
                 rows.removeAllViews()
                 val now = System.currentTimeMillis()
+                // Load each ledger once; both receivables aging and premium segmentation
+                // reuse the same local snapshot instead of querying the database twice.
+                val entriesByCustomer = balances.associate { item ->
+                    item.customer.id to manager.getEntriesList(item.customer.id)
+                }
                 val aging = balances.map { item ->
-                    item to CustomerLedgerInsights.analyze(manager.getEntriesList(item.customer.id), now)
+                    item to CustomerLedgerInsights.analyze(entriesByCustomer[item.customer.id].orEmpty(), now)
                 }
                 val overdueCustomers = aging.filter { it.second.overdue > 0.0 }
                 val totalOverdue = overdueCustomers.sumOf { it.second.overdue }
@@ -79,6 +89,32 @@ class CustomerLedgerFragment : Fragment() {
                     overdueCustomers.sortedByDescending { it.second.overdue }.take(3).forEach { (item, insight) ->
                         rows.addView(note("${item.customer.name}: ${CurrencyFormatter.format(insight.overdue)}"))
                     }
+                }
+                if (SubscriptionManager.isPremium(requireContext())) {
+                    val customerInsights = CustomerAnalytics.analyze(balances, entriesByCustomer, now)
+                    rows.addView(note("تحليل متقدم مشتریان · پرمیوم"))
+                    rows.addView(note("مشتریان وفادار: ${customerInsights.repeatCustomers.size} · در معرض ریزش: ${customerInsights.atRiskCustomers.size} · مشتریان باارزش: ${customerInsights.highValueCustomers.size}"))
+                    customerInsights.atRiskCustomers.take(3).forEach { item ->
+                        rows.addView(note("نیازمند پیگیری: ${item.customerName} · آخرین خرید ${item.daysSinceLastPurchase} روز قبل"))
+                    }
+                    customerInsights.highValueCustomers.take(3).forEach { item ->
+                        rows.addView(note("مشتری باارزش: ${item.customerName} · خرید ثبت‌شده: ${CurrencyFormatter.format(item.salesTotal)}"))
+                    }
+                    customerInsights.repeatCustomers.take(3).forEach { item ->
+                        rows.addView(note("مشتری وفادار: ${item.customerName} · ${item.purchaseCount} خرید"))
+                    }
+                } else {
+                    if (!customerAnalyticsGateTracked) {
+                        SubscriptionManager.trackEvent(requireContext(), "premium_gate_customer_analytics")
+                        customerAnalyticsGateTracked = true
+                    }
+                    rows.addView(note("تحلیل هوشمند مشتریان · پرمیوم\nشناسایی مشتریان وفادار، مشتریان کم‌فعال و در معرض ریزش و مشتریان باارزش؛ تحلیل فقط روی همین گوشی انجام می‌شود."))
+                    rows.addView(android.widget.Button(requireContext()).apply {
+                        text = "مشاهده امکانات پرمیوم"
+                        setOnClickListener {
+                            startActivity(Intent(requireContext(), SubscriptionActivity::class.java))
+                        }
+                    })
                 }
                 if (balances.isEmpty()) {
                     rows.addView(note("هنوز مشتری ثبت نشده است."))
