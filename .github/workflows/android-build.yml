@@ -43,6 +43,24 @@ jobs:
       # Let Gradle resolve only this project's declared SDK components instead.
       - uses: gradle/actions/setup-gradle@v3
 
+      # Release signing is fail-closed: do not fall back to a hard-coded password,
+      # generated key, or debug certificate. Existing Play/Myket identity must be preserved.
+      - name: Validate release signing secrets
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in RELEASE_KEYSTORE_BASE64 RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Required GitHub Actions secret is missing: $name"
+              exit 1
+            fi
+          done
+
       # The keystore is decoded only in the temporary CI workspace. Do not generate a
       # new key per run: published Android apps must keep the same signing identity.
       - name: Restore release keystore
