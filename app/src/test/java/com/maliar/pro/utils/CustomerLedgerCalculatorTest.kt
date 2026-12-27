@@ -29,6 +29,27 @@ class CustomerLedgerCalculatorTest {
         assertEquals(1_200.0, totals.balance, 0.0)
     }
 
+    @Test fun unlinkedOrUnknownReturnsDoNotReduceCustomerBalance() {
+        val totals = CustomerLedgerCalculator.totals(listOf(
+            CustomerLedgerEntry(
+                id = 1, customerId = 1, type = CustomerLedgerType.ADJUSTMENT,
+                amount = 50.0, date = 10
+            ),
+            CustomerLedgerEntry(
+                id = 2, customerId = 1, type = CustomerLedgerType.RETURN,
+                amount = 30.0, date = 20, linkedIncomeId = null
+            ),
+            CustomerLedgerEntry(
+                id = 3, customerId = 1, type = CustomerLedgerType.RETURN,
+                amount = 10.0, date = 30, linkedIncomeId = 999
+            )
+        ))
+
+        assertEquals(0.0, totals.sales, 0.0)
+        assertEquals(0.0, totals.returns, 0.0)
+        assertEquals(50.0, totals.balance, 0.0)
+    }
+
     @Test fun outstandingForSaleAllocatesPaymentsFifoAndAppliesSaleReturn() {
         val entries = listOf(
             CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 1_000.0, date = 10, linkedIncomeId = 101),

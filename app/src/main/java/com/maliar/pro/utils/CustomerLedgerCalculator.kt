@@ -33,12 +33,22 @@ object CustomerLedgerCalculator {
         val productReturn: ProductReturn? = null
     )
 
-    fun totals(entries: List<CustomerLedgerEntry>): Totals = Totals(
-        sales = entries.filter { it.type == CustomerLedgerType.CREDIT_SALE }.sumOf { it.amount },
-        payments = entries.filter { it.type == CustomerLedgerType.PAYMENT }.sumOf { it.amount },
-        adjustments = entries.filter { it.type == CustomerLedgerType.ADJUSTMENT }.sumOf { it.amount },
-        returns = entries.filter { it.type == CustomerLedgerType.RETURN }.sumOf { it.amount }
-    )
+    fun totals(entries: List<CustomerLedgerEntry>): Totals {
+        // A return is a reversal of a specific credit sale, never a free-standing
+        // adjustment. Ignore legacy or malformed RETURN rows without a matching sale link.
+        val linkedSaleIds = entries
+            .filter { it.type == CustomerLedgerType.CREDIT_SALE }
+            .mapNotNull { it.linkedIncomeId }
+            .toSet()
+        return Totals(
+            sales = entries.filter { it.type == CustomerLedgerType.CREDIT_SALE }.sumOf { it.amount },
+            payments = entries.filter { it.type == CustomerLedgerType.PAYMENT }.sumOf { it.amount },
+            adjustments = entries.filter { it.type == CustomerLedgerType.ADJUSTMENT }.sumOf { it.amount },
+            returns = entries
+                .filter { it.type == CustomerLedgerType.RETURN && it.linkedIncomeId in linkedSaleIds }
+                .sumOf { it.amount }
+        )
+    }
 
     fun outstandingForSale(
         entries: List<CustomerLedgerEntry>,
