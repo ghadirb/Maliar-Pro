@@ -62,10 +62,22 @@ object AIBackendClient {
                 .put("maxTokens", maxTokens)
                 .put("temperature", temperature)
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            if (connection.responseCode !in 200..299) return@runCatching null
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                .optString("text").trim().takeIf { it.isNotBlank() }
-        }.getOrNull()
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val json = runCatching { JSONObject(raw) }.getOrNull()
+            val text = json?.optString("text")?.trim().orEmpty()
+            if (status in 200..299 && text.isNotBlank()) return@runCatching text
+            when (json?.optString("error")) {
+                "ai_provider_not_configured" -> "سرویس هوش مصنوعی مالیار روی سرور پیکربندی نشده است؛ مدیر سامانه باید کلید سرویس را در تنظیمات محرمانه سرور ثبت کند. نیازی به کلید شخصی در گوشی نیست."
+                "ai_daily_limit_reached" -> "سهمیه رایگان هوش مصنوعی تمام شده است؛ برای استفاده بیشتر اشتراک پرمیوم را فعال کنید."
+                "unknown_path" -> "مسیر هوش مصنوعی روی سرور فعال نیست؛ اسکریپت مرکزی باید به‌روزرسانی شود."
+                else -> "سرور مالیار پاسخ هوش مصنوعی دریافت نکرد (کد HTTP: $status). تنظیمات سرویس‌دهنده و اتصال سرور باید بررسی شود."
+            }
+        }.getOrElse { e ->
+            android.util.Log.e("AIBackendClient", "Shared AI request failed", e)
+            "ارتباط اینترنت با سرور هوش مصنوعی برقرار نشد. اتصال را بررسی و دوباره تلاش کنید."
+        }
     }
 
     suspend fun transcribe(context: Context, audioFile: File): String? = withContext(Dispatchers.IO) {
