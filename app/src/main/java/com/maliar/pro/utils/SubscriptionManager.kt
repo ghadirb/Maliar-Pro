@@ -45,13 +45,13 @@ object SubscriptionManager {
     //      "https://script.google.com/macros/s/XXXXX/exec?path=status"
     //      "https://script.google.com/macros/s/XXXXX/exec?path=request"
     //      "https://script.google.com/macros/s/XXXXX/exec?path=verifyStore"
-    const val STATUS_URL = "https://script.google.com/macros/s/AKfycbyknX6jghzFv6Ofm1t5MgU0reB2UpEht2j0cyEfJbDFOdCA2YlVD0R9cQVbyUjONGI/exec?path=status"
-    const val REQUEST_URL = "https://script.google.com/macros/s/AKfycbyknX6jghzFv6Ofm1t5MgU0reB2UpEht2j0cyEfJbDFOdCA2YlVD0R9cQVbyUjONGI/exec?path=request"
+    const val STATUS_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=status"
+    const val REQUEST_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=request"
 
     // Verifies a Bazaar/Myket in-app-purchase token server-to-server (with Bazaar's/
     // Myket's own APIs) BEFORE granting premium days - see /server/index.js's
     // /payment/verify-store route and README for the API credentials you need to fill in.
-    const val VERIFY_STORE_URL = "https://script.google.com/macros/s/AKfycbyknX6jghzFv6Ofm1t5MgU0reB2UpEht2j0cyEfJbDFOdCA2YlVD0R9cQVbyUjONGI/exec?path=verifyStore"
+    const val VERIFY_STORE_URL = "https://script.google.com/macros/s/AKfycbz0rCn8-GW3cQX07u0Pu6y4I_tGqfu2g2M18kjKftvd_PaiKzM5jHz79goJ2N2w3Yc4/exec?path=verifyStore"
 
     const val FREE_AI_LIFETIME_LIMIT = 15
 
@@ -236,15 +236,19 @@ object SubscriptionManager {
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
                 val premiumUntil = json.optLong("premiumUntil", 0L)
-                val prefs = PreferencesManager(context)
-                prefs.setPremiumUntil(premiumUntil)
-                prefs.setLastStoreChannel(channel.apiValue)
-                val verified = json.optBoolean("verified", premiumUntil > System.currentTimeMillis())
+                val verified = json.optBoolean("verified", false)
                 if (verified && premiumUntil > System.currentTimeMillis()) {
+                    val prefs = PreferencesManager(context)
+                    prefs.setPremiumUntil(premiumUntil)
+                    prefs.setLastStoreChannel(channel.apiValue)
                     prefs.setNotifiedQuotaExhausted(false)
                     scheduleExpiryReminder(context, premiumUntil)
+                    true
+                } else {
+                    // A malformed or negative verification response must not erase a
+                    // previously cached entitlement or change its store attribution.
+                    false
                 }
-                verified
             } else {
                 false
             }
@@ -253,7 +257,6 @@ object SubscriptionManager {
             false
         }
     }
-
     /**
      * Schedules (or reschedules) a one-time background job that fires
      * [EXPIRY_REMINDER_DAYS_BEFORE] days before [premiumUntil], warning the person their

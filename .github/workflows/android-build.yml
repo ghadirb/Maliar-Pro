@@ -16,7 +16,7 @@ on:
         type: choice
         options: [direct, bazaar, myket, all]
   push:
-    branches: [main, master, develop]
+    branches: [main, master, develop, codex/customer-ledger-business-insights]
   # Run Android validation for PRs targeting feature branches as well as release branches.
   pull_request:
 
@@ -83,6 +83,7 @@ jobs:
         with:
           name: maliar-${{ matrix.store }}-release-apk
           path: app/build/outputs/apk/${{ matrix.store }}/release/*.apk
+          retention-days: 1
 
       - name: Upload release AAB
         if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
@@ -90,6 +91,7 @@ jobs:
         with:
           name: maliar-${{ matrix.store }}-release-aab
           path: app/build/outputs/bundle/${{ matrix.store }}Release/*.aab
+          retention-days: 1
 
       - name: Build debug APK
         if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'debug') }}
@@ -103,8 +105,25 @@ jobs:
           ./gradlew ":app:assemble${flavor}Debug" --no-daemon 2>&1 | tee /tmp/build.log
 
       - name: Upload debug APK
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'debug' }}
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'debug') }}
         uses: actions/upload-artifact@v4
         with:
           name: maliar-${{ matrix.store }}-debug-apk
           path: app/build/outputs/apk/${{ matrix.store }}/debug/*.apk
+          retention-days: 1
+
+
+  backend-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate Node.js payment backend syntax
+        run: node --check server/index.js
+
+      - name: Validate Google Apps Script syntax
+        run: cp server/apps-script/Code.gs "$RUNNER_TEMP/Code.gs.js" && node --check "$RUNNER_TEMP/Code.gs.js"

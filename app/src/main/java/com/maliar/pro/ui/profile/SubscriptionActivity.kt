@@ -115,7 +115,10 @@ class SubscriptionActivity : AppCompatActivity() {
         val plan = when (result.sku) {
             BazaarBillingHelper.SKU_MONTHLY -> SubscriptionManager.Plan.MONTHLY
             BazaarBillingHelper.SKU_YEARLY -> SubscriptionManager.Plan.YEARLY
-            else -> return
+            else -> {
+                Toast.makeText(this, "شناسه محصول خریداری‌شده ناشناخته است؛ لطفاً با پشتیبانی تماس بگیرید.", Toast.LENGTH_LONG).show()
+                return
+            }
         }
         lifecycleScope.launch {
             val verified = SubscriptionManager.verifyStorePurchase(this@SubscriptionActivity, storeChannel, plan, result.purchaseToken)
