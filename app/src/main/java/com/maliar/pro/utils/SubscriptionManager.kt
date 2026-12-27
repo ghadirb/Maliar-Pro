@@ -236,15 +236,19 @@ object SubscriptionManager {
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
                 val premiumUntil = json.optLong("premiumUntil", 0L)
-                val prefs = PreferencesManager(context)
-                prefs.setPremiumUntil(premiumUntil)
-                prefs.setLastStoreChannel(channel.apiValue)
-                val verified = json.optBoolean("verified", premiumUntil > System.currentTimeMillis())
+                val verified = json.optBoolean("verified", false)
                 if (verified && premiumUntil > System.currentTimeMillis()) {
+                    val prefs = PreferencesManager(context)
+                    prefs.setPremiumUntil(premiumUntil)
+                    prefs.setLastStoreChannel(channel.apiValue)
                     prefs.setNotifiedQuotaExhausted(false)
                     scheduleExpiryReminder(context, premiumUntil)
+                    true
+                } else {
+                    // A malformed or negative verification response must not erase a
+                    // previously cached entitlement or change its store attribution.
+                    false
                 }
-                verified
             } else {
                 false
             }
