@@ -884,9 +884,10 @@ function consumeAiQuota_(deviceId) {
 function requireAiFields_(params) {
   const deviceId = String(params.deviceId || '').trim();
   if (!deviceId || deviceId.length > 128) return jsonOutput_({ error: 'deviceId is required' });
-  if (!consumeAiQuota_(deviceId)) return jsonOutput_({ error: 'ai_daily_limit_reached', limit: aiLimit_() });
+  // Do not consume quota when the server has no provider key configured.
   const cfg = aiConfig_();
   if (!cfg.key) return jsonOutput_({ error: 'ai_provider_not_configured' });
+  if (!consumeAiQuota_(deviceId)) return jsonOutput_({ error: 'ai_daily_limit_reached', limit: aiLimit_() });
   return null;
 }
 
