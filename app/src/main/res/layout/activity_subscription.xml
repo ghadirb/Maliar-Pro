@@ -149,6 +149,11 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingVertical="4dp"
+                    android:text="✓ پیش‌بینی ۳۰، ۶۰ و ۹۰ روزه موجودی و هشدار کسری احتمالی" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingVertical="4dp"
                     android:text="✓ دریافت خروجی حرفه‌ای گزارش‌ها در قالب PDF و CSV"
                     android:textColor="#493A1B"
                     android:textSize="14sp" />
