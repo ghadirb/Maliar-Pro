@@ -1,5 +1,6 @@
 package com.maliar.pro.ui.accounting
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -22,6 +23,8 @@ import com.maliar.pro.dialogs.BusinessTransactionDialog
 import com.maliar.pro.utils.BusinessDashboardCalculator
 import com.maliar.pro.utils.BusinessDashboardSummary
 import com.maliar.pro.utils.CurrencyFormatter
+import com.maliar.pro.utils.SubscriptionManager
+import com.maliar.pro.ui.profile.SubscriptionActivity
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -132,58 +135,79 @@ class BusinessTransactionListFragment : Fragment() {
         summary.bestSellingProduct?.let { box.addView(line("پرفروش‌ترین کالا", "${it.name} · ${CurrencyFormatter.format(it.sales)}")) }
         summary.lowestProfitProduct?.let { box.addView(line("کم‌سودترین کالای ثبت‌شده", "${it.name} · ${CurrencyFormatter.format(it.profit)}")) }
         if (summary.lowStockProducts.isNotEmpty()) box.addView(line("رو به اتمام", summary.lowStockProducts.joinToString("، ") { "${it.name} (${plain(it.quantity)})" }))
-        if (summary.slowMovingProducts.isNotEmpty()) {
+        if (SubscriptionManager.isPremium(requireContext())) {
+            if (summary.slowMovingProducts.isNotEmpty()) {
+                box.addView(TextView(requireContext()).apply {
+                    text = "کالاهای کم‌گردش و نیازمند بررسی"
+                    textSize = 15f
+                    setTypeface(null, 1)
+                    setTextColor(themeColor(R.color.text_primary))
+                    setPadding(16, 16, 16, 6)
+                })
+                summary.slowMovingProducts.take(8).forEach { item ->
+                    val age = item.daysSinceLastSale?.let { "$it روز از آخرین فروش ثبت‌شده" } ?: "سابقه فروش ثبت نشده"
+                    box.addView(line(item.name, "موجودی: ${plain(item.currentQuantity)} · فروش ۹۰روزه: ${plain(item.soldQuantityLast90Days)} · $age · ${item.status}"))
+                }
+            }
             box.addView(TextView(requireContext()).apply {
-                text = "کالاهای کم‌گردش و نیازمند بررسی"
+                text = "گردش فروش و پوشش موجودی (۳۰ روز اخیر)"
                 textSize = 15f
                 setTypeface(null, 1)
                 setTextColor(themeColor(R.color.text_primary))
                 setPadding(16, 16, 16, 6)
             })
-            summary.slowMovingProducts.take(8).forEach { item ->
-                val age = item.daysSinceLastSale?.let { "$it روز از آخرین فروش ثبت‌شده" } ?: "سابقه فروش ثبت نشده"
-                box.addView(line(item.name, "موجودی: ${plain(item.currentQuantity)} · فروش ۹۰روزه: ${plain(item.soldQuantityLast90Days)} · $age · ${item.status}"))
-            }
-        }
-        box.addView(TextView(requireContext()).apply {
-            text = "گردش فروش و پوشش موجودی (۳۰ روز اخیر)"
-            textSize = 15f
-            setTypeface(null, 1)
-            setTextColor(themeColor(R.color.text_primary))
-            setPadding(16, 16, 16, 6)
-        })
-        if (summary.productTurnover.isEmpty()) {
-            box.addView(line(
-                "داده کافی نیست",
-                "برای تحلیل هر کالا حداقل ۳ فروش ثبت‌شده با فاصله زمانی حداقل ۷ روز لازم است."
-            ))
-        } else {
-            summary.productTurnover.take(5).forEach { insight ->
-                val days = String.format(Locale.US, "%.1f", insight.stockCoverDays)
+            if (summary.productTurnover.isEmpty()) {
                 box.addView(line(
-                    insight.name,
-                    "فروش ۳۰روزه: ${plain(insight.soldQuantity)} · میانگین روزانه: ${String.format(Locale.US, "%.2f", insight.averageDailySales)} · پوشش موجودی: $days روز"
+                    "داده کافی نیست",
+                    "برای تحلیل هر کالا حداقل ۳ فروش ثبت‌شده با فاصله زمانی حداقل ۷ روز لازم است."
                 ))
-            }
-            box.addView(TextView(requireContext()).apply {
-                text = "پیشنهاد خرید مجدد (هدف: ۱۴ روز موجودی)"
-                textSize = 14f
-                setTypeface(null, 1)
-                setTextColor(themeColor(R.color.text_primary))
-                setPadding(16, 12, 16, 4)
-            })
-            if (summary.reorderRecommendations.isEmpty()) {
-                box.addView(line("نیاز به سفارش نیست", "موجودی کالاهای دارای سابقه فروش کافی، برای پوشش هدف فعلی مناسب است."))
             } else {
-                summary.reorderRecommendations.take(5).forEach { recommendation ->
-                    val cost = recommendation.estimatedReorderCost?.let { CurrencyFormatter.format(it) }
-                        ?: "بهای واحد معتبر ثبت نشده"
+                summary.productTurnover.take(5).forEach { insight ->
+                    val days = String.format(Locale.US, "%.1f", insight.stockCoverDays)
                     box.addView(line(
-                        recommendation.name,
-                        "مقدار پیشنهادی: ${plain(recommendation.suggestedReorderQuantity)} · برآورد هزینه: $cost"
+                        insight.name,
+                        "فروش ۳۰روزه: ${plain(insight.soldQuantity)} · میانگین روزانه: ${String.format(Locale.US, "%.2f", insight.averageDailySales)} · پوشش موجودی: $days روز"
                     ))
                 }
+                box.addView(TextView(requireContext()).apply {
+                    text = "پیشنهاد خرید مجدد (هدف: ۱۴ روز موجودی)"
+                    textSize = 14f
+                    setTypeface(null, 1)
+                    setTextColor(themeColor(R.color.text_primary))
+                    setPadding(16, 12, 16, 4)
+                })
+                if (summary.reorderRecommendations.isEmpty()) {
+                    box.addView(line("نیاز به سفارش نیست", "موجودی کالاهای دارای سابقه فروش کافی، برای پوشش هدف فعلی مناسب است."))
+                } else {
+                    summary.reorderRecommendations.take(5).forEach { recommendation ->
+                        val cost = recommendation.estimatedReorderCost?.let { CurrencyFormatter.format(it) }
+                            ?: "بهای واحد معتبر ثبت نشده"
+                        box.addView(line(
+                            recommendation.name,
+                            "مقدار پیشنهادی: ${plain(recommendation.suggestedReorderQuantity)} · برآورد هزینه: $cost"
+                        ))
+                    }
+                }
             }
+    
+        } else {
+            box.addView(TextView(requireContext()).apply {
+                text = "تحلیل پیشرفته موجودی · پرمیوم"
+                textSize = 15f
+                setTypeface(null, 1)
+                setTextColor(themeColor(R.color.text_primary))
+                setPadding(16, 16, 16, 4)
+            })
+            box.addView(line(
+                "امکانات پیشرفته",
+                "شناسایی کالاهای کم‌گردش، محاسبه پوشش موجودی، تخمین زمان اتمام کالا و پیشنهاد مقدار و هزینه سفارش مجدد."
+            ))
+            box.addView(com.google.android.material.button.MaterialButton(requireContext()).apply {
+                text = "مشاهده امکانات پرمیوم"
+                setOnClickListener {
+                    startActivity(Intent(requireContext(), SubscriptionActivity::class.java))
+                }
+            })
         }
         if (inventory.isNotEmpty()) {
             box.addView(TextView(requireContext()).apply {
