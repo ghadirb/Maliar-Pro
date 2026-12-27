@@ -39,7 +39,8 @@ class FinancialReportCashflowCalculatorTest {
             periodEntries = entries,
             periodReturns = listOf(returned),
             allEntries = entries,
-            allEntriesAsOfEnd = entries
+            allEntriesAsOfEnd = entries,
+            asOfMillis = 12L
         )
 
         assertEquals(450.0, summary.cashReceived, 0.001)
@@ -68,7 +69,8 @@ class FinancialReportCashflowCalculatorTest {
             periodEntries = emptyList(),
             periodReturns = emptyList(),
             allEntries = entries,
-            allEntriesAsOfEnd = entries
+            allEntriesAsOfEnd = entries,
+            asOfMillis = 2L
         )
 
         assertEquals(400.0, summary.outstandingReceivables, 0.001)
@@ -90,7 +92,8 @@ class FinancialReportCashflowCalculatorTest {
             periodEntries = emptyList(),
             periodReturns = emptyList(),
             allEntries = listOf(entry),
-            allEntriesAsOfEnd = listOf(entry)
+            allEntriesAsOfEnd = listOf(entry),
+            asOfMillis = 5L
         )
 
         assertEquals(0.0, summary.cashReceived, 0.001)
@@ -112,11 +115,43 @@ class FinancialReportCashflowCalculatorTest {
             periodEntries = emptyList(),
             periodReturns = emptyList(),
             allEntries = listOf(laterLedgerEntry),
-            allEntriesAsOfEnd = emptyList()
+            allEntriesAsOfEnd = emptyList(),
+            asOfMillis = 200L
         )
 
         assertEquals(0.0, summary.cashReceived, 0.001)
         assertEquals(0.0, summary.outstandingReceivables, 0.001)
+    }
+
+
+    @Test
+    fun separatesOverdueAndDueSoonReceivablesAfterFifoPayments() {
+        val entries = listOf(
+            CustomerLedgerEntry(
+                id = 1L, customerId = 4L, type = CustomerLedgerType.CREDIT_SALE,
+                amount = 100.0, date = 1L, dueDate = 5L
+            ),
+            CustomerLedgerEntry(
+                id = 2L, customerId = 4L, type = CustomerLedgerType.CREDIT_SALE,
+                amount = 80.0, date = 2L, dueDate = 15L
+            ),
+            CustomerLedgerEntry(
+                id = 3L, customerId = 4L, type = CustomerLedgerType.PAYMENT,
+                amount = 40.0, date = 6L
+            )
+        )
+        val summary = FinancialReportCashflowCalculator.calculate(
+            periodIncomes = emptyList(),
+            periodEntries = emptyList(),
+            periodReturns = emptyList(),
+            allEntries = entries,
+            allEntriesAsOfEnd = entries,
+            asOfMillis = 10L
+        )
+
+        assertEquals(140.0, summary.outstandingReceivables, 0.001)
+        assertEquals(60.0, summary.overdueReceivables, 0.001)
+        assertEquals(80.0, summary.dueSoonReceivables, 0.001)
     }
 
 }

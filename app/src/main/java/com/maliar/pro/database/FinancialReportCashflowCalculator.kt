@@ -1,6 +1,7 @@
 package com.maliar.pro.database
 
 import com.maliar.pro.utils.CustomerLedgerCalculator
+import com.maliar.pro.utils.CustomerLedgerInsights
 
 /**
  * Separates recognized income from actual cash receipts and open customer receivables.
@@ -10,7 +11,9 @@ import com.maliar.pro.utils.CustomerLedgerCalculator
 internal object FinancialReportCashflowCalculator {
     data class Summary(
         val cashReceived: Double,
-        val outstandingReceivables: Double
+        val outstandingReceivables: Double,
+        val overdueReceivables: Double,
+        val dueSoonReceivables: Double
     )
 
     fun calculate(
@@ -18,7 +21,8 @@ internal object FinancialReportCashflowCalculator {
         periodEntries: List<CustomerLedgerEntry>,
         periodReturns: List<ProductReturn>,
         allEntries: List<CustomerLedgerEntry>,
-        allEntriesAsOfEnd: List<CustomerLedgerEntry>
+        allEntriesAsOfEnd: List<CustomerLedgerEntry>,
+        asOfMillis: Long
     ): Summary {
         // Use the full ledger to identify credit-sale income rows even when the ledger
         // event was entered after a backdated sale falls into the selected report period.
@@ -34,16 +38,19 @@ internal object FinancialReportCashflowCalculator {
             .filter { it.type == CustomerLedgerType.PAYMENT }
             .sumOf { it.amount }
 
-        val outstanding = allEntriesAsOfEnd
-            .groupBy { it.customerId }
-            .values
-            .sumOf { customerEntries ->
-                CustomerLedgerCalculator.totals(customerEntries).balance.coerceAtLeast(0.0)
-            }
+        val customerEntries = allEntriesAsOfEnd.groupBy { it.customerId }
+        val outstanding = customerEntries.values.sumOf { entries ->
+            CustomerLedgerCalculator.totals(entries).balance.coerceAtLeast(0.0)
+        }
+        val aging = customerEntries.values.map { entries ->
+            CustomerLedgerInsights.analyze(entries, asOfMillis)
+        }
 
         return Summary(
             cashReceived = ordinaryCashIncome + receivedCustomerPayments - periodReturns.sumOf { it.cashRefund },
-            outstandingReceivables = outstanding
+            outstandingReceivables = outstanding,
+            overdueReceivables = aging.sumOf { it.overdue },
+            dueSoonReceivables = aging.sumOf { it.dueSoon }
         )
     }
 }
