@@ -26,6 +26,51 @@
             android:textSize="12sp"
             android:textColor="@color/text_secondary" />
 
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/forecastPremiumPreview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:visibility="gone"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/ds_outline"
+            app:strokeWidth="1dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="🔒 آینده مالی پیشرفته · پرمیوم"
+                    android:textColor="@color/text_primary"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="برآورد ۳۰، ۶۰ و ۹۰ روزه موجودی، درآمد و هزینه‌های احتمالی، اقساط و تعهدات آینده و هشدار احتمال کسری موجودی بر اساس اطلاعات ثبت‌شده شما."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="14sp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="این برآوردها تخمینی‌اند و جایگزین تصمیم‌گیری یا مشاوره مالی نیستند."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/forecastPremiumPreviewButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="فعال‌سازی امکانات پرمیوم" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
         <!-- Period selector: 30 / 60 / 90 days -->
         <com.google.android.material.button.MaterialButtonToggleGroup
             android:id="@+id/forecastPeriodToggle"
