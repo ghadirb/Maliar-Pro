@@ -24,6 +24,7 @@ class SubscriptionActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_subscription)
+        SubscriptionManager.trackEvent(this, "premium_screen_view")
 
         storeChannel = SubscriptionManager.detectStoreChannel(this)
         connectToStoreIfNeeded()
@@ -97,11 +98,13 @@ class SubscriptionActivity : AppCompatActivity() {
     }
 
     private fun startTrial() {
+        SubscriptionManager.trackEvent(this, "trial_start_attempt")
         val button = findViewById<android.view.View>(R.id.startTrialButton)
         button.isEnabled = false
         lifecycleScope.launch {
             val started = SubscriptionManager.startFreeTrial(this@SubscriptionActivity)
             statusLoaded = started
+            SubscriptionManager.trackEvent(this@SubscriptionActivity, if (started) "trial_start_success" else "trial_start_failed")
             renderStatus(findViewById(R.id.statusText))
             Toast.makeText(
                 this@SubscriptionActivity,
@@ -113,6 +116,7 @@ class SubscriptionActivity : AppCompatActivity() {
     }
 
     private fun startCheckout(plan: SubscriptionManager.Plan) {
+        SubscriptionManager.trackEvent(this, if (plan == SubscriptionManager.Plan.MONTHLY) "purchase_monthly_click" else "purchase_yearly_click")
         when (storeChannel) {
             StoreChannel.DIRECT -> startDirectCheckout(plan)
             StoreChannel.BAZAAR, StoreChannel.MYKET -> startStoreCheckout(plan)
@@ -156,6 +160,7 @@ class SubscriptionActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val verified = SubscriptionManager.verifyStorePurchase(this@SubscriptionActivity, storeChannel, plan, result.purchaseToken)
             if (verified) {
+                SubscriptionManager.trackEvent(this@SubscriptionActivity, "purchase_verified")
                 when (storeChannel) {
                     StoreChannel.BAZAAR -> BazaarBillingHelper.consume(result.purchaseToken) { }
                     StoreChannel.MYKET -> MyketBillingHelper.consume(result.purchaseToken) { }
