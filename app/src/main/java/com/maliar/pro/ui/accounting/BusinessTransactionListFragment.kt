@@ -194,29 +194,57 @@ class BusinessTransactionListFragment : Fragment() {
                 setPadding(16, 16, 16, 6)
             })
             inventory.forEach { product ->
-                val row = LinearLayout(requireContext()).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    setPadding(12, 6, 12, 6)
+                // Keep the product details on their own full-width line. Placing the
+                // long RTL label beside three intrinsic-width buttons caused it to
+                // collapse into a very narrow column on common phone widths.
+                val card = LinearLayout(requireContext()).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    setPadding(12, 10, 12, 10)
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(themeColor(R.color.surface))
+                        cornerRadius = 12f
+                    }
                 }
-                row.addView(TextView(requireContext()).apply {
+                card.addView(TextView(requireContext()).apply {
                     text = "${product.name} · موجودی: ${plain(product.quantity)} · حداقل: ${plain(product.minimumStock)}"
-                    textSize = 13f
+                    textSize = 14f
                     setTextColor(themeColor(R.color.text_primary))
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                row.addView(android.widget.Button(requireContext()).apply {
-                    text = "تنظیم"
-                    setOnClickListener { editMinimumStock(product) }
+                    textDirection = View.TEXT_DIRECTION_RTL
+                    gravity = android.view.Gravity.START
+                    setPadding(4, 2, 4, 10)
+                }, LinearLayout.LayoutParams(-1, -2))
+
+                val actions = LinearLayout(requireContext()).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                }
+                fun actionButton(label: String, onClick: () -> Unit) =
+                    android.widget.Button(requireContext()).apply {
+                        text = label
+                        textSize = 12f
+                        isAllCaps = false
+                        minWidth = 0
+                        minimumWidth = 0
+                        setPadding(2, 0, 2, 0)
+                        setSingleLine(true)
+                        setOnClickListener { onClick() }
+                    }
+                listOf(
+                    actionButton("تنظیم", { editMinimumStock(product) }),
+                    actionButton("اصلاح", { editStockAdjustment(product) }),
+                    actionButton("سوابق", { showInventoryHistory(product) })
+                ).forEach { button ->
+                    actions.addView(button, LinearLayout.LayoutParams(0, 44.dp(), 1f).apply {
+                        marginStart = 3.dp()
+                        marginEnd = 3.dp()
+                    })
+                }
+                card.addView(actions, LinearLayout.LayoutParams(-1, -2))
+                box.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = 8.dp()
                 })
-                row.addView(android.widget.Button(requireContext()).apply {
-                    text = "اصلاح"
-                    setOnClickListener { editStockAdjustment(product) }
-                })
-                row.addView(android.widget.Button(requireContext()).apply {
-                    text = "سوابق"
-                    setOnClickListener { showInventoryHistory(product) }
-                })
-                box.addView(row)
             }
         }
         if (summary.recentPurchases.isNotEmpty()) {
@@ -382,6 +410,8 @@ class BusinessTransactionListFragment : Fragment() {
             .setPositiveButton("حذف") { _, _ -> viewLifecycleOwner.lifecycleScope.launch { manager.delete(tx) } }
             .show()
     }
+
+    private fun Int.dp(): Int = (this * resources.displayMetrics.density).toInt()
 
     private fun plain(value: Double) = if (value == value.toLong().toDouble()) value.toLong().toString() else String.format(Locale.US, "%.2f", value)
     private fun heading(text: String) = TextView(requireContext()).apply { this.text = text; textSize = 18f; setTypeface(null, 1) }
