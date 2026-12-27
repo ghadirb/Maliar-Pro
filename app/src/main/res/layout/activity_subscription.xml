@@ -135,21 +135,21 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingVertical="4dp"
-                    android:text="✓ گفت‌وگوی نامحدود با دستیار هوشمند"
+                    android:text="✓ گفت‌وگوی نامحدود با دستیار هوشمند و سهمیه بدون محدودیت"
                     android:textColor="#493A1B"
                     android:textSize="14sp" />
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingVertical="4dp"
-                    android:text="✓ استفاده از قابلیت‌های صوتی دستیار"
+                    android:text="✓ تحلیل هوشمند وضعیت مالی و عملکرد کالاها"
                     android:textColor="#493A1B"
                     android:textSize="14sp" />
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingVertical="4dp"
-                    android:text="✓ یادآوری هوشمند گفتاری"
+                    android:text="✓ دریافت خروجی حرفه‌ای گزارش‌ها در قالب PDF و CSV"
                     android:textColor="#493A1B"
                     android:textSize="14sp" />
                 <TextView
@@ -157,7 +157,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:layout_marginBottom="12dp"
-                    android:text="سهمیه ۱۵ پیام اولیه با کلید اشتراکی مالیار پس از فعال‌سازی پریمیوم محدودیتی ندارد."
+                    android:text="در دوره آزمایشی و اشتراک فعال، محدودیت سهمیه هوش مصنوعی برداشته می‌شود. گزارش‌های پایه و ثبت اطلاعات همیشه رایگان می‌مانند."
                     android:textColor="#765D2B"
                     android:textSize="12sp" />
                 <com.google.android.material.button.MaterialButton
