@@ -2,19 +2,12 @@ import java.util.Properties
 import java.io.FileInputStream
 
 fun projectSetting(name: String): String =
-    providers.gradleProperty(name).orNull ?: System.getenv(name).orEmpty()
+    providers.gradleProperty(name).orNull?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty(name).orEmpty()
 
 fun buildConfigString(value: String): String =
     "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
-
-// Dedicated Google Apps Script Web App for AI proxy requests (chat/STT/TTS). The real
-// GAPGPT_API_KEY/LIARA_API_KEY never ship in the APK - they live only in this script's
-// own Script Properties, server-side; the app only ever knows this URL, which is not a
-// secret (it's just an endpoint, same as any other API base URL). Payment URLs remain
-// separately configured in SubscriptionManager.kt.
-val aiBackendUrl = projectSetting("AI_BACKEND_URL").ifBlank {
-    "https://script.google.com/macros/s/AKfycbyknX6jghzFv6Ofm1t5MgU0reB2UpEht2j0cyEfJbDFOdCA2YlVD0R9cQVbyUjONGI/exec"
-}
 
 plugins {
     id("com.android.application")
@@ -37,6 +30,15 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.setProperty("storeFile", System.getenv("KEYSTORE_STORE_FILE") ?: "android_release_key.jks")
 }
 
+// Dedicated Google Apps Script Web App for AI proxy requests (chat/STT/TTS). The real
+// GAPGPT_API_KEY/LIARA_API_KEY never ship in the APK - they live only in this script's
+// own Script Properties, server-side; the app only ever knows this URL, which is not a
+// secret (it's just an endpoint, same as any other API base URL). Payment URLs remain
+// separately configured in SubscriptionManager.kt.
+val aiBackendUrl = projectSetting("AI_BACKEND_URL").ifBlank {
+    "https://script.google.com/macros/s/AKfycbyknX6jghzFv6Ofm1t5MgU0reB2UpEht2j0cyEfJbDFOdCA2YlVD0R9cQVbyUjONGI/exec"
+}
+
 android {
     namespace = "com.maliar.pro"
     compileSdk = 34
@@ -45,8 +47,8 @@ android {
         applicationId = "com.maliar.pro"
         minSdk = 24
         targetSdk = 34
-        versionCode = 14
-        versionName = "2.2"
+        versionCode = 15
+        versionName = "2.3"
         buildConfigField("String", "AI_BACKEND_URL", buildConfigString(aiBackendUrl))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
