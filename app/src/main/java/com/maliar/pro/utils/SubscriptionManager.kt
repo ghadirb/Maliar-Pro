@@ -181,7 +181,7 @@ object SubscriptionManager {
     /** Sends an allow-listed, anonymous aggregate funnel event; no device or business data is transmitted. */
     fun trackEvent(context: Context, eventName: String) {
         val allowed = setOf("premium_screen_view", "trial_start_attempt", "trial_start_success", "trial_start_failed",
-            "premium_gate_insights", "premium_gate_export", "premium_gate_forecast", "purchase_monthly_click", "purchase_yearly_click", "purchase_verified")
+            "premium_gate_insights", "premium_gate_export", "premium_gate_forecast", "premium_gate_customer_analytics", "purchase_monthly_click", "purchase_yearly_click", "purchase_verified")
         if (eventName !in allowed) return
         CoroutineScope(Dispatchers.IO).launch {
             try {
