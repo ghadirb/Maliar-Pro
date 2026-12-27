@@ -160,6 +160,7 @@ class SubscriptionActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val verified = SubscriptionManager.verifyStorePurchase(this@SubscriptionActivity, storeChannel, plan, result.purchaseToken)
             if (verified) {
+                statusLoaded = true
                 SubscriptionManager.trackEvent(this@SubscriptionActivity, "purchase_verified")
                 when (storeChannel) {
                     StoreChannel.BAZAAR -> BazaarBillingHelper.consume(result.purchaseToken) { }
