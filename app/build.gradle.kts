@@ -2,7 +2,9 @@ import java.util.Properties
 import java.io.FileInputStream
 
 fun projectSetting(name: String): String =
-    providers.gradleProperty(name).orNull ?: System.getenv(name).orEmpty()
+    providers.gradleProperty(name).orNull?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty(name).orEmpty()
 
 fun buildConfigString(value: String): String =
     "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
