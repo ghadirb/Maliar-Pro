@@ -36,6 +36,7 @@ class CustomerLedgerFragment : Fragment() {
     private val manager by lazy { CustomerManager(requireContext()) }
     private lateinit var content: LinearLayout
     private var observer: Job? = null
+    private var customerAnalyticsGateTracked = false
 
     override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         content = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 24, 32, 48) }
@@ -71,8 +72,13 @@ class CustomerLedgerFragment : Fragment() {
                         .thenBy { it.customer.name })
                 rows.removeAllViews()
                 val now = System.currentTimeMillis()
+                // Load each ledger once; both receivables aging and premium segmentation
+                // reuse the same local snapshot instead of querying the database twice.
+                val entriesByCustomer = balances.associate { item ->
+                    item.customer.id to manager.getEntriesList(item.customer.id)
+                }
                 val aging = balances.map { item ->
-                    item to CustomerLedgerInsights.analyze(manager.getEntriesList(item.customer.id), now)
+                    item to CustomerLedgerInsights.analyze(entriesByCustomer[item.customer.id].orEmpty(), now)
                 }
                 val overdueCustomers = aging.filter { it.second.overdue > 0.0 }
                 val totalOverdue = overdueCustomers.sumOf { it.second.overdue }
@@ -85,9 +91,6 @@ class CustomerLedgerFragment : Fragment() {
                     }
                 }
                 if (SubscriptionManager.isPremium(requireContext())) {
-                    val entriesByCustomer = balances.associate { item ->
-                        item.customer.id to manager.getEntriesList(item.customer.id)
-                    }
                     val customerInsights = CustomerAnalytics.analyze(balances, entriesByCustomer, now)
                     rows.addView(note("تحليل متقدم مشتریان · پرمیوم"))
                     rows.addView(note("مشتریان وفادار: ${customerInsights.repeatCustomers.size} · در معرض ریزش: ${customerInsights.atRiskCustomers.size} · مشتریان باارزش: ${customerInsights.highValueCustomers.size}"))
@@ -101,6 +104,10 @@ class CustomerLedgerFragment : Fragment() {
                         rows.addView(note("مشتری وفادار: ${item.customerName} · ${item.purchaseCount} خرید"))
                     }
                 } else {
+                    if (!customerAnalyticsGateTracked) {
+                        SubscriptionManager.trackEvent(requireContext(), "premium_gate_customer_analytics")
+                        customerAnalyticsGateTracked = true
+                    }
                     rows.addView(note("تحلیل هوشمند مشتریان · پرمیوم\nشناسایی مشتریان وفادار، مشتریان کم‌فعال و در معرض ریزش و مشتریان باارزش؛ تحلیل فقط روی همین گوشی انجام می‌شود."))
                     rows.addView(android.widget.Button(requireContext()).apply {
                         text = "مشاهده امکانات پرمیوم"
