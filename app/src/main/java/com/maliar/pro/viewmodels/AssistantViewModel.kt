@@ -544,7 +544,7 @@ class AssistantViewModel(
             val options = matches.take(4).joinToString("\n") {
                 "• ${it.title.ifBlank { kind.label }} — ${com.maliar.pro.utils.CurrencyFormatter.format(it.oldAmount, "")} تومان"
             }
-            return EditResolution(message = "چند تراکنش با این عنوان پیدا شد؛ برای جلوگیری از تغییر مورد اشتباه، عنوان دقیق‌تری بنویسید:\\\\n$options\\\\nهیچ اطلاعاتی تغییر نکرد.")
+            return EditResolution(message = "چند تراکنش با این عنوان پیدا شد؛ برای جلوگیری از تغییر مورد اشتباه، عنوان دقیق‌تری بنویسید:\\\n$options\\\nهیچ اطلاعاتی تغییر نکرد.")
         }
 
         val target = matches.single()
