@@ -201,7 +201,7 @@ class AssistantViewModel(
             "یادآوری بذار", "یادآوری بگذار", "یه یادآوری", "یک یادآوری", "برام یادآوری",
             "یادت باشه", "یادت بمونه", "یادم نره", "یادم باشه",
             "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر بذار")
-        val reminderWithTime = message.contains("یادآوری") &&
+        val reminderWithTime = (message.contains("یادآوری") || message.contains("بهم بگو")) &&
             listOf("ساعت", "دقیقه", "فردا", "پس فردا", "پس‌فردا", "امروز", "هر ").any { message.contains(it) }
         return (hasAmount && (accountingKeywords + statusKeywords).any { message.contains(it) }) ||
             reminderActionKeywords.any { message.contains(it) } || reminderWithTime
