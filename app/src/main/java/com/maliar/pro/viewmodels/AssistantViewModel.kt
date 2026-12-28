@@ -7,9 +7,6 @@ import com.maliar.pro.database.ReminderManager
 import com.maliar.pro.database.FinancialStatusManager
 import com.maliar.pro.database.Income
 import com.maliar.pro.database.Expense
-import com.maliar.pro.database.Asset
-import com.maliar.pro.database.Debt
-import com.maliar.pro.database.FinancialGoal
 import com.maliar.pro.database.Reminder
 import com.maliar.pro.database.Priority
 import com.maliar.pro.database.RecurringType
@@ -389,10 +386,10 @@ class AssistantViewModel(
             if (matches.isEmpty()) {
                 return EditResolution(message = "مورد یکتایی با این عنوان پیدا نشد. عنوان دقیق‌تری بنویسید یا صریحاً «آخرین ${kind.label}» را مشخص کنید. هیچ اطلاعاتی تغییر نکرد.")
             }
-            val options = matches.take(4).joinToString("\\n") {
+            val options = matches.take(4).joinToString("\n") {
                 "• ${it.title} — ${com.maliar.pro.utils.CurrencyFormatter.format(it.oldAmount, "")} تومان"
             }
-            return EditResolution(message = "چند مورد با این عنوان پیدا شد و نمی‌خواهم مورد اشتباهی تغییر کند:\\n$options\\nلطفاً عنوان دقیق‌تری بنویسید. هیچ اطلاعاتی تغییر نکرد.")
+            return EditResolution(message = "چند مورد با این عنوان پیدا شد و نمی‌خواهم مورد اشتباهی تغییر کند:\n$options\nلطفاً عنوان دقیق‌تری بنویسید. هیچ اطلاعاتی تغییر نکرد.")
         }
         val target = matches.single()
         when (target.kind) {
