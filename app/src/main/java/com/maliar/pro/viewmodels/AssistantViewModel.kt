@@ -364,6 +364,66 @@ class AssistantViewModel(
         val asksIncome = text.contains("درآمد") || text.contains("دریافت")
         val asksDebt = text.contains("بدهی") || text.contains("قسط")
         val asksBalance = text.contains("موجودی") || text.contains("مانده") || text.contains("تراز")
+
+        // Resolve explicit Jalali month questions locally, using every matching ledger row.
+        val normalizedCalendarQuery = normalizeDigits(text).lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        val jalaliMonthNames = linkedMapOf(
+            "فروردین" to 1, "اردیبهشت" to 2, "خرداد" to 3, "تیر" to 4,
+            "مرداد" to 5, "شهریور" to 6, "مهر" to 7, "آبان" to 8,
+            "آذر" to 9, "دی" to 10, "بهمن" to 11, "اسفند" to 12
+        )
+        val numericMonth = Regex("(?:برج|ماه)\\s*(1[0-2]|0?[1-9])\\b")
+            .find(normalizedCalendarQuery)?.groupValues?.get(1)?.toIntOrNull()
+        val namedMonth = jalaliMonthNames.entries.firstOrNull {
+            normalizedCalendarQuery.contains(it.key)
+        }?.value
+        val requestedJalaliMonth = numericMonth ?: namedMonth
+        val requestedJalaliYear = Regex("سال\\s*(13[0-9]{2}|14[0-9]{2})")
+            .find(normalizedCalendarQuery)?.groupValues?.get(1)?.toIntOrNull()
+        if (requestedJalaliMonth != null && (asksExpense || asksIncome)) {
+            val currentYear = com.maliar.pro.utils.PersianCalendarHelper.getCurrentJalaliDate().first
+            val year = requestedJalaliYear ?: currentYear
+            val month = requestedJalaliMonth
+            val start = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(year, month, 1)
+            val (nextYear, nextMonth) = if (month == 12) (year + 1) to 1 else year to (month + 1)
+            val end = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(nextYear, nextMonth, 1)
+            val monthLabel = com.maliar.pro.utils.PersianCalendarHelper.PERSIAN_MONTH_NAMES[month - 1]
+            val reportLines = mutableListOf<String>()
+            if (asksExpense) {
+                val rows = accountingManager.getAllExpensesList().filter { it.date >= start && it.date < end }
+                val total = rows.sumOf { it.amount }
+                reportLines.add("هزینه‌های $monthLabel $year: ${money(total)}؛ تعداد ثبت‌ها: ${rows.size}")
+                val categories = rows.groupBy { it.category.trim().ifBlank { "عمومی" } }
+                    .mapValues { (_, items) -> items.sumOf { it.amount } }
+                    .entries.sortedByDescending { it.value }.take(5)
+                if (categories.isNotEmpty()) {
+                    reportLines.add("بیشترین دسته‌های هزینه:")
+                    categories.forEachIndexed { index, item ->
+                        val share = if (total > 0.0) item.value / total * 100.0 else 0.0
+                        reportLines.add("${index + 1}. ${item.key}: ${money(item.value)} (${String.format(java.util.Locale.US, "%.1f", share)}٪)")
+                    }
+                }
+            }
+            if (asksIncome) {
+                val rows = accountingManager.getAllIncomesList().filter { it.date >= start && it.date < end }
+                val total = rows.sumOf { it.amount }
+                reportLines.add("درآمدهای $monthLabel $year: ${money(total)}؛ تعداد ثبت‌ها: ${rows.size}")
+                val categories = rows.groupBy { it.category.trim().ifBlank { "عمومی" } }
+                    .mapValues { (_, items) -> items.sumOf { it.value.amount } }
+                    .entries.sortedByDescending { it.value }.take(5)
+                if (categories.isNotEmpty()) {
+                    reportLines.add("بیشترین دسته‌های درآمد:")
+                    categories.forEachIndexed { index, item ->
+                        val share = if (total > 0.0) item.value / total * 100.0 else 0.0
+                        reportLines.add("${index + 1}. ${item.key}: ${money(item.value)} (${String.format(java.util.Locale.US, "%.1f", share)}٪)")
+                    }
+                }
+            }
+            reportLines.add("این گزارش با بازه دقیق ماه شمسی و از روی تمام ردیف‌های ثبت‌شده محاسبه شده است.")
+            return reportLines.joinToString("\\n")
+        }
+
         val asksTop = (text.contains("بیشترین") || text.contains("بیشتر") || text.contains("عمده")) &&
             (asksExpense || text.contains("هزینه") || text.contains("مصرف"))
         val asksQuery = text.contains("چقدر") || text.contains("کجا") || text.contains("جمع") ||
@@ -1271,9 +1331,26 @@ class AssistantViewModel(
             val nameTokens = normalizedName.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
             return nameTokens.any { it in queryTokens }
         }
-        val matchedCustomers = customerBalances.filter { relevant(it.customer.name) }.take(12)
+        val matchedCustomerBalances = customerBalances.filter { relevant(it.customer.name) }.take(12)
+        val matchedCustomers = matchedCustomerBalances
             .joinToString("\n") { "- مشتری ${it.customer.name}: مانده ${money(it.balance)}؛ فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        // Retrieve ledger movements only for customers matched by the current question.
+        // Names and transaction details are useful; phone numbers and contact details are excluded.
+        val matchedCustomerIds = matchedCustomerBalances.map { it.customer.id }.toSet()
+        val customerNameById = customerBalances.associate { it.customer.id to it.customer.name }
+        val matchedCustomerLedger = accountingManager.getAllCustomerLedgerEntriesList()
+            .filter { it.customerId in matchedCustomerIds }
+            .sortedByDescending { it.date }.take(30)
+            .joinToString("\n") { entry ->
+                val typeLabel = when (entry.type) {
+                    com.maliar.pro.database.CustomerLedgerType.CREDIT_SALE -> "فروش نسیه"
+                    com.maliar.pro.database.CustomerLedgerType.PAYMENT -> "دریافت وجه"
+                    com.maliar.pro.database.CustomerLedgerType.ADJUSTMENT -> "اصلاح حساب"
+                    com.maliar.pro.database.CustomerLedgerType.RETURN -> "مرجوعی"
+                }
+                "- ${customerNameById[entry.customerId] ?: "مشتری"}؛ $typeLabel؛ ${money(entry.amount)}؛ ${dateFormatter.format(java.util.Date(entry.date))}؛ شرح: ${entry.note.ifBlank { "بدون شرح" }}${entry.dueDate?.let { "؛ سررسید: ${dateFormatter.format(java.util.Date(it))}" } ?: ""}"
+            }.ifBlank { "برای مشتری منطبق، گردش حسابی در دفتر مشتریان پیدا نشد." }
         val matchedInventory = inventoryItems.filter { relevant(it.name) }.take(12)
             .joinToString("\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
@@ -1298,6 +1375,8 @@ class AssistantViewModel(
             داده‌های بازیابی‌شده به‌صورت هدفمند برای پرسش فعلی:
             مشتریان:
             $matchedCustomers
+            گردش دفتر مشتریان منطبق با نام‌های سؤال (بدون شماره تلفن یا اطلاعات تماس):
+            $matchedCustomerLedger
             کالاها:
             $matchedInventory
             دارایی‌ها:
