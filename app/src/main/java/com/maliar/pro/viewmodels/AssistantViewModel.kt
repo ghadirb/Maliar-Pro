@@ -11,6 +11,7 @@ import com.maliar.pro.database.Reminder
 import com.maliar.pro.database.Priority
 import com.maliar.pro.database.RecurringType
 import com.maliar.pro.database.ContactManager
+import com.maliar.pro.database.CustomerManager
 import com.maliar.pro.models.AIProvider
 import com.maliar.pro.utils.PreferencesManager
 import com.maliar.pro.utils.VoiceCallHelper
@@ -76,6 +77,14 @@ class AssistantViewModel(
 
     private var pendingDeleteTarget: PendingDelete? = null
     private var pendingEditTarget: PendingEdit? = null
+    private data class PendingCustomerEdit(
+        val id: Long, val oldName: String, val oldPhone: String, val oldDescription: String,
+        val newName: String, val newPhone: String, val newDescription: String,
+        val fieldLabel: String, val newValue: String
+    )
+    private data class CustomerEditResolution(val target: PendingCustomerEdit? = null, val message: String)
+    private var pendingCustomerEdit: PendingCustomerEdit? = null
+    private val customerManager by lazy { CustomerManager(appContext) }
 
     enum class ResponseSource(val label: String, val metricKey: String) {
         LOCAL("پاسخ بر اساس داده‌ها و محاسبات خود برنامه", "local"),
@@ -176,9 +185,12 @@ class AssistantViewModel(
                     pendingWriteCommand = null
                     val deleteSnapshot = pendingDeleteTarget
                     val editSnapshot = pendingEditTarget
+                    val customerEditSnapshot = pendingCustomerEdit
                     pendingDeleteTarget = null
                     pendingEditTarget = null
+                    pendingCustomerEdit = null
                     val result = when {
+                        customerEditSnapshot != null -> executeCustomerProfileEdit(customerEditSnapshot)
                         deleteSnapshot != null -> executePendingDelete(deleteSnapshot)
                         editSnapshot != null && (editSnapshot.kind == DeleteKind.INCOME || editSnapshot.kind == DeleteKind.EXPENSE) ->
                             executeAccountingEdit(editSnapshot)
@@ -186,7 +198,7 @@ class AssistantViewModel(
                         else -> runLocalCommand(pending)
                             ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
                     }
-                    val guardedOperation = deleteSnapshot != null || editSnapshot != null
+                    val guardedOperation = deleteSnapshot != null || editSnapshot != null || customerEditSnapshot != null
                     appendAssistantMessage(result, if (guardedOperation && !result.startsWith("✅")) ResponseSource.SYSTEM else ResponseSource.LOCAL)
                     _isProcessing.value = false
                     return@launch
@@ -195,6 +207,7 @@ class AssistantViewModel(
                     pendingWriteCommand = null
                     pendingDeleteTarget = null
                     pendingEditTarget = null
+                    pendingCustomerEdit = null
                     appendAssistantMessage("درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", ResponseSource.SYSTEM)
                     _isProcessing.value = false
                     return@launch
@@ -215,6 +228,30 @@ class AssistantViewModel(
                     val amountText = com.maliar.pro.utils.CurrencyFormatter.format(target.amount, "")
                     appendAssistantMessage(
                         "پیش‌نمایش حذف\nنوع اطلاعات: ${target.kind.label}\nعنوان: «${target.title}»\nمبلغ: $amountText تومان\n\nاگر همین مورد را می‌خواهید حذف کنید «تأیید» و برای لغو «لغو» را بفرستید. تا پیش از تأیید هیچ اطلاعاتی حذف نمی‌شود.",
+                        ResponseSource.SYSTEM
+                    )
+                }
+                _isProcessing.value = false
+                return@launch
+            }
+
+            if (isCustomerProfileEditIntent(message)) {
+                val resolution = resolveCustomerProfileEdit(message)
+                val target = resolution.target
+                if (target == null) {
+                    appendAssistantMessage(resolution.message, ResponseSource.SYSTEM)
+                } else {
+                    pendingWriteCommand = message
+                    pendingCustomerEdit = target
+                    val oldValue = when (target.fieldLabel) {
+                        "نام" -> target.oldName
+                        "شماره تماس" -> target.oldPhone
+                        else -> target.oldDescription
+                    }
+                    appendAssistantMessage(
+                        "پیش‌نمایش ویرایش مشخصات مشتری\nمشتری: «" + target.oldName + "»\nفیلد: " + target.fieldLabel +
+                            "\nمقدار فعلی: «" + oldValue + "»\nمقدار جدید: «" + target.newValue +
+                            "»\n\nسوابق مالی و گردش حساب مشتری دست‌نخورده می‌مانند. برای اجرا «تأیید» و برای لغو «لغو» را بفرستید.",
                         ResponseSource.SYSTEM
                     )
                 }
@@ -476,6 +513,66 @@ class AssistantViewModel(
             else -> return "⚠️ این نوع اطلاعات در این مسیر ویرایش پشتیبانی نمی‌شود."
         }
         return "✅ مبلغ «${target.title}» با تأیید شما از ${com.maliar.pro.utils.CurrencyFormatter.format(target.oldAmount, "")} به ${com.maliar.pro.utils.CurrencyFormatter.format(target.newAmount, "")} تومان تغییر کرد."
+    }
+
+    private fun isCustomerProfileEditIntent(message: String): Boolean {
+        val normalized = normalizeDeleteText(message)
+        val edit = listOf("ویرایش", "تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن")
+            .any { normalized.contains(it) }
+        val field = listOf("نام", "شماره تماس", "تلفن", "توضیحات", "شرح").any { normalized.contains(it) }
+        return edit && normalized.contains("مشتری") && field
+    }
+
+    private suspend fun resolveCustomerProfileEdit(message: String): CustomerEditResolution {
+        val normalized = normalizeDeleteText(message)
+        val field = when {
+            normalized.contains("شماره تماس") || normalized.contains("تلفن") -> "phone"
+            normalized.contains("توضیحات") || normalized.contains("شرح") -> "description"
+            normalized.contains("نام") -> "name"
+            else -> return CustomerEditResolution(message = "فیلد مشتری را مشخص کنید: نام، شماره تماس یا توضیحات.")
+        }
+        val delimiter = normalized.lastIndexOf(" به ")
+        if (delimiter < 0) return CustomerEditResolution(message = "مقدار جدید را مشخص کنید؛ نمونه: نام مشتری احمدی را به محمدی تغییر بده.")
+        var newValue = normalized.substring(delimiter + 4).trim()
+        val endings = listOf("تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن")
+        for (ending in endings) if (newValue.endsWith(ending)) newValue = newValue.removeSuffix(ending).trim()
+        if (newValue.isBlank()) return CustomerEditResolution(message = "مقدار جدید خالی است.")
+        val customerPart = normalized.substringAfter("مشتری", "").substringBefore(" را ").trim()
+        val stop = setOf("نام", "شماره", "تماس", "تلفن", "توضیحات", "شرح", "را", "به", "مشتری", "ویرایش", "تغییر", "بده", "کن", "اصلاح")
+        val tokens = customerPart.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 && it !in stop }
+        if (tokens.isEmpty()) return CustomerEditResolution(message = "عنوان مشتری را دقیق بنویسید.")
+        val matches = customerManager.getAll().first().filter { customer ->
+            val name = normalizeDeleteText(customer.name)
+            tokens.all { name.contains(it) }
+        }
+        if (matches.size != 1) {
+            val detail = if (matches.isEmpty()) "مشتری یکتایی پیدا نشد." else
+                "چند مشتری پیدا شد: " + matches.take(5).joinToString("، ") { it.name } + "."
+            return CustomerEditResolution(message = detail + " نام دقیق‌تری وارد کنید. هیچ تغییری انجام نشد.")
+        }
+        val customer = matches.single()
+        val newName = if (field == "name") newValue else customer.name
+        val newPhone = if (field == "phone") newValue.filter { it.isDigit() || it == '+' || it == '-' || it == ' ' } else customer.phoneNumber
+        val newDescription = if (field == "description") newValue else customer.description
+        if (field == "phone" && newPhone.count { it.isDigit() } < 7)
+            return CustomerEditResolution(message = "شماره تماس معتبر نیست؛ حداقل ۷ رقم وارد کنید.")
+        val label = when (field) { "name" -> "نام"; "phone" -> "شماره تماس"; else -> "توضیحات" }
+        return CustomerEditResolution(PendingCustomerEdit(
+            customer.id, customer.name, customer.phoneNumber, customer.description,
+            newName, newPhone, newDescription, label, newValue
+        ), "آماده")
+    }
+
+    private suspend fun executeCustomerProfileEdit(target: PendingCustomerEdit): String {
+        val saved = customerManager.updateProfileIfUnchanged(
+            target.id, target.oldName, target.oldPhone, target.oldDescription,
+            target.newName, target.newPhone, target.newDescription
+        )
+        return if (saved) {
+            "✅ مشخصات مشتری «" + target.oldName + "» با موفقیت به‌روزرسانی شد. سوابق مالی و گردش حساب او تغییر نکرد."
+        } else {
+            "مشخصات مشتری از زمان پیش‌نمایش تغییر کرده یا مشتری حذف شده است؛ عملیات لغو شد."
+        }
     }
 
     private fun isAccountingEditIntent(message: String): Boolean {

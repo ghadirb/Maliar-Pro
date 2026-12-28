@@ -54,6 +54,32 @@ class CustomerManager(context: Context) {
         dao.update(customer.copy(updatedAt = System.currentTimeMillis()))
     }
 
+    /** Compare-and-update for assistant previews; ledger rows remain untouched. */
+    suspend fun updateProfileIfUnchanged(
+        id: Long,
+        expectedName: String,
+        expectedPhone: String,
+        expectedDescription: String,
+        newName: String,
+        newPhone: String,
+        newDescription: String
+    ): Boolean = database.withTransaction {
+        val current = dao.getById(id) ?: return@withTransaction false
+        if (current.name != expectedName ||
+            current.phoneNumber != expectedPhone ||
+            current.description != expectedDescription
+        ) return@withTransaction false
+        val cleanName = newName.trim()
+        if (cleanName.isBlank()) return@withTransaction false
+        dao.update(current.copy(
+            name = cleanName,
+            phoneNumber = newPhone.trim(),
+            description = newDescription.trim(),
+            updatedAt = System.currentTimeMillis()
+        ))
+        true
+    }
+
     /** A customer may only be removed before ledger activity exists, preserving audit data. */
     suspend fun delete(customer: Customer): Boolean = database.withTransaction {
         if (dao.getEntriesList(customer.id).isNotEmpty()) return@withTransaction false
