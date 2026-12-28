@@ -1052,10 +1052,12 @@ class AssistantViewModel(
                     put("role", "system")
                     put("content", systemPrompt)
                 })
-                put(JSONObject().apply {
-                    put("role", "user")
-                    put("content", message)
-                })
+                _chatMessages.value.takeLast(10).forEach { chatMessage ->
+                    put(JSONObject().apply {
+                        put("role", if (chatMessage.isUser) "user" else "assistant")
+                        put("content", chatMessage.text)
+                    })
+                }
             }
             com.maliar.pro.utils.AIBackendClient.chat(appContext, messages, maxTokens = 1500)
         } catch (e: Exception) {
@@ -1354,10 +1356,12 @@ class AssistantViewModel(
                         put("role", "system")
                         put("content", systemPrompt)
                     })
-                    put(JSONObject().apply {
-                        put("role", "user")
-                        put("content", message)
-                    })
+                    _chatMessages.value.takeLast(10).forEach { chatMessage ->
+                        put(JSONObject().apply {
+                            put("role", if (chatMessage.isUser) "user" else "assistant")
+                            put("content", chatMessage.text)
+                        })
+                    }
                 })
                 put("max_tokens", 1500)
                 put("temperature", 0.7)
@@ -1412,10 +1416,12 @@ class AssistantViewModel(
                         put("role", "system")
                         put("content", systemPrompt)
                     })
-                    put(JSONObject().apply {
-                        put("role", "user")
-                        put("content", message)
-                    })
+                    _chatMessages.value.takeLast(10).forEach { chatMessage ->
+                        put(JSONObject().apply {
+                            put("role", if (chatMessage.isUser) "user" else "assistant")
+                            put("content", chatMessage.text)
+                        })
+                    }
                 })
                 put("max_tokens", 500)
                 put("temperature", 0.7)
