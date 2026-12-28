@@ -1217,6 +1217,28 @@ class AssistantViewModel(
                 "- دسته: ${row.category.ifBlank { "عمومی" }}؛ شرح: ${row.description.ifBlank { "بدون شرح" }}؛ مبلغ: ${com.maliar.pro.utils.CurrencyFormatter.format(row.amount, "")} تومان"
             }.ifBlank { "داده‌ای ثبت نشده است." }
 
+        // Retrieve matching transactions from the full local history (not only the
+        // latest-period overview) when a question mentions a category or description.
+        val matchedHistoricalExpenses = accountingManager.getAllExpensesList()
+            .filter { relevant(it.category) || relevant(it.description) }
+            .sortedByDescending { it.date }.take(25)
+            .joinToString("\n") { row ->
+                "- هزینه: ${row.category.ifBlank { "عمومی" }}؛ ${row.description.ifBlank { "بدون شرح" }}؛ ${money(row.amount)}؛ ${dateFormatter.format(java.util.Date(row.date))}"
+            }.ifBlank { "هزینه منطبقی در سوابق پیدا نشد." }
+        val matchedHistoricalIncomes = accountingManager.getAllIncomesList()
+            .filter { relevant(it.category) || relevant(it.description) || relevant(it.productName) }
+            .sortedByDescending { it.date }.take(25)
+            .joinToString("\n") { row ->
+                "- درآمد: ${row.category.ifBlank { "عمومی" }}؛ ${row.description.ifBlank { row.productName.ifBlank { "بدون شرح" } }}؛ ${money(row.amount)}؛ ${dateFormatter.format(java.util.Date(row.date))}"
+            }.ifBlank { "درآمد منطبقی در سوابق پیدا نشد." }
+        val historicalFocusedContext = if (queryTokens.isEmpty()) "" else """
+            تراکنش‌های تاریخی منطبق با عبارت‌های سؤال (حداکثر ۲۵ مورد از هر نوع، جدیدترین ابتدا):
+            هزینه‌ها:
+            $matchedHistoricalExpenses
+            درآمدها:
+            $matchedHistoricalIncomes
+        """.trimIndent()
+
         return """
             شما یک دستیار هوشمند مالی و شخصی به نام "مالیار" هستید. فقط به خلاصه‌ای از داده‌های حسابداری و وضعیت مالی که در همین پیام آمده دسترسی دارید؛ به دیتابیس زنده یا همه اطلاعات گوشی دسترسی مستقیم ندارید.
             اطلاعات کاربر:
@@ -1233,6 +1255,7 @@ class AssistantViewModel(
             $recentExpenseRows
             - حداکثر ۱۲ درآمد اخیر دوره جاری:
             $recentIncomeRows
+            $historicalFocusedContext
             - یادآوری‌های فعال: ${activeReminders.size} عدد
             - چک‌های وصول نشده: ${uncashedChecks.size} عدد
             - اقساط فعال: ${activeInstallments.size} عدد
