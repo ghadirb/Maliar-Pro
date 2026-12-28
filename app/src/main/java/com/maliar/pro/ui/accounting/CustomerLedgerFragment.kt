@@ -140,7 +140,10 @@ class CustomerLedgerFragment : Fragment() {
         val payment = android.widget.Button(requireContext()).apply { text = "دریافت وجه"; setOnClickListener { paymentDialog(customer) } }
         val adjustment = android.widget.Button(requireContext()).apply { text = "اصلاح حساب"; setOnClickListener { adjustmentDialog(customer) } }
         val reminder = android.widget.Button(requireContext()).apply { text = "یادآوری پیگیری بدهی"; setOnClickListener { reminderDialog(customer) } }
+        val edit = android.widget.Button(requireContext()).apply { text = "ویرایش اطلاعات مشتری"; setOnClickListener { editCustomerDialog(customer) } }
+        val delete = android.widget.Button(requireContext()).apply { text = "حذف مشتری"; setOnClickListener { confirmDeleteCustomer(customer) } }
         content.addView(sale); content.addView(payment); content.addView(adjustment); content.addView(reminder)
+        content.addView(edit); content.addView(delete)
         content.addView(title("گردش حساب").apply { textSize = 16f; setPadding(0, 16, 0, 4) })
         val rows = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
         content.addView(rows)
@@ -179,6 +182,54 @@ class CustomerLedgerFragment : Fragment() {
             .setNegativeButton("لغو", null).setPositiveButton("ذخیره") { _, _ ->
                 val title = name.text.toString().trim()
                 if (title.isNotBlank()) viewLifecycleOwner.lifecycleScope.launch { manager.add(Customer(name = title, phoneNumber = phone.text.toString().trim(), description = note.text.toString().trim())) }
+            }.show()
+    }
+
+    private fun editCustomerDialog(customer: Customer) {
+        val box = formBox()
+        val name = field("نام مشتری").apply { setText(customer.name) }
+        val phone = field("شماره تماس (اختیاری)").apply { setText(customer.phoneNumber) }
+        val note = field("توضیحات (اختیاری)").apply { setText(customer.description) }
+        box.addView(name); box.addView(phone); box.addView(note)
+        AlertDialog.Builder(requireContext()).setTitle("ویرایش مشتری").setView(box)
+            .setNegativeButton("لغو", null).setPositiveButton("ذخیره تغییرات") { _, _ ->
+                val updatedName = name.text.toString().trim()
+                if (updatedName.isBlank()) {
+                    android.widget.Toast.makeText(requireContext(), "نام مشتری نمی‌تواند خالی باشد.", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        val updated = customer.copy(
+                            name = updatedName,
+                            phoneNumber = phone.text.toString().trim(),
+                            description = note.text.toString().trim()
+                        )
+                        manager.update(updated)
+                        android.widget.Toast.makeText(requireContext(), "اطلاعات مشتری ویرایش شد.", android.widget.Toast.LENGTH_SHORT).show()
+                        showCustomer(updated)
+                    }
+                }
+            }.show()
+    }
+
+    private fun confirmDeleteCustomer(customer: Customer) {
+        AlertDialog.Builder(requireContext())
+            .setTitle("حذف مشتری")
+            .setMessage("مشتری «${customer.name}» حذف شود؟ اگر برای او گردش حساب ثبت شده باشد، حذف کامل انجام نمی‌شود تا سوابق مالی محفوظ بماند.")
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("حذف") { _, _ ->
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val deleted = manager.delete(customer)
+                    if (deleted) {
+                        android.widget.Toast.makeText(requireContext(), "مشتری حذف شد.", android.widget.Toast.LENGTH_SHORT).show()
+                        showCustomers()
+                    } else {
+                        AlertDialog.Builder(requireContext())
+                            .setTitle("امکان حذف وجود ندارد")
+                            .setMessage("برای این مشتری سابقه فروش، دریافت وجه یا گردش حساب ثبت شده است. برای حفظ سوابق مالی، حذف کامل مجاز نیست؛ می‌توانید نام و اطلاعات تماس او را ویرایش کنید.")
+                            .setPositiveButton("متوجه شدم", null)
+                            .show()
+                    }
+                }
             }.show()
     }
 
