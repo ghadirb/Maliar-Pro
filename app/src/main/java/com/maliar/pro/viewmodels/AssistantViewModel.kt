@@ -1465,7 +1465,7 @@ class AssistantViewModel(
             $matchedDebtorRows
             اقساط:
             $matchedInstallments
-            چک‌های وصول‌نشده (بدون شماره چک یا اطلاعات بانکی):
+            چک‌های مرتبط، وصول‌شده یا وصول‌نشده (بدون شماره چک یا اطلاعات بانکی):
             $matchedChecks
             خودروها و سرویس‌ها:
             $matchedCars
