@@ -17,6 +17,16 @@ class MarketPricePeriodAndProfitTest {
         assertEquals(25.0, result.changePercent, 0.0001)
     }
 
+    @Test fun comparesMonthlyWindows() {
+        val now = 100L * MarketPricePeriodComparisonCalculator.MONTH_MS
+        val values = listOf(
+            quote(500.0, at = now - 2 * MarketPricePeriodComparisonCalculator.MONTH_MS),
+            quote(550.0, at = now - MarketPricePeriodComparisonCalculator.MONTH_MS / 3)
+        )
+        val result = MarketPricePeriodComparisonCalculator.compare(values, "RETAIL", MarketPricePeriodComparisonCalculator.MONTH_MS, now)!!
+        assertEquals(10.0, result.changePercent, 0.0001)
+    }
+
     @Test fun separatesRetailAndWholesaleAndRequiresBothWindows() {
         val now = 100L * MarketPricePeriodComparisonCalculator.WEEK_MS
         val values = listOf(quote(100.0, "WHOLESALE", now - 2 * MarketPricePeriodComparisonCalculator.WEEK_MS), quote(150.0, "RETAIL", now - MarketPricePeriodComparisonCalculator.WEEK_MS / 2))
