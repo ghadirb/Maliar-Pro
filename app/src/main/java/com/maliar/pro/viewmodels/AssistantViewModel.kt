@@ -1104,26 +1104,26 @@ class AssistantViewModel(
             return nameTokens.any { it in queryTokens }
         }
         val matchedCustomers = customerBalances.filter { relevant(it.customer.name) }.take(12)
-            .joinToString("\\n") { "- مشتری ${it.customer.name}: مانده ${money(it.balance)}؛ فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}" }
+            .joinToString("\n") { "- مشتری ${it.customer.name}: مانده ${money(it.balance)}؛ فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val matchedInventory = inventoryItems.filter { relevant(it.name) }.take(12)
-            .joinToString("\\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
+            .joinToString("\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val matchedAssets = allAssets.filter { relevant(it.title) }.take(12)
-            .joinToString("\\n") { "- دارایی ${it.title}: ${money(it.value)}؛ نوع ${it.type}" }
+            .joinToString("\n") { "- دارایی ${it.title}: ${money(it.value)}؛ نوع ${it.type}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val matchedDebts = allDebts.filter { relevant(it.title) }.take(12)
-            .joinToString("\\n") { "- بدهی ${it.title}: ${money(it.amount)}؛ ${if (it.isPaid) "پرداخت‌شده" else "پرداخت‌نشده"}" }
+            .joinToString("\n") { "- بدهی ${it.title}: ${money(it.amount)}؛ ${if (it.isPaid) "پرداخت‌شده" else "پرداخت‌نشده"}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val matchedGoals = allGoals.filter { relevant(it.title) }.take(12)
-            .joinToString("\\n") { "- هدف ${it.title}: هدف ${money(it.targetAmount)}؛ پیشرفت ${money(it.currentProgress)}" }
+            .joinToString("\n") { "- هدف ${it.title}: هدف ${money(it.targetAmount)}؛ پیشرفت ${money(it.currentProgress)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val matchedReminders = allReminders.filter { !it.isCompleted && relevant(it.title) }.take(12)
-            .joinToString("\\n") { "- یادآوری ${it.title}: ${dateFormatter.format(java.util.Date(it.triggerTime))}" }
+            .joinToString("\n") { "- یادآوری ${it.title}: ${dateFormatter.format(java.util.Date(it.triggerTime))}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val matchedBusinessRows = businessTransactions.filter {
             relevant(it.description) || relevant(it.productName)
-        }.take(12).joinToString("\\n") {
+        }.take(12).joinToString("\n") {
             "- ${it.type}: ${it.description.ifBlank { it.productName }}؛ مبلغ ${money(it.amount)}؛ تاریخ ${dateFormatter.format(java.util.Date(it.date))}"
         }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val focusedContext = if (queryTokens.isEmpty()) "" else """
@@ -1208,7 +1208,7 @@ class AssistantViewModel(
             - اقساط پرداخت‌نشده:
             $installmentSection
             - چک‌های وصول‌نشده (بدون شماره چک و اطلاعات بانکی):
-            ${allChecks.filter { !it.isCashed }.take(25).joinToString("\\n") { "- مبلغ ${money(it.amount)}؛ صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}" }.ifBlank { "چک وصول‌نشده ثبت نشده است." }}
+            ${allChecks.filter { !it.isCashed }.take(25).joinToString("\n") { "- مبلغ ${money(it.amount)}؛ صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}" }.ifBlank { "چک وصول‌نشده ثبت نشده است." }}
             - یادآوری‌های فعال:
             $reminderSection
             - گردش‌های کسب‌وکار (حداکثر ۲۰ مورد اخیر):
