@@ -396,18 +396,18 @@ class MarketAssistantFragment : Fragment() {
             val increases = movers.filter { it.trend.changePercent > 0.0 }.sortedByDescending { it.trend.changePercent }.take(5)
             val decreases = movers.filter { it.trend.changePercent < 0.0 }.sortedBy { it.trend.changePercent }.take(5)
             val message = buildString {
-                append("بیشترین افزایش قیمت (بر اساس دو ثبت معتبر اخیر):\\n")
-                if (increases.isEmpty()) append("موردی با افزایش ثبت‌شده وجود ندارد.\\n")
+                append("بیشترین افزایش قیمت (بر اساس دو ثبت معتبر اخیر):\n")
+                if (increases.isEmpty()) append("موردی با افزایش ثبت‌شده وجود ندارد.\n")
                 increases.forEachIndexed { index, item ->
-                    append("${index + 1}. ${item.productName} · ${item.type}: +${String.format(java.util.Locale.US, "%.1f", item.trend.changePercent)}٪\\n")
+                    append("${index + 1}. ${item.productName} · ${item.type}: +${String.format(java.util.Locale.US, "%.1f", item.trend.changePercent)}٪\n")
                 }
-                append("\\nبیشترین کاهش قیمت:\\n")
-                if (decreases.isEmpty()) append("موردی با کاهش ثبت‌شده وجود ندارد.\\n")
+                append("\nبیشترین کاهش قیمت:\n")
+                if (decreases.isEmpty()) append("موردی با کاهش ثبت‌شده وجود ندارد.\n")
                 decreases.forEachIndexed { index, item ->
-                    append("${index + 1}. ${item.productName} · ${item.type}: ${String.format(java.util.Locale.US, "%.1f", item.trend.changePercent)}٪\\n")
+                    append("${index + 1}. ${item.productName} · ${item.type}: ${String.format(java.util.Locale.US, "%.1f", item.trend.changePercent)}٪\n")
                 }
-                if (movers.isEmpty()) append("\\nبرای رتبه‌بندی هر کالا حداقل دو قیمت معتبر از یک نوع (خرده یا عمده) لازم است.")
-                append("\\nاین رتبه‌بندی فقط سوابق قیمت را می‌خواند و هیچ داده‌ای را تغییر نمی‌دهد.")
+                if (movers.isEmpty()) append("\nبرای رتبه‌بندی هر کالا حداقل دو قیمت معتبر از یک نوع (خرده یا عمده) لازم است.")
+                append("\nاین رتبه‌بندی فقط سوابق قیمت را می‌خواند و هیچ داده‌ای را تغییر نمی‌دهد.")
             }
             AlertDialog.Builder(requireContext()).setTitle("بیشترین تغییرات قیمت بازار").setMessage(message).setPositiveButton("بستن", null).show()
         }
