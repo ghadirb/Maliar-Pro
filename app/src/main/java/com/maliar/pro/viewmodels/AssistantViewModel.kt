@@ -1353,7 +1353,7 @@ class AssistantViewModel(
                     com.maliar.pro.database.CustomerLedgerType.ADJUSTMENT -> "اصلاح حساب"
                     com.maliar.pro.database.CustomerLedgerType.RETURN -> "مرجوعی"
                 }
-                val safeNote = entry.note
+                val safeNote = normalizeDigits(entry.note)
                     .replace(Regex("(?:\\+?98|0)?9[0-9]{9}|\\b[0-9]{10,13}\\b"), "[شماره تماس حذف شد]")
                     .take(120)
                     .ifBlank { "بدون شرح" }
