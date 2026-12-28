@@ -1279,7 +1279,8 @@ class AssistantViewModel(
         val allChecks = accountingManager.getAllChecksList()
         val allInstallments = accountingManager.getAllInstallmentsList()
         val allReminders = reminderManager.getAllRemindersList()
-        val debtors = com.maliar.pro.database.DebtorManager(appContext).getAllDebtors().first()
+        val debtorManager = com.maliar.pro.database.DebtorManager(appContext)
+        val debtors = debtorManager.getAllDebtors().first()
         val cars = com.maliar.pro.database.CarManager(appContext).getAllCarsList()
         val carServices = com.maliar.pro.database.CarManager(appContext).getAllServiceItemsList()
         val dateFormatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
@@ -1382,10 +1383,22 @@ class AssistantViewModel(
         val matchedFixedIncomes = fixedIncomes.filter { relevant(it.title) }.take(12)
             .joinToString("\n") { "- ${it.title}: ${money(it.amount)}؛ نوع ${it.type}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedDebtorRows = debtors.filter { relevant(it.name) && !it.isSettled }.take(12)
-            .joinToString("\n") { row ->
-                "- ${row.name}: ${money(row.amount)}؛ جهت: ${if (row.direction == com.maliar.pro.database.DebtorDirection.THEY_OWE_ME) "طلب از او" else "بدهی به او"}؛ سررسید: ${row.dueDate?.let { dateFormatter.format(java.util.Date(it)) } ?: "نامشخص"}"
-            }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedDebtorRowsList = debtors.filter { relevant(it.name) && !it.isSettled }.take(10)
+        val matchedDebtorRows = if (matchedDebtorRowsList.isEmpty()) {
+            "مورد منطبق مشخصی پیدا نشد."
+        } else {
+            val lines = mutableListOf<String>()
+            for (row in matchedDebtorRowsList) {
+                val payments = debtorManager.getPaymentsForDebtorList(row.id)
+                val paid = payments.sumOf { it.amount }
+                val remaining = (row.amount - paid).coerceAtLeast(0.0)
+                val latestPayment = payments.maxByOrNull { it.date }?.date
+                lines.add(
+                    "- ${row.name}: اصل مبلغ ${money(row.amount)}؛ پرداخت‌شده ${money(paid)}؛ مانده ${money(remaining)}؛ تعداد پرداخت‌ها ${payments.size}؛ جهت: ${if (row.direction == com.maliar.pro.database.DebtorDirection.THEY_OWE_ME) "طلب از او" else "بدهی به او"}؛ آخرین پرداخت: ${latestPayment?.let { dateFormatter.format(java.util.Date(it)) } ?: "ندارد"}؛ سررسید: ${row.dueDate?.let { dateFormatter.format(java.util.Date(it)) } ?: "نامشخص"}"
+                )
+            }
+            lines.joinToString("\n")
+        }
         val matchedInstallments = allInstallments.filter { relevant(it.title) && it.paidInstallments < it.totalInstallments }.take(12)
             .joinToString("\n") { "- ${it.title}: هر قسط ${money(it.installmentAmount)}؛ پرداخت‌شده ${it.paidInstallments} از ${it.totalInstallments}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
