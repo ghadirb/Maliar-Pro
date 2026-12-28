@@ -187,8 +187,8 @@ class AssistantViewModel(
             ?: tryExecuteReminderCommand(message)
             ?: tryExecuteFinancialStatusCommand(message)
     } catch (e: Exception) {
-        android.util.Log.e("AssistantVM", "Local command execution failed for: $message", e)
-        "❌ اجرای عملیات انجام نشد: ${e.message ?: "خطای نامشخص"}"
+        android.util.Log.e("AssistantVM", "Local command execution failed", e)
+        "❌ اجرای عملیات با خطا روبه‌رو شد. پیش از تکرار، نتیجه را در فهرست ثبت‌ها بررسی کنید."
     }
 
     private fun isPotentialWriteCommand(message: String): Boolean {
