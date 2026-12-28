@@ -103,6 +103,9 @@ class AssistantViewModel(
     )
     private data class StockAdjustmentResolution(val target: PendingStockAdjustment? = null, val message: String)
     private var pendingStockAdjustment: PendingStockAdjustment? = null
+    private data class PendingMarketQuote(val productId: Long, val productName: String, val priceType: String, val price: Double)
+    private data class MarketQuoteResolution(val target: PendingMarketQuote? = null, val message: String)
+    private var pendingMarketQuote: PendingMarketQuote? = null
     private val businessManager by lazy { BusinessManager(appContext) }
 
     enum class ResponseSource(val label: String, val metricKey: String) {
@@ -207,12 +210,15 @@ class AssistantViewModel(
                     val customerEditSnapshot = pendingCustomerEdit
                     val productEditSnapshot = pendingProductEdit
                     val stockAdjustmentSnapshot = pendingStockAdjustment
+                    val marketQuoteSnapshot = pendingMarketQuote
                     pendingDeleteTarget = null
                     pendingEditTarget = null
                     pendingCustomerEdit = null
                     pendingProductEdit = null
                     pendingStockAdjustment = null
+                    pendingMarketQuote = null
                     val result = when {
+                        marketQuoteSnapshot != null -> executeManualMarketQuote(marketQuoteSnapshot)
                         stockAdjustmentSnapshot != null -> executeStockAdjustment(stockAdjustmentSnapshot)
                         productEditSnapshot != null -> executeProductProfileEdit(productEditSnapshot)
                         customerEditSnapshot != null -> executeCustomerProfileEdit(customerEditSnapshot)
@@ -223,7 +229,7 @@ class AssistantViewModel(
                         else -> runLocalCommand(pending)
                             ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
                     }
-                    val guardedOperation = deleteSnapshot != null || editSnapshot != null || customerEditSnapshot != null || productEditSnapshot != null || stockAdjustmentSnapshot != null
+                    val guardedOperation = deleteSnapshot != null || editSnapshot != null || customerEditSnapshot != null || productEditSnapshot != null || stockAdjustmentSnapshot != null || marketQuoteSnapshot != null
                     appendAssistantMessage(result, if (guardedOperation && !result.startsWith("✅")) ResponseSource.SYSTEM else ResponseSource.LOCAL)
                     _isProcessing.value = false
                     return@launch
@@ -235,6 +241,7 @@ class AssistantViewModel(
                     pendingCustomerEdit = null
                     pendingProductEdit = null
                     pendingStockAdjustment = null
+                    pendingMarketQuote = null
                     appendAssistantMessage("درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", ResponseSource.SYSTEM)
                     _isProcessing.value = false
                     return@launch
@@ -276,6 +283,25 @@ class AssistantViewModel(
                     val action = if (target.quantityDelta > 0) "افزایش" else "کاهش"
                     appendAssistantMessage(
                         "پیش‌نمایش تعدیل موجودی کالا\nکالا: «${target.productName}»\nموجودی فعلی: $currentText\nمقدار $action: $deltaText\nموجودی پس از تغییر: $newText\n\nاین عملیات فقط موجودی را اصلاح می‌کند و سابقه خرید، فروش، بهای میانگین و حداقل موجودی را تغییر نمی‌دهد؛ یک ردیف سابقه تعدیل ثبت می‌شود. برای اجرا «تأیید» و برای لغو «لغو» را بفرستید.",
+                        ResponseSource.SYSTEM
+                    )
+                }
+                _isProcessing.value = false
+                return@launch
+            }
+
+            if (isManualMarketPriceIntent(message)) {
+                val resolution = resolveManualMarketPrice(message)
+                val target = resolution.target
+                if (target == null) {
+                    appendAssistantMessage(resolution.message, ResponseSource.SYSTEM)
+                } else {
+                    pendingWriteCommand = message
+                    pendingMarketQuote = target
+                    val kind = if (target.priceType == "WHOLESALE") "عمده" else "خرده"
+                    val priceText = com.maliar.pro.utils.CurrencyFormatter.format(target.price, "")
+                    appendAssistantMessage(
+                        "پیش‌نمایش ثبت قیمت بازار\\nکالا: «${target.productName}»\\nنوع قیمت: $kind\\nقیمت: $priceText تومان\\nمنبع: ثبت دستی توسط شما\\n\\nاین کار یک سابقه قیمت جدید اضافه می‌کند؛ قیمت‌های قبلی، قیمت فروش معاملات، خریدها و موجودی تغییر نمی‌کنند. برای ثبت «تأیید» و برای لغو «لغو» را بفرستید.",
                         ResponseSource.SYSTEM
                     )
                 }
@@ -652,6 +678,58 @@ class AssistantViewModel(
         if (!saved) return "⚠️ موجودی کالا از زمان پیش‌نمایش تغییر کرده است؛ برای جلوگیری از ثبت مقدار اشتباه عملیات لغو شد. موجودی را دوباره بررسی و درخواست را تکرار کنید."
         val newQuantity = target.expectedQuantity + target.quantityDelta
         return "✅ موجودی «${target.productName}» پس از تأیید شما از ${target.expectedQuantity} به $newQuantity تغییر کرد. سابقه تعدیل نیز ثبت شد."
+    }
+
+    private fun isManualMarketPriceIntent(message: String): Boolean {
+        val normalized = normalizeDeleteText(message)
+        val hasWrite = listOf("ثبت کن", "ثبت کن", "اضافه کن", "وارد کن", "ذخیره کن").any { normalized.contains(it) }
+        val hasPrice = normalized.contains("قیمت") && (normalized.contains("کالا") || normalized.contains("محصول"))
+        val isQuestion = listOf("؟", "چقدر", "چند", "تحلیل", "مقایسه", "آخرین", "نمایش بده").any { normalized.contains(it) }
+        return hasWrite && hasPrice && !isQuestion
+    }
+
+    private suspend fun resolveManualMarketPrice(message: String): MarketQuoteResolution {
+        val normalized = normalizeDeleteText(message)
+        val priceType = when {
+            normalized.contains("عمده") -> "WHOLESALE"
+            normalized.contains("خرده") || normalized.contains("بازار") -> "RETAIL"
+            else -> return MarketQuoteResolution(message = "نوع قیمت را مشخص کنید؛ مثلاً «قیمت عمده کالای لپ‌تاپ را ۲۵ میلیون تومان ثبت کن» یا «قیمت خرده ...». هیچ قیمتی ثبت نشد.")
+        }
+        val productPart = when {
+            normalized.contains("کالای") -> normalized.substringAfter("کالای").substringBefore(" را ").trim()
+            normalized.contains("کالا") -> normalized.substringAfter("کالا").substringBefore(" را ").trim()
+            normalized.contains("محصول") -> normalized.substringAfter("محصول").substringBefore(" را ").trim()
+            else -> ""
+        }
+        val priceTail = normalized.substringAfter(" را ", "")
+        val amount = parsePersianAmount(priceTail)
+        if (amount == null || !amount.isFinite() || amount <= 0.0) {
+            return MarketQuoteResolution(message = "مبلغ قیمت را بعد از «را» وارد کنید؛ نمونه: «قیمت عمده کالای لپ‌تاپ را ۲۵ میلیون تومان ثبت کن». هیچ قیمتی ثبت نشد.")
+        }
+        val stop = setOf("قیمت", "کالا", "کالای", "محصول", "را", "به", "مبلغ", "عمده", "خرده", "بازار", "تومان", "ثبت", "کن", "اضافه", "وارد", "ذخیره")
+        val tokens = productPart.split(Regex("[^\\\\p{L}\\\\p{N}]+")).filter { it.length > 1 && it !in stop }
+        if (tokens.isEmpty()) return MarketQuoteResolution(message = "نام کالا را دقیق وارد کنید. هیچ قیمتی ثبت نشد.")
+        val products = marketAssistantManager.products().first()
+        val matches = products.filter { product ->
+            val name = normalizeDeleteText(product.name)
+            tokens.all { name.contains(it) }
+        }
+        if (matches.size != 1) {
+            val detail = if (matches.isEmpty()) "کالای یکتایی پیدا نشد." else "چند کالا پیدا شد: " + matches.take(5).joinToString("، ") { it.name } + "."
+            return MarketQuoteResolution(message = detail + " نام دقیق‌تر را وارد کنید؛ هیچ قیمتی ثبت نشد.")
+        }
+        val product = matches.single()
+        return MarketQuoteResolution(PendingMarketQuote(product.id, product.name, priceType, amount), "آماده")
+    }
+
+    private suspend fun executeManualMarketQuote(target: PendingMarketQuote): String {
+        val saved = marketAssistantManager.addManualQuoteIfProductUnchanged(
+            target.productId, target.productName, target.priceType, target.price
+        )
+        if (!saved) return "⚠️ کالا از زمان پیش‌نمایش تغییر کرده یا مبلغ معتبر نیست؛ قیمت ثبت نشد. درخواست را دوباره بررسی کنید."
+        val kind = if (target.priceType == "WHOLESALE") "عمده" else "خرده"
+        val amount = com.maliar.pro.utils.CurrencyFormatter.format(target.price, "")
+        return "✅ قیمت $kind کالای «${target.productName}» به مبلغ $amount تومان به‌عنوان سابقه جدید ثبت شد. قیمت‌های قبلی و معاملات تغییر نکردند."
     }
 
     private fun isProductProfileEditIntent(message: String): Boolean {
