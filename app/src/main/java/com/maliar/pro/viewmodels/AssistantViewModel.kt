@@ -233,7 +233,7 @@ class AssistantViewModel(
                     val oldText = com.maliar.pro.utils.CurrencyFormatter.format(target.oldAmount, "")
                     val newText = com.maliar.pro.utils.CurrencyFormatter.format(target.newAmount, "")
                     appendAssistantMessage(
-                        "پیش‌نمایش ویرایش تراکنش\\nنوع اطلاعات: ${target.kind.label}\\nعنوان: «${target.title}»\\nمبلغ فعلی: $oldText تومان\\nمبلغ جدید: $newText تومان\\n\\nتوضیحات و تاریخ فعلی حفظ می‌شوند. اگر همین تغییر را می‌خواهید «تأیید» و برای لغو «لغو» را بفرستید. تا پیش از تأیید هیچ اطلاعاتی تغییر نمی‌کند.",
+                        "پیش‌نمایش ویرایش تراکنش\nنوع اطلاعات: ${target.kind.label}\nعنوان: «${target.title}»\nمبلغ فعلی: $oldText تومان\nمبلغ جدید: $newText تومان\n\nتوضیحات و تاریخ فعلی حفظ می‌شوند. اگر همین تغییر را می‌خواهید «تأیید» و برای لغو «لغو» را بفرستید. تا پیش از تأیید هیچ اطلاعاتی تغییر نمی‌کند.",
                         ResponseSource.SYSTEM
                     )
                 }
@@ -489,8 +489,8 @@ class AssistantViewModel(
 
     private suspend fun resolveAccountingEdit(message: String): EditResolution {
         val normalized = normalizeDeleteText(message)
-        val amountTail = Regex("(?:^|\\\\s)به\\\\s+(.+)$").findAll(normalized).lastOrNull()?.groupValues?.get(1)
-            ?: Regex("(?:مبلغ جدید|مقدار جدید)\\\\s+(.+)$").find(normalized)?.groupValues?.get(1)
+        val amountTail = Regex("(?:^|\\s)به\\s+(.+)$").findAll(normalized).lastOrNull()?.groupValues?.get(1)
+            ?: Regex("(?:مبلغ جدید|مقدار جدید)\\s+(.+)$").find(normalized)?.groupValues?.get(1)
         val newAmount = amountTail?.let { parsePersianAmount(it) }
         if (newAmount == null || !newAmount.isFinite() || newAmount <= 0.0) {
             return EditResolution(message = "مبلغ جدید را متوجه نشدم. نمونه: «مبلغ هزینه ناهار را به ۵۰۰ هزار تومان تغییر بده». هیچ اطلاعاتی تغییر نکرد.")
@@ -524,7 +524,7 @@ class AssistantViewModel(
             "مبلغ", "جدید", "مقدار", "را", "رو", "از", "این", "آن", "یک", "یه", "مورد",
             "آخرین", "جدیدترین", "درآمد", "هزینه", "خرج", "فروش", "میلیون", "هزار", "تومان"
         )
-        val queryTokens = normalized.split(Regex("[^\\\\p{L}\\\\p{N}]+"))
+        val queryTokens = normalized.split(Regex("[^\\p{L}\\p{N}]+"))
             .filter { it.length > 1 && it.any { char -> char.isLetter() } && it !in stopWords }
         val matches = if (latestRequested) {
             listOfNotNull(candidates.maxByOrNull { it.createdAt })
@@ -541,7 +541,7 @@ class AssistantViewModel(
             if (matches.isEmpty()) {
                 return EditResolution(message = "مورد یکتایی با این عنوان پیدا نشد. عنوان دقیق‌تری بنویسید یا صریحاً «آخرین ${kind.label}» را مشخص کنید. هیچ اطلاعاتی تغییر نکرد.")
             }
-            val options = matches.take(4).joinToString("\\\\n") {
+            val options = matches.take(4).joinToString("\n") {
                 "• ${it.title.ifBlank { kind.label }} — ${com.maliar.pro.utils.CurrencyFormatter.format(it.oldAmount, "")} تومان"
             }
             return EditResolution(message = "چند تراکنش با این عنوان پیدا شد؛ برای جلوگیری از تغییر مورد اشتباه، عنوان دقیق‌تری بنویسید:\\\\n$options\\\\nهیچ اطلاعاتی تغییر نکرد.")
