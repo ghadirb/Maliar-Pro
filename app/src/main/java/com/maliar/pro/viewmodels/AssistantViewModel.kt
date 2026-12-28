@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
@@ -236,13 +237,21 @@ class AssistantViewModel(
                 "${com.maliar.pro.utils.CurrencyFormatter.format(top.value * 1.10)}. این مقدار تخمینی است."
         }
         val asksToday = text.contains("امروز")
-        val asksMonth = text.contains("این ماه") || text.contains("ماه جاری")
-        val asksExpense = text.contains("خرج") || text.contains("هزینه")
+        val asksMonth = text.contains("این ماه") || text.contains("ماه جاری") ||
+            text.contains("تو این ماه") || text.contains("در این ماه") || text.contains("ماهانه")
+        val asksExpense = text.contains("خرج") || text.contains("هزینه") || text.contains("خرج‌کرد") ||
+            text.contains("خرج کرد") || text.contains("مخارج") || text.contains("پرداختی")
         val asksIncome = text.contains("درآمد") || text.contains("دریافت")
         val asksDebt = text.contains("بدهی") || text.contains("قسط")
         val asksBalance = text.contains("موجودی") || text.contains("مانده") || text.contains("تراز")
-        val asksTop = text.contains("بیشترین") && asksExpense
-        val asksQuery = text.contains("چقدر") || text.contains("کجا") || text.contains("جمع") || asksTop
+        val asksTop = (text.contains("بیشترین") || text.contains("بیشتر") || text.contains("عمده")) &&
+            (asksExpense || text.contains("هزینه") || text.contains("مصرف"))
+        val asksQuery = text.contains("چقدر") || text.contains("کجا") || text.contains("جمع") ||
+            text.contains("موارد") || text.contains("کدام") || asksTop
+        // Let the online model handle open-ended ranking/comparison questions using
+        // the structured expense and income breakdown included in its system context.
+        // This avoids fixed canned replies for natural phrasings such as "بیشترین خرج کجا بوده؟".
+        if (asksTop) return null
         if (asksDebt && asksQuery) {
             val debts = financialManager.getAllDebtsList().filter { !it.isPaid }
             val unpaid = debts.sumOf { it.amount }
@@ -446,7 +455,10 @@ class AssistantViewModel(
             val balance = accountingManager.getBalance()
             return "موجودی فعلی شما: ${com.maliar.pro.utils.CurrencyFormatter.format(balance)}."
         }
-        if ((!asksMonth && !asksToday) || !asksQuery || (asksExpense == asksIncome)) return null
+        // Top-spending questions default to the current financial period even without
+        // an explicit "this month" phrase. Resolve them from local ledger rows, not a
+        // language model that has no direct access to the underlying transactions.
+        if ((!asksMonth && !asksToday && !asksTop) || !asksQuery || (asksExpense == asksIncome)) return null
 
         if (asksToday) {
             val dayStartCalendar = java.util.Calendar.getInstance().apply {
@@ -478,11 +490,22 @@ class AssistantViewModel(
             asksTop -> {
                 val expenses = accountingManager.getAllExpensesList()
                     .filter { it.date >= accountingManager.getFinancialPeriodStartMillis() }
-                val top = expenses.groupBy { it.category.trim().ifBlank { "عمومی" } }
+                val ranked = expenses.groupBy { it.category.trim().ifBlank { "عمومی" } }
                     .mapValues { (_, items) -> items.sumOf { it.amount } }
-                    .maxByOrNull { it.value }
-                if (top == null) "در دوره جاری هنوز هزینه‌ای ثبت نشده است."
-                else "بیشترین دسته هزینه در دوره جاری «${top.key}» با مبلغ ${com.maliar.pro.utils.CurrencyFormatter.format(top.value)} است."
+                    .entries.sortedByDescending { it.value }.take(5)
+                if (ranked.isEmpty()) {
+                    "در دوره جاری هنوز هزینه‌ای ثبت نشده است. ابتدا هزینه‌ها را در حسابداری ثبت کنید تا بتوانم بیشترین محل خرج را مشخص کنم."
+                } else {
+                    val total = ranked.sumOf { it.value }
+                    val details = ranked.mapIndexed { index, item ->
+                        "${index + 1}. ${item.key}: ${com.maliar.pro.utils.CurrencyFormatter.format(item.value)}"
+                    }.joinToString("\n")
+                    val top = ranked.first()
+                    val share = if (total > 0.0) (top.value / total * 100.0).toInt() else 0
+                    "بیشترین هزینه‌های ثبت‌شده در دوره جاری شما به‌ترتیب این موارد است:\n$details\n" +
+                        "بیشترین سهم مربوط به «${top.key}» است (حدود $share٪ از مجموع همین پنج دسته). " +
+                        "این گزارش بر اساس تراکنش‌های ثبت‌شده در برنامه تهیه شده است."
+                }
             }
             asksExpense -> {
                 val total = accountingManager.getMonthlyExpense()
@@ -977,7 +1000,7 @@ class AssistantViewModel(
      */
     private suspend fun callSharedProxyAI(message: String): String? = withContext(Dispatchers.IO) {
         try {
-            val systemPrompt = buildAssistantSystemPrompt()
+            val systemPrompt = buildAssistantSystemPrompt(message)
             val messages = JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
@@ -988,7 +1011,7 @@ class AssistantViewModel(
                     put("content", message)
                 })
             }
-            com.maliar.pro.utils.AIBackendClient.chat(appContext, messages)
+            com.maliar.pro.utils.AIBackendClient.chat(appContext, messages, maxTokens = 1500)
         } catch (e: Exception) {
             android.util.Log.e("AssistantVM", "Error calling shared AI proxy", e)
             null
@@ -998,7 +1021,7 @@ class AssistantViewModel(
     /** Shared by [callSharedProxyAI] and the personal-key GapGPT/Liara calls below, so the
      *  assistant is equally aware of accounting, reminders, and financial-status data
      *  regardless of which path answers the message. */
-    private suspend fun buildAssistantSystemPrompt(): String {
+    private suspend fun buildAssistantSystemPrompt(userQuestion: String = ""): String {
         val balance = accountingManager.getBalance()
         val totalIncome = accountingManager.getTotalIncome()
         val totalExpense = accountingManager.getTotalExpense()
@@ -1012,23 +1035,193 @@ class AssistantViewModel(
         val activeGoals = financialManager.getActiveGoals()
         val marketRatesSection = buildMarketRatesSection()
 
+        // Read-only snapshots from the app's real modules. The online model receives
+        // bounded summaries, never direct database access or mutation tools.
+        val customerBalances = com.maliar.pro.database.CustomerManager(appContext).getBalancesList()
+        val inventoryItems = com.maliar.pro.database.BusinessManager(appContext).getInventory().first()
+        val businessTransactions = com.maliar.pro.database.BusinessManager(appContext).getTransactions().first()
+        val allAssets = financialManager.getAllAssetsList()
+        val allDebts = financialManager.getAllDebtsList()
+        val fixedIncomes = financialManager.getAllFixedIncomesList()
+        val allGoals = financialManager.getAllGoalsList()
+        val allChecks = accountingManager.getAllChecksList()
+        val allInstallments = accountingManager.getAllInstallmentsList()
+        val allReminders = reminderManager.getAllRemindersList()
+        val debtors = com.maliar.pro.database.DebtorManager(appContext).getAllDebtors().first()
+        val cars = com.maliar.pro.database.CarManager(appContext).getAllCarsList()
+        val carServices = com.maliar.pro.database.CarManager(appContext).getAllServiceItemsList()
+        val dateFormatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val money: (Double) -> String = { com.maliar.pro.utils.CurrencyFormatter.format(it, "") + " تومان" }
+        val customerSection = customerBalances.sortedByDescending { it.balance }.take(30).joinToString("\n") {
+            "- ${it.customer.name}: مانده طلب ${money(it.balance)}؛ فروش نسیه ${money(it.sales)}؛ دریافتی ${money(it.payments)}؛ آخرین فعالیت ${it.lastTransactionAt?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "ندارد"}"
+        }.ifBlank { "مشتری ثبت نشده است." }
+        val inventorySection = inventoryItems.sortedByDescending { it.quantity * it.averageUnitCost }.take(40).joinToString("\n") {
+            "- ${it.name}: موجودی ${it.quantity}؛ میانگین بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}؛ حداقل موجودی ${it.minimumStock}"
+        }.ifBlank { "کالایی ثبت نشده است." }
+        val assetSection = allAssets.take(40).joinToString("\n") {
+            "- ${it.title} (${it.type}): ${money(it.value)}؛ هدف حساب: ${it.purpose}"
+        }.ifBlank { "دارایی ثبت نشده است." }
+        val debtSection = allDebts.take(30).joinToString("\n") {
+            "- ${it.title}: ${money(it.amount)}؛ وضعیت: ${if (it.isPaid) "پرداخت‌شده" else "پرداخت‌نشده"}؛ قسط: ${it.installmentAmount?.let(money) ?: "ثبت نشده"}"
+        }.ifBlank { "بدهی ثبت نشده است." }
+        val goalSection = allGoals.take(25).joinToString("\n") {
+            "- ${it.title}: هدف ${money(it.targetAmount)}؛ پیشرفت ${money(it.currentProgress)}؛ وضعیت: ${if (it.isCompleted) "تکمیل‌شده" else "فعال"}"
+        }.ifBlank { "هدف مالی ثبت نشده است." }
+        val fixedIncomeSection = fixedIncomes.take(25).joinToString("\n") {
+            "- ${it.title}: ${money(it.amount)}؛ نوع: ${it.type}"
+        }.ifBlank { "درآمد ثابت ثبت نشده است." }
+        val installmentSection = allInstallments.filter { it.paidInstallments < it.totalInstallments }.take(25).joinToString("\n") {
+            "- ${it.title}: هر قسط ${money(it.installmentAmount)}؛ پرداخت‌شده ${it.paidInstallments} از ${it.totalInstallments}؛ باقی‌مانده ${it.totalInstallments - it.paidInstallments}"
+        }.ifBlank { "قسط فعال ثبت نشده است." }
+        val checkSection = allChecks.filter { !it.isCashed }.take(25).joinToString("\n") {
+            "- چک ${it.checkNumber}: ${money(it.amount)}؛ صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}؛ بانک ${it.bankName}"
+        }.ifBlank { "چک وصول‌نشده ثبت نشده است." }
+        val reminderSection = allReminders.filter { !it.isCompleted }.take(25).joinToString("\n") {
+            "- ${it.title}؛ زمان ${dateFormatter.format(java.util.Date(it.triggerTime))}؛ دسته ${it.category.ifBlank { "عمومی" }}؛ اولویت ${it.priority}"
+        }.ifBlank { "یادآوری فعالی ثبت نشده است." }
+        val businessSection = businessTransactions.take(20).joinToString("\n") {
+            "- ${it.type}: ${it.description.ifBlank { it.productName.ifBlank { "بدون شرح" } }}؛ مبلغ ${money(it.amount)}؛ تاریخ ${dateFormatter.format(java.util.Date(it.date))}"
+        }.ifBlank { "تراکنش کسب‌وکار ثبت نشده است." }
+        val debtorSection = debtors.filter { !it.isSettled }.take(25).joinToString("\n") {
+            "- ${it.name}: مبلغ اولیه ${money(it.amount)}؛ جهت: ${if (it.direction == com.maliar.pro.database.DebtorDirection.THEY_OWE_ME) "او به من بدهکار است" else "من به او بدهکارم"}؛ سررسید ${it.dueDate?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "نامشخص"}"
+        }.ifBlank { "بدهکار/طلبکار تسویه‌نشده ثبت نشده است." }
+        val carSection = cars.take(15).joinToString("\n") { car ->
+            val services = carServices.filter { it.carId == car.id }
+            "- ${car.name} ${car.brand} ${car.model}: کیلومتر ${car.currentOdometerKm}؛ سرویس‌های قابل پیگیری: ${services.joinToString("، ") { it.name }}"
+        }.ifBlank { "خودرویی ثبت نشده است." }
+
+        // Query-aware retrieval: attach matching local records to the current request.
+        val normalizedQuestion = userQuestion.lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        val queryTokens = normalizedQuestion.split(" ").filter { it.length >= 3 }
+            .filterNot { it in setOf("برای", "درباره", "میشه", "کنید", "کنم", "چطور", "چیست", "کدام", "همه", "لطفا") }
+        fun relevant(name: String): Boolean {
+            val normalizedName = name.lowercase().replace('ي', 'ی').replace('ك', 'ک')
+            if (normalizedName.length >= 3 && normalizedQuestion.contains(normalizedName)) return true
+            val nameTokens = normalizedName.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
+            return nameTokens.any { it in queryTokens }
+        }
+        val matchedCustomers = customerBalances.filter { relevant(it.customer.name) }.take(12)
+            .joinToString("\n") { "- مشتری ${it.customer.name}: مانده ${money(it.balance)}؛ فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedInventory = inventoryItems.filter { relevant(it.name) }.take(12)
+            .joinToString("\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedAssets = allAssets.filter { relevant(it.title) }.take(12)
+            .joinToString("\n") { "- دارایی ${it.title}: ${money(it.value)}؛ نوع ${it.type}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedDebts = allDebts.filter { relevant(it.title) }.take(12)
+            .joinToString("\n") { "- بدهی ${it.title}: ${money(it.amount)}؛ ${if (it.isPaid) "پرداخت‌شده" else "پرداخت‌نشده"}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedGoals = allGoals.filter { relevant(it.title) }.take(12)
+            .joinToString("\n") { "- هدف ${it.title}: هدف ${money(it.targetAmount)}؛ پیشرفت ${money(it.currentProgress)}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedReminders = allReminders.filter { !it.isCompleted && relevant(it.title) }.take(12)
+            .joinToString("\n") { "- یادآوری ${it.title}: ${dateFormatter.format(java.util.Date(it.triggerTime))}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedBusinessRows = businessTransactions.filter {
+            relevant(it.description) || relevant(it.productName)
+        }.take(12).joinToString("\n") {
+            "- ${it.type}: ${it.description.ifBlank { it.productName }}؛ مبلغ ${money(it.amount)}؛ تاریخ ${dateFormatter.format(java.util.Date(it.date))}"
+        }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val focusedContext = if (queryTokens.isEmpty()) "" else """
+            داده‌های بازیابی‌شده به‌صورت هدفمند برای پرسش فعلی:
+            مشتریان:
+            $matchedCustomers
+            کالاها:
+            $matchedInventory
+            دارایی‌ها:
+            $matchedAssets
+            بدهی‌ها:
+            $matchedDebts
+            اهداف مالی:
+            $matchedGoals
+            یادآوری‌ها:
+            $matchedReminders
+            تراکنش‌های کسب‌وکار:
+            $matchedBusinessRows
+        """.trimIndent()
+
+        // Give the online model useful, privacy-minimized ledger context rather than
+        // only headline totals. This is a read-only snapshot; the model cannot query
+        // Room directly or access customer/contact records.
+        val periodStart = accountingManager.getFinancialPeriodStartMillis()
+        val periodExpenses = accountingManager.getAllExpensesList().filter { it.date >= periodStart }
+        val periodIncomes = accountingManager.getAllIncomesList().filter { it.date >= periodStart }
+        val expenseBreakdown = periodExpenses
+            .groupBy { it.category.trim().ifBlank { "عمومی" } }
+            .mapValues { (_, rows) -> rows.sumOf { it.amount } }
+            .entries.sortedByDescending { it.value }.take(12)
+            .joinToString("\n") { "- ${it.key}: ${com.maliar.pro.utils.CurrencyFormatter.format(it.value, "")} تومان" }
+            .ifBlank { "داده‌ای ثبت نشده است." }
+        val incomeBreakdown = periodIncomes
+            .groupBy { it.category.trim().ifBlank { "عمومی" } }
+            .mapValues { (_, rows) -> rows.sumOf { it.amount } }
+            .entries.sortedByDescending { it.value }.take(12)
+            .joinToString("\n") { "- ${it.key}: ${com.maliar.pro.utils.CurrencyFormatter.format(it.value, "")} تومان" }
+            .ifBlank { "داده‌ای ثبت نشده است." }
+        val recentExpenseRows = periodExpenses.sortedByDescending { it.date }.take(12)
+            .joinToString("\n") { row ->
+                "- دسته: ${row.category.ifBlank { "عمومی" }}؛ شرح: ${row.description.ifBlank { "بدون شرح" }}؛ مبلغ: ${com.maliar.pro.utils.CurrencyFormatter.format(row.amount, "")} تومان"
+            }.ifBlank { "داده‌ای ثبت نشده است." }
+        val recentIncomeRows = periodIncomes.sortedByDescending { it.date }.take(12)
+            .joinToString("\n") { row ->
+                "- دسته: ${row.category.ifBlank { "عمومی" }}؛ شرح: ${row.description.ifBlank { "بدون شرح" }}؛ مبلغ: ${com.maliar.pro.utils.CurrencyFormatter.format(row.amount, "")} تومان"
+            }.ifBlank { "داده‌ای ثبت نشده است." }
+
         return """
-            شما یک دستیار هوشمند مالی و شخصی به نام "مالیار" هستید و به اطلاعات همه بخش‌های برنامه (حسابداری، یادآوری‌ها، وضعیت مالی) دسترسی دارید.
+            شما یک دستیار هوشمند مالی و شخصی به نام "مالیار" هستید. فقط به خلاصه‌ای از داده‌های حسابداری و وضعیت مالی که در همین پیام آمده دسترسی دارید؛ به دیتابیس زنده یا همه اطلاعات گوشی دسترسی مستقیم ندارید.
             اطلاعات کاربر:
             - تراز کل: ${com.maliar.pro.utils.CurrencyFormatter.format(balance, "")} تومان
             - کل درآمد: ${com.maliar.pro.utils.CurrencyFormatter.format(totalIncome, "")} تومان
             - کل هزینه: ${com.maliar.pro.utils.CurrencyFormatter.format(totalExpense, "")} تومان
             - درآمد این ماه: ${com.maliar.pro.utils.CurrencyFormatter.format(monthlyIncome, "")} تومان
             - هزینه این ماه: ${com.maliar.pro.utils.CurrencyFormatter.format(monthlyExpense, "")} تومان
+            - تفکیک درآمدهای دوره جاری بر اساس دسته:
+            $incomeBreakdown
+            - تفکیک هزینه‌های دوره جاری بر اساس دسته (از بیشترین به کمترین):
+            $expenseBreakdown
+            - حداکثر ۱۲ هزینه اخیر دوره جاری:
+            $recentExpenseRows
+            - حداکثر ۱۲ درآمد اخیر دوره جاری:
+            $recentIncomeRows
             - یادآوری‌های فعال: ${activeReminders.size} عدد
             - چک‌های وصول نشده: ${uncashedChecks.size} عدد
             - اقساط فعال: ${activeInstallments.size} عدد
             - کل دارایی‌ها (وضعیت مالی): ${com.maliar.pro.utils.CurrencyFormatter.format(totalAssets, "")} تومان
             - کل بدهی‌های پرداخت‌نشده (وضعیت مالی): ${com.maliar.pro.utils.CurrencyFormatter.format(totalDebts, "")} تومان
             - اهداف مالی فعال: ${activeGoals.size} عدد${if (activeGoals.isNotEmpty()) " (" + activeGoals.joinToString("، ") { it.title } + ")" else ""}
+            - مشتریان و مانده حساب (حداکثر ۳۰ مشتری، بدون تلفن و اطلاعات تماس):
+            $customerSection
+            - موجودی کالا و ارزش تقریبی انبار (حداکثر ۴۰ قلم):
+            $inventorySection
+            - جزئیات دارایی‌ها:
+            $assetSection
+            - جزئیات بدهی‌ها:
+            $debtSection
+            - اهداف مالی و میزان پیشرفت:
+            $goalSection
+            - درآمدهای ثابت:
+            $fixedIncomeSection
+            - اقساط پرداخت‌نشده:
+            $installmentSection
+            - چک‌های وصول‌نشده (بدون شماره چک و اطلاعات بانکی):
+            ${allChecks.filter { !it.isCashed }.take(25).joinToString("\n") { "- مبلغ ${money(it.amount)}؛ صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}" }.ifBlank { "چک وصول‌نشده ثبت نشده است." }}
+            - یادآوری‌های فعال:
+            $reminderSection
+            - گردش‌های کسب‌وکار (حداکثر ۲۰ مورد اخیر):
+            $businessSection
+            - بدهکاران و طلبکاران:
+            $debtorSection
+            - خودروها و برنامه سرویس:
+            $carSection
+            $focusedContext
             $marketRatesSection
 
-            شما می‌توانید به سوالات مالی، برنامه‌ریزی، یادآوری و مشاوره پاسخ دهید و در صورت درخواست تحلیل یا خلاصه وضعیت، از اطلاعات همه بخش‌های بالا استفاده کنید. اگر نرخ طلا/ارز در بالا موجود بود و کاربر درباره خرید طلا/سکه/ارز، حفظ ارزش پول یا تخصیص بودجه به دارایی پرسید، آن نرخ‌ها را در کنار بودجه و موجودی کاربر تحلیل کنید (مثلاً چند گرم طلا با موجودی فعلی قابل خرید است، یا نسبت پس‌انداز به نرخ روز). اگر نرخی در دسترس نبود، صراحتاً بگویید نرخ لحظه‌ای در دسترس نیست و تحلیل را فقط بر مبنای داده‌های ثبت‌شده در برنامه بدهید؛ هرگز عددی را حدس نزنید.
+            در پاسخ به پرسش‌های تحلیلی و مقایسه‌ای درباره هزینه و درآمد، از تفکیک دسته‌ها و ردیف‌های اخیر بالا محاسبه و استدلال کن؛ برای نمونه اگر پرسید «بیشترین خرج کجا بوده؟» دسته‌ها را مقایسه و مبلغ و سهم را توضیح بده. اگر داده لازم در خلاصه موجود نیست، صریحاً بگو و عدد نساز. به هیچ داده‌ای خارج از همین خلاصه ادعا نکن دسترسی داری.
+            شما می‌توانید به سوالات مالی، برنامه‌ریزی، یادآوری و مشاوره پاسخ دهید و در صورت درخواست تحلیل یا خلاصه وضعیت، از اطلاعاتی که در همین پیام آمده استفاده کنید. اگر نرخ طلا/ارز در بالا موجود بود و کاربر درباره خرید طلا/سکه/ارز، حفظ ارزش پول یا تخصیص بودجه به دارایی پرسید، آن نرخ‌ها را در کنار بودجه و موجودی کاربر تحلیل کنید (مثلاً چند گرم طلا با موجودی فعلی قابل خرید است، یا نسبت پس‌انداز به نرخ روز). اگر نرخی در دسترس نبود، صراحتاً بگویید نرخ لحظه‌ای در دسترس نیست و تحلیل را فقط بر مبنای داده‌های ثبت‌شده در برنامه بدهید؛ هرگز عددی را حدس نزنید.
 
             نکته‌ی بسیار مهم: شما توانایی فنی نوشتن یا ذخیره کردن هیچ‌چیزی در دیتابیس برنامه را ندارید (نه یادآوری، نه هزینه/درآمد، نه دارایی/بدهی/هدف). اگر همین پیام کاربر به این مکالمه رسیده، یعنی سیستم داخلی برنامه آن را به‌عنوان یک دستور اجرایی (ثبت یادآوری/هزینه/درآمد/دارایی/بدهی/هدف) تشخیص نداده است. پس هرگز عباراتی مثل «ثبت شد»، «یادآوری تنظیم شد»، «ذخیره کردم» را به‌کار نبرید، چون واقعاً چیزی ذخیره نشده و کاربر را گمراه می‌کند. در عوض، اگر پیام کاربر به‌نظر یک درخواست ثبت/یادآوری است، از او بخواهید دقیق‌تر و ساده‌تر بنویسد (مثلاً «یادآوری کن فردا ساعت ۵ ...» یا «۵۰ هزار تومان هزینه»)، تا سیستم داخلی بتواند آن را تشخیص دهد.
             لطفاً به زبان فارسی پاسخ دهید.
@@ -1097,7 +1290,7 @@ class AssistantViewModel(
                         put("content", message)
                     })
                 })
-                put("max_tokens", 500)
+                put("max_tokens", 1500)
                 put("temperature", 0.7)
             }
 
