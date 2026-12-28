@@ -192,3 +192,12 @@
 - Change stock through a purchase/sale between preview and confirmation; verify confirmation aborts without overwriting the newer stock.
 - Verify minimum-stock threshold, average unit cost, purchases, and sales remain unchanged.
 - Ask a question such as «موجودی کالا چقدر است؟» and verify it is not treated as a write command.
+
+
+## Inventory adjustment calculator unit tests (2.5.4)
+- Verify adding a positive delta returns the expected stock.
+- Verify reducing stock to exactly zero is allowed.
+- Verify negative resulting stock is rejected.
+- Verify zero, negative-zero, NaN, and infinite deltas are rejected.
+- Verify negative or non-finite starting stock is rejected.
+- Verify the assistant's inventory preview renders each field on its own line.
