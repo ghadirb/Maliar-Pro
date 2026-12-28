@@ -46,7 +46,7 @@ object MarketPriceTrendAssistant {
         val label = if (type == "WHOLESALE") "عمده" else "خرده"
         if (trend == null) {
             val count = quotes.count { it.priceType == type && it.price.isFinite() && it.price > 0.0 }
-            return "برای کالای «\${product.name}» سابقه کافی برای محاسبه روند قیمت $label وجود ندارد. " +
+            return "برای کالای «${product.name}» سابقه کافی برای محاسبه روند قیمت $label وجود ندارد. " +
                 "تعداد ثبت‌های معتبر: $count؛ حداقل دو ثبت لازم است. هیچ عددی حدس زده نشد."
         }
 
@@ -68,9 +68,9 @@ object MarketPriceTrendAssistant {
         val currentDate = dateFormat.format(Date(current.checkedAt))
         val previousDate = dateFormat.format(Date(previous.checkedAt))
         return buildString {
-            append("روند قیمت $label کالای «\${product.name}» بر اساس دو ثبت معتبر اخیر:\n")
-            append("قیمت قبلی: $previousPrice تومان · $previousDate · \${previous.source}\n")
-            append("قیمت جدید: $currentPrice تومان · $currentDate · \${current.source}\n")
+            append("روند قیمت $label کالای «${product.name}» بر اساس دو ثبت معتبر اخیر:\n")
+            append("قیمت قبلی: $previousPrice تومان · $previousDate · ${previous.source}\n")
+            append("قیمت جدید: $currentPrice تومان · $currentDate · ${current.source}\n")
             append("نتیجه: $direction به میزان $change تومان ($percent٪).\n")
             append("این پاسخ فقط از تاریخچه قیمت بازار محاسبه شده است؛ قیمت معاملات خرید و فروش و موجودی تغییر نکرده‌اند.")
         }
