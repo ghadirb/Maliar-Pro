@@ -322,7 +322,7 @@ class AssistantViewModel(
         val normalized = normalizeDeleteText(message)
         val hasEditVerb = listOf("ویرایش", "تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن")
             .any { normalized.contains(it) }
-        val hasStatusType = listOf("دارایی", "بدهی", "هدف مالی", "هدف پس انداز", "هدف پس‌انداز")
+        val hasStatusType = listOf("دارایی", "بدهی", "هدف مالی", "هدف پس انداز", "هدف پس‌انداز", "هدف")
             .any { normalized.contains(it) }
         return hasEditVerb && hasStatusType
     }
@@ -365,7 +365,7 @@ class AssistantViewModel(
         val latestRequested = listOf("آخرین", "جدیدترین", "آخرین ثبت").any { normalized.contains(it) }
         val stopWords = setOf(
             "ویرایش", "تغییر", "بده", "کن", "کنید", "اصلاح", "به", "روز", "بروزرسانی",
-            "مبلغ", "جدید", "مقدار", "ارزش", "را", "رو", "این", "آن", "یک", "یه", "مورد",
+            "مبلغ", "جدید", "مقدار", "ارزش", "را", "رو", "از", "این", "آن", "یک", "یه", "مورد",
             "آخرین", "جدیدترین", "مالی", "دارایی", "بدهی", "هدف", "پس", "انداز",
             "میلیون", "هزار", "تومان"
         )
