@@ -192,19 +192,34 @@ class AssistantViewModel(
     }
 
     private fun isPotentialWriteCommand(message: String): Boolean {
-        val hasAmount = (parsePersianAmount(message) ?: 0.0) > 0.0
-        val accountingKeywords = listOf("درآمد", "حقوق", "دریافت کردم", "دریافتی", "واریز شد", "واریز کردم", "فروش",
-            "هزینه", "خرج کردم", "خرج شد", "پرداخت کردم", "خریدم", "خرید کردم", "پرداختی")
-        val statusKeywords = listOf("دارایی", "بدهی", "بدهکارم", "بدهکار شدم", "بدهکار هستم",
-            "هدف مالی", "هدف پس‌انداز", "هدف پس انداز")
+        val normalized = message.trim().lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        val hasAmount = (parsePersianAmount(normalized) ?: 0.0) > 0.0
+        val explicitAccountingActions = listOf(
+            "ثبت کن", "ثبت هزینه", "ثبت درآمد", "هزینه ثبت کن", "درآمد ثبت کن",
+            "اضافه کن", "وارد کن", "ذخیره کن", "پرداخت کردم", "پرداخت شد",
+            "خرج کردم", "خرج شد", "هزینه کردم", "خریدم", "خرید کردم",
+            "دریافت کردم", "واریز کردم", "واریز شد", "حقوق گرفتم", "فروختم"
+        )
+        val accountingTopics = listOf("درآمد", "حقوق", "دریافت", "واریز", "فروش",
+            "هزینه", "خرج", "پرداخت", "خرید")
+        val explicitStatusActions = listOf("ثبت کن", "ثبت دارایی", "ثبت بدهی", "ثبت هدف",
+            "اضافه کن", "وارد کن", "ذخیره کن")
+        val statusTopics = listOf("دارایی", "بدهی", "بدهکار", "هدف مالی", "هدف پس‌انداز", "هدف پس انداز")
+        val isAccountingWrite = hasAmount &&
+            accountingTopics.any { normalized.contains(it) } &&
+            explicitAccountingActions.any { normalized.contains(it) }
+        val isStatusWrite = hasAmount &&
+            statusTopics.any { normalized.contains(it) } &&
+            explicitStatusActions.any { normalized.contains(it) }
         val reminderActionKeywords = listOf("یادم بنداز", "یادآوری کن", "بهم یادآوری کن", "یاداوری کن",
             "یادآوری بذار", "یادآوری بگذار", "یه یادآوری", "یک یادآوری", "برام یادآوری",
             "یادت باشه", "یادت بمونه", "یادم نره", "یادم باشه",
             "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر بذار")
-        val reminderWithTime = (message.contains("یادآوری") || message.contains("بهم بگو")) &&
-            listOf("ساعت", "دقیقه", "فردا", "پس فردا", "پس‌فردا", "امروز", "هر ").any { message.contains(it) }
-        return (hasAmount && (accountingKeywords + statusKeywords).any { message.contains(it) }) ||
-            reminderActionKeywords.any { message.contains(it) } || reminderWithTime
+        val reminderWithTime = (normalized.contains("یادآوری") || normalized.contains("بهم بگو")) &&
+            listOf("ساعت", "دقیقه", "فردا", "پس فردا", "پس‌فردا", "امروز", "هر ").any { normalized.contains(it) }
+        return isAccountingWrite || isStatusWrite ||
+            reminderActionKeywords.any { normalized.contains(it) } || reminderWithTime
     }
 
     private suspend fun tryExecuteLocalFinancialQuery(message: String): String? {
@@ -755,17 +770,18 @@ class AssistantViewModel(
             "این ماه", "ماه جاری", "ماهانه", "برج", "در چه", "چه مقدار", "چه میزان"
         ).any { normalizedMessage.contains(it) }
         val explicitWriteIntent = listOf(
-            "ثبت", "ثبت کن", "ثبت کن", "اضافه کن", "وارد کن", "ذخیره کن",
-            "پرداخت کردم", "پرداخت شد", "خرج کردم", "خرج شد", "هزینه کردم",
-            "خریدم", "خرید کردم", "دریافت کردم", "واریز کردم", "واریز شد",
-            "حقوق گرفتم", "فروختم", "ویرایش", "تغییر", "اصلاح", "بروزرسانی", "به‌روزرسانی"
+            "ثبت کن", "ثبت کن", "ثبت هزینه", "ثبت درآمد", "هزینه ثبت کن", "درآمد ثبت کن",
+            "اضافه کن", "وارد کن", "ذخیره کن", "پرداخت کردم", "پرداخت شد",
+            "خرج کردم", "خرج شد", "هزینه کردم", "خریدم", "خرید کردم",
+            "دریافت کردم", "واریز کردم", "واریز شد", "حقوق گرفتم", "فروختم",
+            "ویرایش کن", "تغییر بده", "اصلاح کن", "بروزرسانی کن", "به‌روزرسانی کن"
         ).any { normalizedMessage.contains(it) }
-        val hasAmount = (parsePersianAmount(normalizedMessage) ?: 0.0) > 0.0
 
-        // Interrogative/analytical intent wins over broad accounting keywords.
-        // A numeric date or month must not accidentally turn a question into a write.
+        // A number or an accounting topic is not enough to authorize a write.
+        // Only a clearly worded action can proceed to the confirmation/execute path.
+        // Questions such as «هزینه‌های برج ۱۱ چقدر بوده؟» always fall through.
         if (asksQuestionOrAnalysis && !explicitWriteIntent) return null
-        if (!explicitWriteIntent && !hasAmount) return null
+        if (!explicitWriteIntent) return null
 
         if (isEdit && isIncome != isExpense) {
             val amount = parsePersianAmount(message)
