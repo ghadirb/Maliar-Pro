@@ -187,8 +187,8 @@ class AssistantViewModel(
             ?: tryExecuteReminderCommand(message)
             ?: tryExecuteFinancialStatusCommand(message)
     } catch (e: Exception) {
-        android.util.Log.e("AssistantVM", "Local command execution failed for: $message", e)
-        "❌ اجرای عملیات انجام نشد: ${e.message ?: "خطای نامشخص"}"
+        android.util.Log.e("AssistantVM", "Local command execution failed", e)
+        "❌ اجرای عملیات با خطا روبه‌رو شد. پیش از تکرار، نتیجه را در فهرست ثبت‌ها بررسی کنید."
     }
 
     private fun isPotentialWriteCommand(message: String): Boolean {
@@ -196,7 +196,7 @@ class AssistantViewModel(
             .replace('ي', 'ی').replace('ك', 'ک')
         val hasAmount = (parsePersianAmount(normalized) ?: 0.0) > 0.0
         val explicitAccountingActions = listOf(
-            "ثبت کن", "هزینه ثبت کن", "درآمد ثبت کن",
+            "ثبت کن", "ثبت هزینه", "ثبت درآمد", "هزینه ثبت کن", "درآمد ثبت کن",
             "اضافه کن", "وارد کن", "ذخیره کن", "پرداخت کردم", "پرداخت شد",
             "خرج کردم", "خرج شد", "هزینه کردم", "خریدم", "خرید کردم",
             "دریافت کردم", "واریز کردم", "واریز شد", "حقوق گرفتم", "فروختم",
@@ -204,7 +204,7 @@ class AssistantViewModel(
         )
         val accountingTopics = listOf("درآمد", "حقوق", "دریافت", "واریز", "فروش",
             "هزینه", "خرج", "پرداخت", "خرید")
-        val explicitStatusActions = listOf("ثبت کن", "ثبت دارایی کن", "ثبت بدهی کن", "ثبت هدف کن",
+        val explicitStatusActions = listOf("ثبت کن", "ثبت دارایی", "ثبت بدهی", "ثبت هدف", "ثبت دارایی کن", "ثبت بدهی کن", "ثبت هدف کن",
             "اضافه کن", "وارد کن", "ذخیره کن")
         val statusTopics = listOf("دارایی", "بدهی", "بدهکار", "هدف مالی", "هدف پس‌انداز", "هدف پس انداز")
         val isAccountingWrite = hasAmount &&
@@ -214,7 +214,7 @@ class AssistantViewModel(
             statusTopics.any { normalized.contains(it) } &&
             explicitStatusActions.any { normalized.contains(it) }
         val asksQuestionOrAnalysis = listOf(
-            "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
+            "؟", "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
             "تحلیل", "گزارش", "مقایسه", "بیشترین", "کمترین", "وضعیت", "بررسی",
             "این ماه", "ماه جاری", "ماهانه", "برج", "در چه", "چه مقدار", "چه میزان"
         ).any { normalized.contains(it) }
@@ -364,6 +364,79 @@ class AssistantViewModel(
         val asksIncome = text.contains("درآمد") || text.contains("دریافت")
         val asksDebt = text.contains("بدهی") || text.contains("قسط")
         val asksBalance = text.contains("موجودی") || text.contains("مانده") || text.contains("تراز")
+
+        // Resolve explicit Jalali month questions locally, using every matching ledger row.
+        val normalizedCalendarQuery = normalizeDigits(text).lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        val jalaliMonthNames = linkedMapOf(
+            "فروردین" to 1, "اردیبهشت" to 2, "خرداد" to 3, "تیر" to 4,
+            "مرداد" to 5, "شهریور" to 6, "مهر" to 7, "آبان" to 8,
+            "آذر" to 9, "دی" to 10, "بهمن" to 11, "اسفند" to 12
+        )
+        val numericMonth = Regex("(?:برج|ماه)\\s*(1[0-2]|0?[1-9])\\b")
+            .find(normalizedCalendarQuery)?.groupValues?.get(1)?.toIntOrNull()
+        val spokenMonthNumbers = mapOf(
+            "اول" to 1, "یک" to 1, "دوم" to 2, "دو" to 2, "سوم" to 3, "سه" to 3,
+            "چهارم" to 4, "چهار" to 4, "پنجم" to 5, "پنج" to 5, "ششم" to 6, "شش" to 6,
+            "هفتم" to 7, "هفت" to 7, "هشتم" to 8, "هشت" to 8, "نهم" to 9, "نه" to 9,
+            "دهم" to 10, "ده" to 10, "یازدهم" to 11, "یازده" to 11,
+            "دوازدهم" to 12, "دوازده" to 12
+        )
+        val spokenMonth = Regex("(?:برج|ماه)\\s*(اول|یک|دوم|دو|سوم|سه|چهارم|چهار|پنجم|پنج|ششم|شش|هفتم|هفت|هشتم|هشت|نهم|نه|دهم|ده|یازدهم|یازده|دوازدهم|دوازده)\\b")
+            .find(normalizedCalendarQuery)?.groupValues?.get(1)?.let { spokenMonthNumbers[it] }
+        val namedMonth = jalaliMonthNames.entries.firstOrNull {
+            normalizedCalendarQuery.contains(it.key)
+        }?.value
+        val requestedJalaliMonth = numericMonth ?: spokenMonth ?: namedMonth
+        val requestedJalaliYear = Regex("سال\\s*(13[0-9]{2}|14[0-9]{2})")
+            .find(normalizedCalendarQuery)?.groupValues?.get(1)?.toIntOrNull()
+        if (requestedJalaliMonth != null && (asksExpense || asksIncome)) {
+            val currentJalaliDate = com.maliar.pro.utils.PersianCalendarHelper.getCurrentJalaliDate()
+            val currentYear = currentJalaliDate.first
+            val currentMonth = currentJalaliDate.second
+            // For a past-tense financial-history question, a month later than the
+            // current Jalali month most likely refers to the previous completed year.
+            val year = requestedJalaliYear ?: if (requestedJalaliMonth > currentMonth) currentYear - 1 else currentYear
+            val month = requestedJalaliMonth
+            val start = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(year, month, 1)
+            val (nextYear, nextMonth) = if (month == 12) (year + 1) to 1 else year to (month + 1)
+            val end = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(nextYear, nextMonth, 1)
+            val monthLabel = com.maliar.pro.utils.PersianCalendarHelper.PERSIAN_MONTH_NAMES[month - 1]
+            val reportLines = mutableListOf<String>()
+            if (asksExpense) {
+                val rows = accountingManager.getAllExpensesList().filter { it.date >= start && it.date < end }
+                val total = rows.sumOf { it.amount }
+                reportLines.add("هزینه‌های $monthLabel $year: ${money(total)}؛ تعداد ثبت‌ها: ${rows.size}")
+                val categories = rows.groupBy { it.category.trim().ifBlank { "عمومی" } }
+                    .mapValues { (_, items) -> items.sumOf { it.amount } }
+                    .entries.sortedByDescending { it.value }.take(5)
+                if (categories.isNotEmpty()) {
+                    reportLines.add("بیشترین دسته‌های هزینه:")
+                    categories.forEachIndexed { index, item ->
+                        val share = if (total > 0.0) item.value / total * 100.0 else 0.0
+                        reportLines.add("${index + 1}. ${item.key}: ${money(item.value)} (${String.format(java.util.Locale.US, "%.1f", share)}٪)")
+                    }
+                }
+            }
+            if (asksIncome) {
+                val rows = accountingManager.getAllIncomesList().filter { it.date >= start && it.date < end }
+                val total = rows.sumOf { it.amount }
+                reportLines.add("درآمدهای $monthLabel $year: ${money(total)}؛ تعداد ثبت‌ها: ${rows.size}")
+                val categories = rows.groupBy { it.category.trim().ifBlank { "عمومی" } }
+                    .mapValues { (_, items) -> items.sumOf { it.amount } }
+                    .entries.sortedByDescending { it.value }.take(5)
+                if (categories.isNotEmpty()) {
+                    reportLines.add("بیشترین دسته‌های درآمد:")
+                    categories.forEachIndexed { index, item ->
+                        val share = if (total > 0.0) item.value / total * 100.0 else 0.0
+                        reportLines.add("${index + 1}. ${item.key}: ${money(item.value)} (${String.format(java.util.Locale.US, "%.1f", share)}٪)")
+                    }
+                }
+            }
+            reportLines.add("این گزارش با بازه دقیق ماه شمسی و از روی تمام ردیف‌های ثبت‌شده محاسبه شده است.")
+            return reportLines.joinToString("\n")
+        }
+
         val asksTop = (text.contains("بیشترین") || text.contains("بیشتر") || text.contains("عمده")) &&
             (asksExpense || text.contains("هزینه") || text.contains("مصرف"))
         val asksQuery = text.contains("چقدر") || text.contains("کجا") || text.contains("جمع") ||
@@ -776,7 +849,7 @@ class AssistantViewModel(
             "این ماه", "ماه جاری", "ماهانه", "برج", "در چه", "چه مقدار", "چه میزان"
         ).any { normalizedMessage.contains(it) }
         val explicitWriteIntent = listOf(
-            "ثبت کن", "هزینه ثبت کن", "درآمد ثبت کن",
+            "ثبت کن", "ثبت هزینه", "ثبت درآمد", "هزینه ثبت کن", "درآمد ثبت کن",
             "اضافه کن", "وارد کن", "ذخیره کن", "پرداخت کردم", "پرداخت شد",
             "خرج کردم", "خرج شد", "هزینه کردم", "خریدم", "خرید کردم",
             "دریافت کردم", "واریز کردم", "واریز شد", "حقوق گرفتم", "فروختم",
@@ -786,7 +859,7 @@ class AssistantViewModel(
         // A number or an accounting topic is not enough to authorize a write.
         // Only a clearly worded action can proceed to the confirmation/execute path.
         // Questions such as «هزینه‌های برج ۱۱ چقدر بوده؟» always fall through.
-        if (asksQuestionOrAnalysis && !explicitWriteIntent) return null
+        if (asksQuestionOrAnalysis) return null
         if (!explicitWriteIntent) return null
 
         if (isEdit && isIncome != isExpense) {
@@ -870,11 +943,15 @@ class AssistantViewModel(
     private suspend fun tryExecuteFinancialStatusCommand(message: String): String? {
         val normalized = message.trim().lowercase()
             .replace('ي', 'ی').replace('ك', 'ک')
+        val asksQuestionOrAnalysis = listOf(
+            "؟", "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
+            "تحلیل", "گزارش", "مقایسه", "وضعیت", "بررسی", "این ماه", "ماه جاری", "برج"
+        ).any { normalized.contains(it) }
         val explicitCreateIntent = listOf(
-            "ثبت کن", "ثبت دارایی کن", "ثبت بدهی کن", "ثبت هدف کن",
+            "ثبت دارایی", "ثبت بدهی", "ثبت هدف", "ثبت کن",
             "اضافه کن", "وارد کن", "ذخیره کن"
         ).any { normalized.contains(it) }
-        if (!explicitCreateIntent) return null
+        if (!explicitCreateIntent || asksQuestionOrAnalysis) return null
 
         val amount = parsePersianAmount(message) ?: return null
         if (amount <= 0) return null
@@ -1215,7 +1292,8 @@ class AssistantViewModel(
         val allChecks = accountingManager.getAllChecksList()
         val allInstallments = accountingManager.getAllInstallmentsList()
         val allReminders = reminderManager.getAllRemindersList()
-        val debtors = com.maliar.pro.database.DebtorManager(appContext).getAllDebtors().first()
+        val debtorManager = com.maliar.pro.database.DebtorManager(appContext)
+        val debtors = debtorManager.getAllDebtors().first()
         val cars = com.maliar.pro.database.CarManager(appContext).getAllCarsList()
         val carServices = com.maliar.pro.database.CarManager(appContext).getAllServiceItemsList()
         val dateFormatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
@@ -1271,9 +1349,34 @@ class AssistantViewModel(
             val nameTokens = normalizedName.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
             return nameTokens.any { it in queryTokens }
         }
-        val matchedCustomers = customerBalances.filter { relevant(it.customer.name) }.take(12)
+        val matchedCustomerBalances = customerBalances.filter { relevant(it.customer.name) }.take(12)
+        val matchedCustomers = matchedCustomerBalances
             .joinToString("\n") { "- مشتری ${it.customer.name}: مانده ${money(it.balance)}؛ فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        // Retrieve ledger movements only for customers matched by the current question.
+        // Names and transaction details are useful; phone numbers and contact details are excluded.
+        val matchedCustomerIds = matchedCustomerBalances.map { it.customer.id }.toSet()
+        val customerNameById = customerBalances.associate { it.customer.id to it.customer.name }
+        val matchedCustomerLedger = if (matchedCustomerIds.isEmpty()) {
+            "نام مشتری مشخصی در پرسش وجود ندارد."
+        } else {
+            accountingManager.getAllCustomerLedgerEntriesList()
+                .filter { it.customerId in matchedCustomerIds }
+                .sortedByDescending { it.date }.take(30)
+                .joinToString("\n") { entry ->
+                val typeLabel = when (entry.type) {
+                    com.maliar.pro.database.CustomerLedgerType.CREDIT_SALE -> "فروش نسیه"
+                    com.maliar.pro.database.CustomerLedgerType.PAYMENT -> "دریافت وجه"
+                    com.maliar.pro.database.CustomerLedgerType.ADJUSTMENT -> "اصلاح حساب"
+                    com.maliar.pro.database.CustomerLedgerType.RETURN -> "مرجوعی"
+                }
+                val safeNote = normalizeDigits(entry.note)
+                    .replace(Regex("(?:\\+?98|0)?9[0-9]{9}|\\b[0-9]{10,13}\\b"), "[شماره تماس حذف شد]")
+                    .take(120)
+                    .ifBlank { "بدون شرح" }
+                "- ${customerNameById[entry.customerId] ?: "مشتری"}؛ $typeLabel؛ ${money(entry.amount)}؛ ${dateFormatter.format(java.util.Date(entry.date))}؛ شرح: $safeNote${entry.dueDate?.let { "؛ سررسید: ${dateFormatter.format(java.util.Date(it))}" } ?: ""}"
+                }.ifBlank { "برای مشتری منطبق، گردش حسابی در دفتر مشتریان پیدا نشد." }
+        }
         val matchedInventory = inventoryItems.filter { relevant(it.name) }.take(12)
             .joinToString("\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
@@ -1286,18 +1389,64 @@ class AssistantViewModel(
         val matchedGoals = allGoals.filter { relevant(it.title) }.take(12)
             .joinToString("\n") { "- هدف ${it.title}: هدف ${money(it.targetAmount)}؛ پیشرفت ${money(it.currentProgress)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedReminders = allReminders.filter { !it.isCompleted && relevant(it.title) }.take(12)
-            .joinToString("\n") { "- یادآوری ${it.title}: ${dateFormatter.format(java.util.Date(it.triggerTime))}" }
+        val matchedReminders = allReminders.filter { relevant(it.title) }.take(12)
+            .joinToString("\n") { row ->
+                "- یادآوری ${row.title}: ${dateFormatter.format(java.util.Date(row.triggerTime))}؛ وضعیت: ${if (row.isCompleted) "انجام‌شده" else "فعال"}"
+            }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val matchedBusinessRows = businessTransactions.filter {
             relevant(it.description) || relevant(it.productName)
         }.take(12).joinToString("\n") {
             "- ${it.type}: ${it.description.ifBlank { it.productName }}؛ مبلغ ${money(it.amount)}؛ تاریخ ${dateFormatter.format(java.util.Date(it.date))}"
         }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedFixedIncomes = fixedIncomes.filter { relevant(it.title) }.take(12)
+            .joinToString("\n") { "- ${it.title}: ${money(it.amount)}؛ نوع ${it.type}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedDebtorRowsList = debtors.filter { relevant(it.name) }.take(10)
+        val matchedDebtorRows = if (matchedDebtorRowsList.isEmpty()) {
+            "مورد منطبق مشخصی پیدا نشد."
+        } else {
+            val lines = mutableListOf<String>()
+            for (row in matchedDebtorRowsList) {
+                val payments = debtorManager.getPaymentsForDebtorList(row.id)
+                val paid = payments.sumOf { it.amount }
+                val remaining = (row.amount - paid).coerceAtLeast(0.0)
+                val latestPayment = payments.maxByOrNull { it.date }?.date
+                lines.add(
+                    "- ${row.name}: اصل مبلغ ${money(row.amount)}؛ پرداخت‌شده ${money(paid)}؛ مانده ${money(remaining)}؛ تعداد پرداخت‌ها ${payments.size}؛ جهت: ${if (row.direction == com.maliar.pro.database.DebtorDirection.THEY_OWE_ME) "طلب از او" else "بدهی به او"}؛ وضعیت: ${if (row.isSettled || remaining <= 0.0) "تسویه‌شده" else "تسویه‌نشده"}؛ آخرین پرداخت: ${latestPayment?.let { dateFormatter.format(java.util.Date(it)) } ?: "ندارد"}؛ سررسید: ${row.dueDate?.let { dateFormatter.format(java.util.Date(it)) } ?: "نامشخص"}"
+                )
+            }
+            lines.joinToString("\n")
+        }
+        val matchedInstallments = allInstallments.filter { relevant(it.title) }.take(12)
+            .joinToString("\n") { row ->
+                "- ${row.title}: هر قسط ${money(row.installmentAmount)}؛ پرداخت‌شده ${row.paidInstallments} از ${row.totalInstallments}؛ وضعیت: ${if (row.paidInstallments >= row.totalInstallments) "تکمیل‌شده" else "فعال"}"
+            }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedChecks = allChecks.filter { relevant(it.issuer) || relevant(it.recipient) }.take(12)
+            .joinToString("\n") { row ->
+                "- صادرکننده ${row.issuer}؛ ذی‌نفع ${row.recipient}؛ مبلغ ${money(row.amount)}؛ سررسید ${dateFormatter.format(java.util.Date(row.dueDate))}؛ وضعیت: ${if (row.isCashed) "وصول‌شده" else "وصول‌نشده"}"
+            }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedCars = cars.filter { car ->
+            relevant(car.name) || relevant(car.brand) || relevant(car.model) ||
+                carServices.any { it.carId == car.id && relevant(it.name) }
+        }.take(10)
+            .joinToString("\n") { car ->
+                val services = carServices.filter { it.carId == car.id }
+                val serviceDetails = services.joinToString("؛ ") { service ->
+                    val dueDate = service.nextDueDate?.let { dateFormatter.format(java.util.Date(it)) }
+                    val dueKm = service.nextDueOdometerKm
+                    "${service.name}؛ آخرین هزینه ${money(service.lastCost)}؛ سرویس بعدی: ${listOfNotNull(dueDate, dueKm?.let { "$it کیلومتر" }).joinToString(" یا ").ifBlank { "زمان‌بندی نشده" }}"
+                }.ifBlank { "ثبت نشده" }
+                "- ${car.name} ${car.brand} ${car.model}؛ کیلومتر فعلی ${car.currentOdometerKm}؛ برنامه سرویس: $serviceDetails"
+            }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val focusedContext = if (queryTokens.isEmpty()) "" else """
             داده‌های بازیابی‌شده به‌صورت هدفمند برای پرسش فعلی:
             مشتریان:
             $matchedCustomers
+            گردش دفتر مشتریان منطبق با نام‌های سؤال (بدون شماره تلفن یا اطلاعات تماس):
+            $matchedCustomerLedger
             کالاها:
             $matchedInventory
             دارایی‌ها:
@@ -1310,6 +1459,16 @@ class AssistantViewModel(
             $matchedReminders
             تراکنش‌های کسب‌وکار:
             $matchedBusinessRows
+            درآمدهای ثابت:
+            $matchedFixedIncomes
+            بدهکاران و طلبکاران:
+            $matchedDebtorRows
+            اقساط:
+            $matchedInstallments
+            چک‌های مرتبط، وصول‌شده یا وصول‌نشده (بدون شماره چک یا اطلاعات بانکی):
+            $matchedChecks
+            خودروها و سرویس‌ها:
+            $matchedCars
         """.trimIndent()
 
         // Give the online model useful, privacy-minimized ledger context rather than
@@ -1417,6 +1576,7 @@ class AssistantViewModel(
             نکته‌ی بسیار مهم: شما توانایی فنی نوشتن یا ذخیره کردن هیچ‌چیزی در دیتابیس برنامه را ندارید (نه یادآوری، نه هزینه/درآمد، نه دارایی/بدهی/هدف). اگر همین پیام کاربر به این مکالمه رسیده، یعنی سیستم داخلی برنامه آن را به‌عنوان یک دستور اجرایی (ثبت یادآوری/هزینه/درآمد/دارایی/بدهی/هدف) تشخیص نداده است. پس هرگز عباراتی مثل «ثبت شد»، «یادآوری تنظیم شد»، «ذخیره کردم» را به‌کار نبرید، چون واقعاً چیزی ذخیره نشده و کاربر را گمراه می‌کند. در عوض، اگر پیام کاربر به‌نظر یک درخواست ثبت/یادآوری است، از او بخواهید دقیق‌تر و ساده‌تر بنویسد (مثلاً «یادآوری کن فردا ساعت ۵ ...» یا «۵۰ هزار تومان هزینه»)، تا سیستم داخلی بتواند آن را تشخیص دهد.
             در گفت‌وگوی چندمرحله‌ای، پیام‌های اخیر را به‌عنوان زمینه مکالمه در نظر بگیر. اگر کاربر گفت «همان مورد»، «ادامه بده» یا به پاسخ قبلی ارجاع داد، از تاریخچه مکالمه استفاده کن؛ اگر مرجع مبهم بود فقط یک سؤال روشن‌کننده بپرس.
             در تحلیل‌ها، ابتدا دوره زمانی و تعریف شاخص را روشن کن؛ سود فروش را با جریان نقدی یا مانده حساب یکی نگیر. اعداد محاسبه‌شده از داده‌های محلی را از برآوردها جدا کن و فرمول یا مبنای مقایسه را کوتاه توضیح بده. اگر داده ناکافی است، محدودیت را صریح اعلام کن.
+            در تحلیل دفتر مشتریان، فروش نسیه قبلاً در درآمد فروش ثبت شده است؛ دریافت وجه مشتری فقط وصول طلب و افزایش موجودی حساب است و نباید دوباره به درآمد اضافه شود. مرجوعی کالا نیز باید مطابق ردیف مرجوعی در محاسبه فروش و مانده مشتری لحاظ شود.
             لطفاً به زبان فارسی پاسخ دهید.
         """.trimIndent()
     }
@@ -1469,7 +1629,7 @@ class AssistantViewModel(
             connection.readTimeout = 30000
 
             val model = getPreferredModelForProvider(gapgptKey.first)
-            val systemPrompt = buildAssistantSystemPrompt()
+            val systemPrompt = buildAssistantSystemPrompt(message)
 
             val requestBody = JSONObject().apply {
                 put("model", model)
