@@ -1389,8 +1389,10 @@ class AssistantViewModel(
         val matchedGoals = allGoals.filter { relevant(it.title) }.take(12)
             .joinToString("\n") { "- هدف ${it.title}: هدف ${money(it.targetAmount)}؛ پیشرفت ${money(it.currentProgress)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedReminders = allReminders.filter { !it.isCompleted && relevant(it.title) }.take(12)
-            .joinToString("\n") { "- یادآوری ${it.title}: ${dateFormatter.format(java.util.Date(it.triggerTime))}" }
+        val matchedReminders = allReminders.filter { relevant(it.title) }.take(12)
+            .joinToString("\n") { row ->
+                "- یادآوری ${row.title}: ${dateFormatter.format(java.util.Date(row.triggerTime))}؛ وضعیت: ${if (row.isCompleted) "انجام‌شده" else "فعال"}"
+            }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val matchedBusinessRows = businessTransactions.filter {
             relevant(it.description) || relevant(it.productName)
