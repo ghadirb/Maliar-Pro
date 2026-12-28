@@ -91,6 +91,34 @@ class AccountingManager(val context: Context) {
         com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
     }
 
+    /** Atomically updates a transaction only if the previewed snapshot is still current. */
+    suspend fun updateIncomeIfUnchanged(
+        income: Income,
+        expectedAmount: Double,
+        expectedDescription: String,
+        expectedDate: Long
+    ): Boolean {
+        val updated = database.withTransaction {
+            val previous = accountingDao.getIncomeById(income.id) ?: return@withTransaction false
+            if (previous.amount != expectedAmount ||
+                previous.description != expectedDescription ||
+                previous.date != expectedDate
+            ) return@withTransaction false
+            if (accountingDao.getProductReturnsForSale(income.id).isNotEmpty()) return@withTransaction false
+            if (database.customerDao().getEntryByLinkedIncomeId(income.id) != null) return@withTransaction false
+
+            financialStatusManager.adjustAssetBalanceStrict(previous.accountId, -previous.amount)
+            businessManager.adjustStockForSale(previous, -1.0)
+            val toSave = resolveSaleCost(income)
+            accountingDao.updateIncome(toSave)
+            financialStatusManager.adjustAssetBalanceStrict(toSave.accountId, toSave.amount)
+            businessManager.adjustStockForSale(toSave, 1.0)
+            true
+        }
+        if (updated) com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
+        return updated
+    }
+
     suspend fun deleteIncome(income: Income) {
         database.withTransaction {
             require(accountingDao.getProductReturnsForSale(income.id).isEmpty()) {
@@ -187,6 +215,29 @@ class AccountingManager(val context: Context) {
         com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
     }
     
+    /** Atomic compare-and-update for assistant previews; prevents overwriting a newer edit. */
+    suspend fun updateExpenseIfUnchanged(
+        expense: Expense,
+        expectedAmount: Double,
+        expectedDescription: String,
+        expectedDate: Long
+    ): Boolean {
+        val updated = database.withTransaction {
+            val previous = accountingDao.getExpenseById(expense.id) ?: return@withTransaction false
+            if (previous.amount != expectedAmount ||
+                previous.description != expectedDescription ||
+                previous.date != expectedDate
+            ) return@withTransaction false
+
+            financialStatusManager.adjustAssetBalance(previous.accountId, previous.amount)
+            accountingDao.updateExpense(expense)
+            financialStatusManager.adjustAssetBalance(expense.accountId, -expense.amount)
+            true
+        }
+        if (updated) com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
+        return updated
+    }
+
     suspend fun deleteExpense(expense: Expense) {
         accountingDao.deleteExpense(expense)
         financialStatusManager.adjustAssetBalance(expense.accountId, expense.amount)
