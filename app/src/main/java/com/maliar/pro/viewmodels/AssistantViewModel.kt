@@ -1556,7 +1556,7 @@ class AssistantViewModel(
             connection.readTimeout = 30000
 
             val model = getPreferredModelForProvider(gapgptKey.first)
-            val systemPrompt = buildAssistantSystemPrompt()
+            val systemPrompt = buildAssistantSystemPrompt(message)
 
             val requestBody = JSONObject().apply {
                 put("model", model)
