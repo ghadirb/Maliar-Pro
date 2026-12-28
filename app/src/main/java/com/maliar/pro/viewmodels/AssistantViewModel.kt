@@ -167,7 +167,7 @@ class AssistantViewModel(
                         runLocalCommand(pending)
                             ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
                     }
-                    appendAssistantMessage(result, if (deleteSnapshot != null) ResponseSource.SYSTEM else ResponseSource.LOCAL)
+                    appendAssistantMessage(result, if (deleteSnapshot != null && !result.startsWith("✅")) ResponseSource.SYSTEM else ResponseSource.LOCAL)
                     _isProcessing.value = false
                     return@launch
                 }
@@ -346,10 +346,10 @@ class AssistantViewModel(
             if (matches.isEmpty()) {
                 return DeleteResolution(message = "مورد یکتایی با عنوان واردشده پیدا نشد. عنوان دقیق را بنویسید یا صریحاً بگویید «آخرین ${kind.label} را حذف کن». هیچ اطلاعاتی تغییر نکرد.")
             }
-            val options = matches.take(4).joinToString("\\n") {
+            val options = matches.take(4).joinToString("\n") {
                 "• ${it.title.ifBlank { kind.label }} — ${com.maliar.pro.utils.CurrencyFormatter.format(it.amount, "")} تومان"
             }
-            return DeleteResolution(message = "چند مورد با این مشخصات پیدا شد و نمی‌خواهم مورد اشتباهی حذف شود:\\n$options\\nلطفاً عنوان دقیق‌تری بنویسید. هیچ اطلاعاتی تغییر نکرد.")
+            return DeleteResolution(message = "چند مورد با این مشخصات پیدا شد و نمی‌خواهم مورد اشتباهی حذف شود:\n$options\nلطفاً عنوان دقیق‌تری بنویسید. هیچ اطلاعاتی تغییر نکرد.")
         }
 
         val target = matches.single()
