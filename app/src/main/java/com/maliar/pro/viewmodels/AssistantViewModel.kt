@@ -1000,7 +1000,7 @@ class AssistantViewModel(
      */
     private suspend fun callSharedProxyAI(message: String): String? = withContext(Dispatchers.IO) {
         try {
-            val systemPrompt = buildAssistantSystemPrompt()
+            val systemPrompt = buildAssistantSystemPrompt(message)
             val messages = JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
@@ -1021,7 +1021,7 @@ class AssistantViewModel(
     /** Shared by [callSharedProxyAI] and the personal-key GapGPT/Liara calls below, so the
      *  assistant is equally aware of accounting, reminders, and financial-status data
      *  regardless of which path answers the message. */
-    private suspend fun buildAssistantSystemPrompt(): String {
+    private suspend fun buildAssistantSystemPrompt(userQuestion: String = ""): String {
         val balance = accountingManager.getBalance()
         val totalIncome = accountingManager.getTotalIncome()
         val totalExpense = accountingManager.getTotalExpense()
@@ -1090,6 +1090,60 @@ class AssistantViewModel(
             "- ${car.name} ${car.brand} ${car.model}: کیلومتر ${car.currentOdometerKm}؛ سرویس‌های قابل پیگیری: ${services.joinToString("، ") { it.name }}"
         }.ifBlank { "خودرویی ثبت نشده است." }
 
+        // Query-aware retrieval: attach matching local records to the current request.
+        val normalizedQuestion = userQuestion.lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        val queryTokens = normalizedQuestion.split(" ").filter { it.length >= 3 }
+            .filterNot { it in setOf("برای", "درباره", "میشه", "کنید", "کنم", "چطور", "چیست", "کدام", "همه", "لطفا") }
+        fun relevant(name: String): Boolean {
+            val normalizedName = name.lowercase().replace('ي', 'ی').replace('ك', 'ک')
+            if (normalizedName.length >= 3 && normalizedQuestion.contains(normalizedName)) return true
+            val nameTokens = normalizedName.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
+            return nameTokens.any { it in queryTokens }
+        }
+        val matchedCustomers = customerBalances.filter { relevant(it.customer.name) }.take(12)
+            .joinToString("\\n") { "- مشتری ${it.customer.name}: مانده ${money(it.balance)}؛ فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedInventory = inventoryItems.filter { relevant(it.name) }.take(12)
+            .joinToString("\\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedAssets = allAssets.filter { relevant(it.title) }.take(12)
+            .joinToString("\\n") { "- دارایی ${it.title}: ${money(it.value)}؛ نوع ${it.type}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedDebts = allDebts.filter { relevant(it.title) }.take(12)
+            .joinToString("\\n") { "- بدهی ${it.title}: ${money(it.amount)}؛ ${if (it.isPaid) "پرداخت‌شده" else "پرداخت‌نشده"}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedGoals = allGoals.filter { relevant(it.title) }.take(12)
+            .joinToString("\\n") { "- هدف ${it.title}: هدف ${money(it.targetAmount)}؛ پیشرفت ${money(it.currentProgress)}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedReminders = allReminders.filter { !it.isCompleted && relevant(it.title) }.take(12)
+            .joinToString("\\n") { "- یادآوری ${it.title}: ${dateFormatter.format(java.util.Date(it.triggerTime))}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedBusinessRows = businessTransactions.filter {
+            relevant(it.description) || relevant(it.productName)
+        }.take(12).joinToString("\\n") {
+            "- ${it.type}: ${it.description.ifBlank { it.productName }}؛ مبلغ ${money(it.amount)}؛ تاریخ ${dateFormatter.format(java.util.Date(it.date))}"
+        }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val focusedContext = if (queryTokens.isEmpty()) "" else """
+            داده‌های بازیابی‌شده به‌صورت هدفمند برای پرسش فعلی:
+            مشتریان:
+            $matchedCustomers
+            کالاها:
+            $matchedInventory
+            دارایی‌ها:
+            $matchedAssets
+            بدهی‌ها:
+            $matchedDebts
+            اهداف مالی:
+            $matchedGoals
+            یادآوری‌ها:
+            $matchedReminders
+            تراکنش‌های کسب‌وکار:
+            $matchedBusinessRows
+        """.trimIndent()
+
         // Give the online model useful, privacy-minimized ledger context rather than
         // only headline totals. This is a read-only snapshot; the model cannot query
         // Room directly or access customer/contact records.
@@ -1153,8 +1207,8 @@ class AssistantViewModel(
             $fixedIncomeSection
             - اقساط پرداخت‌نشده:
             $installmentSection
-            - چک‌های وصول‌نشده:
-            $checkSection
+            - چک‌های وصول‌نشده (بدون شماره چک و اطلاعات بانکی):
+            ${allChecks.filter { !it.isCashed }.take(25).joinToString("\\n") { "- مبلغ ${money(it.amount)}؛ صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}" }.ifBlank { "چک وصول‌نشده ثبت نشده است." }}
             - یادآوری‌های فعال:
             $reminderSection
             - گردش‌های کسب‌وکار (حداکثر ۲۰ مورد اخیر):
@@ -1163,6 +1217,7 @@ class AssistantViewModel(
             $debtorSection
             - خودروها و برنامه سرویس:
             $carSection
+            $focusedContext
             $marketRatesSection
 
             در پاسخ به پرسش‌های تحلیلی و مقایسه‌ای درباره هزینه و درآمد، از تفکیک دسته‌ها و ردیف‌های اخیر بالا محاسبه و استدلال کن؛ برای نمونه اگر پرسید «بیشترین خرج کجا بوده؟» دسته‌ها را مقایسه و مبلغ و سهم را توضیح بده. اگر داده لازم در خلاصه موجود نیست، صریحاً بگو و عدد نساز. به هیچ داده‌ای خارج از همین خلاصه ادعا نکن دسترسی داری.
