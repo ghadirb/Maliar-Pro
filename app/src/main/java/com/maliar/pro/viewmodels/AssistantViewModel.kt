@@ -275,7 +275,7 @@ class AssistantViewModel(
                     val deltaText = com.maliar.pro.utils.CurrencyFormatter.format(kotlin.math.abs(target.quantityDelta), "")
                     val action = if (target.quantityDelta > 0) "افزایش" else "کاهش"
                     appendAssistantMessage(
-                        "پیش‌نمایش تعدیل موجودی کالا\\nکالا: «${target.productName}»\\nموجودی فعلی: $currentText\\nمقدار $action: $deltaText\\nموجودی پس از تغییر: $newText\\n\\nاین عملیات فقط موجودی را اصلاح می‌کند و سابقه خرید، فروش، بهای میانگین و حداقل موجودی را تغییر نمی‌دهد؛ یک ردیف سابقه تعدیل ثبت می‌شود. برای اجرا «تأیید» و برای لغو «لغو» را بفرستید.",
+                        "پیش‌نمایش تعدیل موجودی کالا\nکالا: «${target.productName}»\nموجودی فعلی: $currentText\nمقدار $action: $deltaText\nموجودی پس از تغییر: $newText\n\nاین عملیات فقط موجودی را اصلاح می‌کند و سابقه خرید، فروش، بهای میانگین و حداقل موجودی را تغییر نمی‌دهد؛ یک ردیف سابقه تعدیل ثبت می‌شود. برای اجرا «تأیید» و برای لغو «لغو» را بفرستید.",
                         ResponseSource.SYSTEM
                     )
                 }
