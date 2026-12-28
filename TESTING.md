@@ -213,3 +213,12 @@
 - Change or delete the product after preview; confirmation must abort rather than attach the quote to a different product.
 - Verify existing purchase history, stock, average cost, and historical sales prices remain unchanged.
 - Ask «قیمت لپ‌تاپ چقدر است؟» and verify it is handled as a question, not a write command.
+
+
+## نسخه 2.5.6 — تحلیل روند تاریخچه قیمت بازار
+- روند قیمت خرده و عمده مستقل محاسبه می‌شود.
+- فقط قیمت‌های مثبت و متناهی با نوع قیمت یکسان وارد مقایسه می‌شوند.
+- حداقل دو ثبت معتبر لازم است؛ در غیر این صورت سابقه کافی اعلام می‌شود.
+- درصد تغییر نسبت به قیمت قبلی محاسبه می‌شود؛ قیمت صفر، منفی، NaN و بی‌نهایت نادیده گرفته می‌شوند.
+- مرتب‌سازی بر اساس زمان ثبت نزولی و در زمان برابر بر اساس شناسه نزولی است.
+- قابلیت فقط خواندنی است و نباید هیچ قیمت، خرید، فروش، موجودی یا ردیف مالی را تغییر دهد.
