@@ -329,8 +329,8 @@ class AssistantViewModel(
 
     private suspend fun resolveFinancialStatusEdit(message: String): EditResolution {
         val normalized = normalizeDeleteText(message)
-        val amountTail = Regex("(?:به|مبلغ(?: جدید)?|مقدار(?: جدید)?|ارزش(?: جدید)?)\\s*(.+)")
-            .find(normalized)?.groupValues?.get(1)
+        val amountTail = Regex("(?:^|\\s)به\\s+(.+)$").findAll(normalized).lastOrNull()?.groupValues?.get(1)
+            ?: Regex("(?:مبلغ جدید|مقدار جدید|ارزش جدید)\\s+(.+)$").find(normalized)?.groupValues?.get(1)
         val newAmount = amountTail?.let { parsePersianAmount(it) }
         if (newAmount == null || newAmount <= 0.0) {
             return EditResolution(message = "مبلغ جدید را متوجه نشدم. نمونه: «مبلغ دارایی خانه را به ۱۰۰ میلیون تومان تغییر بده». هیچ اطلاعاتی تغییر نکرد.")
