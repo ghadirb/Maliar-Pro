@@ -152,10 +152,10 @@ class AssistantViewModel(
                     else -> "تنظیم یادآوری"
                 }
                 val amountLine = amount?.takeIf { it > 0 }?.let {
-                    "\\nمبلغ تشخیص‌داده‌شده: ${com.maliar.pro.utils.CurrencyFormatter.format(it, "")} تومان"
+                    "\nمبلغ تشخیص‌داده‌شده: ${com.maliar.pro.utils.CurrencyFormatter.format(it, "")} تومان"
                 } ?: ""
                 _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(),
-                    "پیش‌نمایش عملیات: $kind$amountLine\\nمتن درخواست: «${message.trim()}»\\nاگر اطلاعات درست است «تأیید» و اگر منصرف شده‌اید «لغو» را بفرستید. تا قبل از تأیید شما هیچ تغییری در برنامه انجام نمی‌شود.", false)
+                    "پیش‌نمایش عملیات: $kind$amountLine\nمتن درخواست: «${message.trim()}»\nاگر اطلاعات درست است «تأیید» و اگر منصرف شده‌اید «لغو» را بفرستید. تا قبل از تأیید شما هیچ تغییری در برنامه انجام نمی‌شود.", false)
                 _isProcessing.value = false
                 return@launch
             }
@@ -273,13 +273,13 @@ class AssistantViewModel(
             val margin = if (productSales > 0.0) (periodProfit / productSales) * 100.0 else null
             val marginText = margin?.let { String.format(java.util.Locale.US, "%.1f%%", it) }
                 ?: "به‌دلیل نبود فروش کالایی قابل محاسبه نیست"
-            return "گزارش سود بر اساس اطلاعات ثبت‌شده:\\n" +
-                "• سود کل ثبت‌شده از فروش: ${money(totalProfit)} تومان\\n" +
-                "• سود فروش در دوره جاری: ${money(periodProfit)} تومان\\n" +
-                "• فروش کالایی دوره جاری: ${money(productSales)} تومان\\n" +
-                "• بهای تمام‌شده کالای فروخته‌شده: ${money(productCost)} تومان\\n" +
-                "• حاشیه سود فروش کالایی در دوره جاری: $marginText\\n" +
-                "• درآمد کل دوره: ${money(periodIncome)} تومان؛ هزینه ثبت‌شده دوره: ${money(periodExpense)} تومان\\n" +
+            return "گزارش سود بر اساس اطلاعات ثبت‌شده:\n" +
+                "• سود کل ثبت‌شده از فروش: ${money(totalProfit)} تومان\n" +
+                "• سود فروش در دوره جاری: ${money(periodProfit)} تومان\n" +
+                "• فروش کالایی دوره جاری: ${money(productSales)} تومان\n" +
+                "• بهای تمام‌شده کالای فروخته‌شده: ${money(productCost)} تومان\n" +
+                "• حاشیه سود فروش کالایی در دوره جاری: $marginText\n" +
+                "• درآمد کل دوره: ${money(periodIncome)} تومان؛ هزینه ثبت‌شده دوره: ${money(periodExpense)} تومان\n" +
                 "توجه: سود فروش با تراز نقدی یکی نیست؛ تراز نقدی درآمد منهای هزینه ثبت‌شده است. ارقام بالا از داده‌های برنامه محاسبه شده‌اند."
         }
         if (asksCashFlow) {
@@ -292,12 +292,12 @@ class AssistantViewModel(
                 balance < 0.0 -> "منفی؛ هزینه ثبت‌شده از درآمد بیشتر است."
                 else -> "متعادل؛ درآمد و هزینه ثبت‌شده برابرند."
             }
-            return "گزارش جریان نقدی دوره جاری:\\n" +
-                "• مجموع درآمد: ${money(income)} تومان\\n" +
-                "• مجموع هزینه: ${money(expense)} تومان\\n" +
-                "• خالص جریان ثبت‌شده: ${money(balance)} تومان\\n" +
-                "• نسبت درآمد به هزینه: ${ratio?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "قابل محاسبه نیست"}\\n" +
-                "• ارزیابی: $status\\n" +
+            return "گزارش جریان نقدی دوره جاری:\n" +
+                "• مجموع درآمد: ${money(income)} تومان\n" +
+                "• مجموع هزینه: ${money(expense)} تومان\n" +
+                "• خالص جریان ثبت‌شده: ${money(balance)} تومان\n" +
+                "• نسبت درآمد به هزینه: ${ratio?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "قابل محاسبه نیست"}\n" +
+                "• ارزیابی: $status\n" +
                 "این گزارش بر اساس درآمدها و هزینه‌های ثبت‌شده در دوره مالی جاری است و جایگزین موجودی واقعی بانک یا صندوق نیست."
         }
         val asksAnomaly = text.contains("\u063a\u06cc\u0631\u0639\u0627\u062f\u06cc") ||
@@ -550,19 +550,38 @@ class AssistantViewModel(
                 set(java.util.Calendar.MILLISECOND, 0)
             }.timeInMillis
             val currentStart = accountingManager.getFinancialPeriodStartMillis()
-            val periodLength = (now - currentStart).coerceAtLeast(24L * 60 * 60 * 1000)
-            val previousStart = currentStart - periodLength
+            // Compare equivalent elapsed portions of two actual financial periods.
+            // Subtracting elapsed days from currentStart accidentally compared against
+            // the tail of the previous month instead of its beginning.
+            val periodStartDay = PreferencesManager(appContext).getFinancialPeriodStartDay()
+            val previousStart = com.maliar.pro.utils.PersianCalendarHelper
+                .financialPeriodStartMillisForOffset(periodStartDay, 1)
+            val elapsedMillis = (now - currentStart).coerceAtLeast(24L * 60 * 60 * 1000)
+            val previousEnd = (previousStart + elapsedMillis).coerceAtMost(currentStart)
             val expenses = accountingManager.getAllExpensesList()
-            val current = expenses.filter { it.date >= currentStart }.sumOf { it.amount }
-            val previous = expenses.filter { it.date >= previousStart && it.date < currentStart }.sumOf { it.amount }
+            val currentExpenses = expenses.filter { it.date >= currentStart && it.date < now + 24L * 60 * 60 * 1000 }
+            val previousExpenses = expenses.filter { it.date >= previousStart && it.date < previousEnd }
+            val current = currentExpenses.sumOf { it.amount }
+            val previous = previousExpenses.sumOf { it.amount }
             if (previous <= 0.0) {
-                return "برای مقایسه با دوره قبل، هزینه‌ی کافی در دوره‌ی قبلی ثبت نشده است."
+                return "برای مقایسه با همین بازه از دوره قبل، هزینه‌ی کافی ثبت نشده است."
             }
             val change = (current - previous) / previous * 100.0
             val direction = if (change >= 0.0) "افزایش" else "کاهش"
-            return "هزینه‌های دوره جاری نسبت به دوره قبل حدود ${kotlin.math.abs(change).toInt()}٪ $direction داشته است.\n" +
-                "دوره جاری: ${com.maliar.pro.utils.CurrencyFormatter.format(current)}؛ " +
-                "دوره قبل: ${com.maliar.pro.utils.CurrencyFormatter.format(previous)}."
+            val currentByCategory = currentExpenses.groupBy { it.category.trim().ifBlank { "عمومی" } }
+                .mapValues { (_, items) -> items.sumOf { it.amount } }
+            val previousByCategory = previousExpenses.groupBy { it.category.trim().ifBlank { "عمومی" } }
+                .mapValues { (_, items) -> items.sumOf { it.amount } }
+            val leadingIncrease = (currentByCategory.keys + previousByCategory.keys).distinct()
+                .map { category -> category to ((currentByCategory[category] ?: 0.0) - (previousByCategory[category] ?: 0.0)) }
+                .filter { it.second > 0.0 }
+                .maxByOrNull { it.second }
+            val explanation = leadingIncrease?.let { (category, delta) ->
+                "\nبیشترین سهم افزایش مربوط به «$category» است (حدود ${com.maliar.pro.utils.CurrencyFormatter.format(delta)} بیشتر از بازه مشابه قبل)."
+            }.orEmpty()
+            return "هزینه‌های بازه جاری نسبت به بازه مشابه دوره قبل حدود ${kotlin.math.abs(change).toInt()}٪ $direction داشته است.\n" +
+                "بازه جاری: ${com.maliar.pro.utils.CurrencyFormatter.format(current)}؛ " +
+                "بازه مشابه قبل: ${com.maliar.pro.utils.CurrencyFormatter.format(previous)}." + explanation
         }
         val asksForecast = text.contains("\u067e\u06cc\u0634\u200c\u0628\u06cc\u0646\u06cc") ||
             text.contains("\u067e\u06cc\u0634 \u0628\u06cc\u0646\u06cc") ||
