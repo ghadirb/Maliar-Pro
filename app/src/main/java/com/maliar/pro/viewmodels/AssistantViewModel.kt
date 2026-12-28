@@ -192,19 +192,40 @@ class AssistantViewModel(
     }
 
     private fun isPotentialWriteCommand(message: String): Boolean {
-        val hasAmount = (parsePersianAmount(message) ?: 0.0) > 0.0
-        val accountingKeywords = listOf("درآمد", "حقوق", "دریافت کردم", "دریافتی", "واریز شد", "واریز کردم", "فروش",
-            "هزینه", "خرج کردم", "خرج شد", "پرداخت کردم", "خریدم", "خرید کردم", "پرداختی")
-        val statusKeywords = listOf("دارایی", "بدهی", "بدهکارم", "بدهکار شدم", "بدهکار هستم",
-            "هدف مالی", "هدف پس‌انداز", "هدف پس انداز")
+        val normalized = message.trim().lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        val hasAmount = (parsePersianAmount(normalized) ?: 0.0) > 0.0
+        val explicitAccountingActions = listOf(
+            "ثبت کن", "هزینه ثبت کن", "درآمد ثبت کن",
+            "اضافه کن", "وارد کن", "ذخیره کن", "پرداخت کردم", "پرداخت شد",
+            "خرج کردم", "خرج شد", "هزینه کردم", "خریدم", "خرید کردم",
+            "دریافت کردم", "واریز کردم", "واریز شد", "حقوق گرفتم", "فروختم",
+            "ویرایش هزینه", "ویرایش درآمد", "تغییر هزینه", "تغییر درآمد", "اصلاح هزینه", "اصلاح درآمد"
+        )
+        val accountingTopics = listOf("درآمد", "حقوق", "دریافت", "واریز", "فروش",
+            "هزینه", "خرج", "پرداخت", "خرید")
+        val explicitStatusActions = listOf("ثبت کن", "ثبت دارایی کن", "ثبت بدهی کن", "ثبت هدف کن",
+            "اضافه کن", "وارد کن", "ذخیره کن")
+        val statusTopics = listOf("دارایی", "بدهی", "بدهکار", "هدف مالی", "هدف پس‌انداز", "هدف پس انداز")
+        val isAccountingWrite = hasAmount &&
+            accountingTopics.any { normalized.contains(it) } &&
+            explicitAccountingActions.any { normalized.contains(it) }
+        val isStatusWrite = hasAmount &&
+            statusTopics.any { normalized.contains(it) } &&
+            explicitStatusActions.any { normalized.contains(it) }
+        val asksQuestionOrAnalysis = listOf(
+            "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
+            "تحلیل", "گزارش", "مقایسه", "بیشترین", "کمترین", "وضعیت", "بررسی",
+            "این ماه", "ماه جاری", "ماهانه", "برج", "در چه", "چه مقدار", "چه میزان"
+        ).any { normalized.contains(it) }
         val reminderActionKeywords = listOf("یادم بنداز", "یادآوری کن", "بهم یادآوری کن", "یاداوری کن",
             "یادآوری بذار", "یادآوری بگذار", "یه یادآوری", "یک یادآوری", "برام یادآوری",
             "یادت باشه", "یادت بمونه", "یادم نره", "یادم باشه",
             "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر بذار")
-        val reminderWithTime = (message.contains("یادآوری") || message.contains("بهم بگو")) &&
-            listOf("ساعت", "دقیقه", "فردا", "پس فردا", "پس‌فردا", "امروز", "هر ").any { message.contains(it) }
-        return (hasAmount && (accountingKeywords + statusKeywords).any { message.contains(it) }) ||
-            reminderActionKeywords.any { message.contains(it) } || reminderWithTime
+        val reminderWithTime = (normalized.contains("یادآوری") || normalized.contains("بهم بگو")) &&
+            listOf("ساعت", "دقیقه", "فردا", "پس فردا", "پس‌فردا", "امروز", "هر ").any { normalized.contains(it) }
+        return ((!asksQuestionOrAnalysis) && (isAccountingWrite || isStatusWrite)) ||
+            reminderActionKeywords.any { normalized.contains(it) } || reminderWithTime
     }
 
     private suspend fun tryExecuteLocalFinancialQuery(message: String): String? {
@@ -739,9 +760,34 @@ class AssistantViewModel(
         val incomeKeywords = listOf("درآمد", "حقوق", "دریافت کردم", "دریافتی", "واریز شد", "واریز کردم", "فروش")
         val expenseKeywords = listOf("هزینه", "خرج کردم", "خرج شد", "پرداخت کردم", "خریدم", "خرید کردم", "پرداختی")
 
-        val isIncome = incomeKeywords.any { message.contains(it) }
-        val isExpense = expenseKeywords.any { message.contains(it) }
-        val isEdit = listOf("ویرایش", "تغییر", "اصلاح", "بروزرسانی", "به‌روزرسانی").any { message.contains(it) }
+        val normalizedMessage = message.trim().lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        val isIncome = incomeKeywords.any { normalizedMessage.contains(it) }
+        val isExpense = expenseKeywords.any { normalizedMessage.contains(it) }
+        val isEdit = listOf("ویرایش", "تغییر", "اصلاح", "بروزرسانی", "به‌روزرسانی").any { normalizedMessage.contains(it) }
+
+        // A topic word such as «هزینه» or «درآمد» is not, by itself, a request
+        // to create a transaction. Questions about expenses (including Persian
+        // calendar wording such as «برج») must reach the local analytics or online
+        // model instead of receiving the canned "enter an amount" transaction prompt.
+        val asksQuestionOrAnalysis = listOf(
+            "؟", "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
+            "تحلیل", "گزارش", "مقایسه", "بیشترین", "کمترین", "وضعیت", "بررسی",
+            "این ماه", "ماه جاری", "ماهانه", "برج", "در چه", "چه مقدار", "چه میزان"
+        ).any { normalizedMessage.contains(it) }
+        val explicitWriteIntent = listOf(
+            "ثبت کن", "هزینه ثبت کن", "درآمد ثبت کن",
+            "اضافه کن", "وارد کن", "ذخیره کن", "پرداخت کردم", "پرداخت شد",
+            "خرج کردم", "خرج شد", "هزینه کردم", "خریدم", "خرید کردم",
+            "دریافت کردم", "واریز کردم", "واریز شد", "حقوق گرفتم", "فروختم",
+            "ویرایش کن", "ویرایش هزینه", "ویرایش درآمد", "تغییر بده", "تغییر هزینه", "تغییر درآمد", "اصلاح کن", "اصلاح هزینه", "اصلاح درآمد", "بروزرسانی کن", "به‌روزرسانی کن"
+        ).any { normalizedMessage.contains(it) }
+
+        // A number or an accounting topic is not enough to authorize a write.
+        // Only a clearly worded action can proceed to the confirmation/execute path.
+        // Questions such as «هزینه‌های برج ۱۱ چقدر بوده؟» always fall through.
+        if (asksQuestionOrAnalysis && !explicitWriteIntent) return null
+        if (!explicitWriteIntent) return null
 
         if (isEdit && isIncome != isExpense) {
             val amount = parsePersianAmount(message)
@@ -822,6 +868,14 @@ class AssistantViewModel(
      * in the other tab" symptom.
      */
     private suspend fun tryExecuteFinancialStatusCommand(message: String): String? {
+        val normalized = message.trim().lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        val explicitCreateIntent = listOf(
+            "ثبت کن", "ثبت دارایی کن", "ثبت بدهی کن", "ثبت هدف کن",
+            "اضافه کن", "وارد کن", "ذخیره کن"
+        ).any { normalized.contains(it) }
+        if (!explicitCreateIntent) return null
+
         val amount = parsePersianAmount(message) ?: return null
         if (amount <= 0) return null
 
@@ -878,7 +932,20 @@ class AssistantViewModel(
             "یادآوری", "یادت باشه", "یادت بمونه", "یادم نره", "یادم باشه",
             "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر"
         )
-        if (reminderTriggers.none { message.contains(it) }) return null
+        val normalizedText = message.trim().lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        val asksReminderInfo = listOf("؟", "چند", "کدام", "چیست", "چه هستند", "لیست", "نمایش", "وضعیت")
+            .any { normalizedText.contains(it) }
+        val explicitReminderRequest = listOf(
+            "یادم بنداز", "یادآوری کن", "بهم یادآوری کن", "یاداوری کن",
+            "یادآوری بذار", "یادآوری بگذار", "یه یادآوری", "یک یادآوری",
+            "برام یادآوری", "یادت باشه", "یادت بمونه", "یادم نره", "یادم باشه",
+            "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر بذار"
+        ).any { normalizedText.contains(it) }
+        val reminderWithTimeIntent = (normalizedText.contains("یادآوری") || normalizedText.contains("بهم بگو")) &&
+            listOf("ساعت", "دقیقه", "فردا", "پس فردا", "پس‌فردا", "امروز", "هر ").any { normalizedText.contains(it) }
+        if (asksReminderInfo && !explicitReminderRequest && !reminderWithTimeIntent) return null
+        if (reminderTriggers.none { normalizedText.contains(it) }) return null
 
         val normalized = normalizeDigits(message)
 
