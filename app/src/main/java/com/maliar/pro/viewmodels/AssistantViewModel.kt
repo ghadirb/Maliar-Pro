@@ -371,8 +371,12 @@ class AssistantViewModel(
             DeleteKind.ASSET -> {
                 val hasLinkedIncome = accountingManager.getAllIncomesList().any { it.accountId == target.id }
                 val hasLinkedExpense = accountingManager.getAllExpensesList().any { it.accountId == target.id }
-                if (hasLinkedIncome || hasLinkedExpense) {
-                    "این دارایی به ثبت‌های درآمد یا هزینه متصل است. برای جلوگیری از خراب شدن ارتباط حساب‌ها، ابتدا ثبت‌های وابسته را از بخش حسابداری به حساب دیگری منتقل کنید؛ سپس حذف کنید."
+                val hasLinkedDebt = financialManager.getAllDebtsList().any { it.accountId == target.id }
+                val hasLinkedInstallment = accountingManager.getAllInstallmentsList().any { it.accountId == target.id }
+                val hasLinkedPeriodicPayment = com.maliar.pro.database.PeriodicPaymentManager(appContext)
+                    .getAllList().any { it.accountId == target.id }
+                if (hasLinkedIncome || hasLinkedExpense || hasLinkedDebt || hasLinkedInstallment || hasLinkedPeriodicPayment) {
+                    "این دارایی به سوابق درآمد، هزینه، بدهی، قسط یا پرداخت دوره‌ای متصل است. برای جلوگیری از قطع ارتباط حساب‌ها، ابتدا سوابق وابسته را به حساب دیگری منتقل یا اصلاح کنید؛ سپس حذف کنید."
                 } else null
             }
             DeleteKind.DEBT -> {
