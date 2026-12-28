@@ -223,6 +223,8 @@ class MarketAssistantFragment : Fragment() {
             val latest = quotes.firstOrNull()
             val retailTrend = MarketPriceTrendCalculator.calculate(quotes, "RETAIL")
             val wholesaleTrend = MarketPriceTrendCalculator.calculate(quotes, "WHOLESALE")
+            val retailAnomaly = MarketPriceAnomalyDetector.detect(quotes, "RETAIL")
+            val wholesaleAnomaly = MarketPriceAnomalyDetector.detect(quotes, "WHOLESALE")
             quotesBox.removeAllViews()
             quotes.filter { it.price > 0 }.forEach { quote ->
                 val row = TextView(requireContext()).apply {
@@ -242,11 +244,23 @@ class MarketAssistantFragment : Fragment() {
                 if (latest != null) append("آخرین بررسی بازار: ${latest.price.toLong()} تومان · ${latest.source}\n")
                 appendTrend("روند قیمت خرده", retailTrend)
                 appendTrend("روند قیمت عمده", wholesaleTrend)
+                appendAnomaly("هشدار قیمت خرده", retailAnomaly)
+                appendAnomaly("هشدار قیمت عمده", wholesaleAnomaly)
                 append("روند فقط از دو ثبت معتبر و هم‌نوع محاسبه می‌شود؛ قیمت‌های خرید و فروش معاملات دخالتی ندارند.\n")
                 append("پیشنهاد قیمت فروش/خرید تقریبی است و با شهر، برند و فروشگاه تغییر می‌کند.")
             }
         }
     }
+    private fun StringBuilder.appendAnomaly(label: String, anomaly: MarketPriceAnomaly?) {
+        if (anomaly == null) {
+            append("$label: جهش غیرعادی تأیید نشده است؛ برای هشدار مطمئن حداقل پنج سابقه قبلی لازم است.\\n")
+            return
+        }
+        val direction = if (anomaly.direction == MarketPriceAnomaly.Direction.ABOVE) "بالاتر" else "پایین‌تر"
+        val percent = String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(anomaly.deviationPercent))
+        append("⚠️ $label: قیمت جدید $percent٪ $direction از میانه پنج ثبت قبلی است؛ بررسی منبع و صحت قیمت پیشنهاد می‌شود.\\n")
+    }
+
     private fun StringBuilder.appendTrend(label: String, trend: MarketPriceTrend?) {
         if (trend == null) {
             append("$label: سابقه کافی نیست (حداقل دو قیمت معتبر لازم است).\n")
