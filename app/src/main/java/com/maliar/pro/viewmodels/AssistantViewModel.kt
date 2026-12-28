@@ -421,7 +421,7 @@ class AssistantViewModel(
                 }
             }
             reportLines.add("این گزارش با بازه دقیق ماه شمسی و از روی تمام ردیف‌های ثبت‌شده محاسبه شده است.")
-            return reportLines.joinToString("\\n")
+            return reportLines.joinToString("\n")
         }
 
         val asksTop = (text.contains("بیشترین") || text.contains("بیشتر") || text.contains("عمده")) &&
