@@ -375,10 +375,19 @@ class AssistantViewModel(
         )
         val numericMonth = Regex("(?:برج|ماه)\\s*(1[0-2]|0?[1-9])\\b")
             .find(normalizedCalendarQuery)?.groupValues?.get(1)?.toIntOrNull()
+        val spokenMonthNumbers = mapOf(
+            "اول" to 1, "یک" to 1, "دوم" to 2, "دو" to 2, "سوم" to 3, "سه" to 3,
+            "چهارم" to 4, "چهار" to 4, "پنجم" to 5, "پنج" to 5, "ششم" to 6, "شش" to 6,
+            "هفتم" to 7, "هفت" to 7, "هشتم" to 8, "هشت" to 8, "نهم" to 9, "نه" to 9,
+            "دهم" to 10, "ده" to 10, "یازدهم" to 11, "یازده" to 11,
+            "دوازدهم" to 12, "دوازده" to 12
+        )
+        val spokenMonth = Regex("(?:برج|ماه)\\s*(اول|یک|دوم|دو|سوم|سه|چهارم|چهار|پنجم|پنج|ششم|شش|هفتم|هفت|هشتم|هشت|نهم|نه|دهم|ده|یازدهم|یازده|دوازدهم|دوازده)\\b")
+            .find(normalizedCalendarQuery)?.groupValues?.get(1)?.let { spokenMonthNumbers[it] }
         val namedMonth = jalaliMonthNames.entries.firstOrNull {
             normalizedCalendarQuery.contains(it.key)
         }?.value
-        val requestedJalaliMonth = numericMonth ?: namedMonth
+        val requestedJalaliMonth = numericMonth ?: spokenMonth ?: namedMonth
         val requestedJalaliYear = Regex("سال\\s*(13[0-9]{2}|14[0-9]{2})")
             .find(normalizedCalendarQuery)?.groupValues?.get(1)?.toIntOrNull()
         if (requestedJalaliMonth != null && (asksExpense || asksIncome)) {
