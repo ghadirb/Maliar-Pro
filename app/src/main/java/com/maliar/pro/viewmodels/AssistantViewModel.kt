@@ -12,6 +12,7 @@ import com.maliar.pro.database.Priority
 import com.maliar.pro.database.RecurringType
 import com.maliar.pro.database.ContactManager
 import com.maliar.pro.database.CustomerManager
+import com.maliar.pro.database.MarketAssistantManager
 import com.maliar.pro.models.AIProvider
 import com.maliar.pro.utils.PreferencesManager
 import com.maliar.pro.utils.VoiceCallHelper
@@ -85,6 +86,15 @@ class AssistantViewModel(
     private data class CustomerEditResolution(val target: PendingCustomerEdit? = null, val message: String)
     private var pendingCustomerEdit: PendingCustomerEdit? = null
     private val customerManager by lazy { CustomerManager(appContext) }
+    private data class PendingProductEdit(
+        val id: Long,
+        val oldName: String, val oldCategory: String, val oldBrand: String, val oldModel: String, val oldBarcode: String,
+        val newCategory: String, val newBrand: String, val newModel: String, val newBarcode: String,
+        val fieldLabel: String, val newValue: String
+    )
+    private data class ProductEditResolution(val target: PendingProductEdit? = null, val message: String)
+    private var pendingProductEdit: PendingProductEdit? = null
+    private val marketAssistantManager by lazy { MarketAssistantManager(appContext) }
 
     enum class ResponseSource(val label: String, val metricKey: String) {
         LOCAL("پاسخ بر اساس داده‌ها و محاسبات خود برنامه", "local"),
@@ -186,10 +196,13 @@ class AssistantViewModel(
                     val deleteSnapshot = pendingDeleteTarget
                     val editSnapshot = pendingEditTarget
                     val customerEditSnapshot = pendingCustomerEdit
+                    val productEditSnapshot = pendingProductEdit
                     pendingDeleteTarget = null
                     pendingEditTarget = null
                     pendingCustomerEdit = null
+                    pendingProductEdit = null
                     val result = when {
+                        productEditSnapshot != null -> executeProductProfileEdit(productEditSnapshot)
                         customerEditSnapshot != null -> executeCustomerProfileEdit(customerEditSnapshot)
                         deleteSnapshot != null -> executePendingDelete(deleteSnapshot)
                         editSnapshot != null && (editSnapshot.kind == DeleteKind.INCOME || editSnapshot.kind == DeleteKind.EXPENSE) ->
@@ -198,7 +211,7 @@ class AssistantViewModel(
                         else -> runLocalCommand(pending)
                             ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
                     }
-                    val guardedOperation = deleteSnapshot != null || editSnapshot != null || customerEditSnapshot != null
+                    val guardedOperation = deleteSnapshot != null || editSnapshot != null || customerEditSnapshot != null || productEditSnapshot != null
                     appendAssistantMessage(result, if (guardedOperation && !result.startsWith("✅")) ResponseSource.SYSTEM else ResponseSource.LOCAL)
                     _isProcessing.value = false
                     return@launch
@@ -208,6 +221,7 @@ class AssistantViewModel(
                     pendingDeleteTarget = null
                     pendingEditTarget = null
                     pendingCustomerEdit = null
+                    pendingProductEdit = null
                     appendAssistantMessage("درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", ResponseSource.SYSTEM)
                     _isProcessing.value = false
                     return@launch
@@ -228,6 +242,31 @@ class AssistantViewModel(
                     val amountText = com.maliar.pro.utils.CurrencyFormatter.format(target.amount, "")
                     appendAssistantMessage(
                         "پیش‌نمایش حذف\nنوع اطلاعات: ${target.kind.label}\nعنوان: «${target.title}»\nمبلغ: $amountText تومان\n\nاگر همین مورد را می‌خواهید حذف کنید «تأیید» و برای لغو «لغو» را بفرستید. تا پیش از تأیید هیچ اطلاعاتی حذف نمی‌شود.",
+                        ResponseSource.SYSTEM
+                    )
+                }
+                _isProcessing.value = false
+                return@launch
+            }
+
+            if (isProductProfileEditIntent(message)) {
+                val resolution = resolveProductProfileEdit(message)
+                val target = resolution.target
+                if (target == null) {
+                    appendAssistantMessage(resolution.message, ResponseSource.SYSTEM)
+                } else {
+                    pendingWriteCommand = message
+                    pendingProductEdit = target
+                    val oldValue = when (target.fieldLabel) {
+                        "دسته‌بندی" -> target.oldCategory
+                        "برند" -> target.oldBrand
+                        "مدل" -> target.oldModel
+                        else -> target.oldBarcode
+                    }
+                    appendAssistantMessage(
+                        "پیش‌نمایش ویرایش مشخصات کالا\nکالا: «" + target.oldName + "»\nفیلد: " + target.fieldLabel +
+                            "\nمقدار فعلی: «" + oldValue + "»\nمقدار جدید: «" + target.newValue +
+                            "»\n\nنام کالا، قیمت‌ها، موجودی انبار و سوابق خرید و فروش تغییر نمی‌کنند. برای اجرا «تأیید» و برای لغو «لغو» را بفرستید.",
                         ResponseSource.SYSTEM
                     )
                 }
