@@ -8,6 +8,7 @@ import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 
@@ -29,6 +30,7 @@ data class MarketSource(@PrimaryKey(autoGenerate = true) val id: Long = 0, val n
     @Query("SELECT * FROM market_price_quotes WHERE productId = :productId ORDER BY checkedAt DESC") fun quotes(productId: Long): Flow<List<MarketPriceQuote>>
     @Query("SELECT * FROM product_purchases WHERE productId = :productId ORDER BY purchasedAt DESC") fun purchases(productId: Long): Flow<List<ProductPurchase>>
     @Query("SELECT * FROM market_products WHERE lower(name) = lower(:name) LIMIT 1") suspend fun productByName(name: String): MarketProduct?
+    @Query("SELECT * FROM market_products WHERE id = :id LIMIT 1") suspend fun productById(id: Long): MarketProduct?
     @Insert suspend fun addProduct(item: MarketProduct): Long
     @Insert suspend fun addQuote(item: MarketPriceQuote): Long
     @Insert suspend fun addPurchase(item: ProductPurchase): Long
@@ -69,6 +71,37 @@ class MarketAssistantManager(context: Context) {
         }
     }
     suspend fun findProduct(name: String): MarketProduct? = dao.productByName(name.trim())
+
+    /** Atomic profile-only update used after an assistant preview. Product identity,
+     * purchase history, stock, and all saved price quotes remain untouched. */
+    suspend fun updateProductProfileIfUnchanged(
+        id: Long,
+        expectedName: String,
+        expectedCategory: String,
+        expectedBrand: String,
+        expectedModel: String,
+        expectedBarcode: String,
+        newCategory: String,
+        newBrand: String,
+        newModel: String,
+        newBarcode: String
+    ): Boolean = database.withTransaction {
+        val current = dao.productById(id) ?: return@withTransaction false
+        if (current.name != expectedName ||
+            current.category != expectedCategory ||
+            current.brand != expectedBrand ||
+            current.model != expectedModel ||
+            current.barcode != expectedBarcode
+        ) return@withTransaction false
+        dao.updateProduct(current.copy(
+            category = newCategory.trim(),
+            brand = newBrand.trim(),
+            model = newModel.trim(),
+            barcode = newBarcode.trim()
+        ))
+        true
+    }
+
     /** Imports purchases made before this screen was first opened, without duplicating
      * accounting history. Called when the price screen opens and safe to repeat. */
     suspend fun syncExistingBusinessPurchases() {

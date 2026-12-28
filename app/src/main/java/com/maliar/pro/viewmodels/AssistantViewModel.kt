@@ -12,6 +12,7 @@ import com.maliar.pro.database.Priority
 import com.maliar.pro.database.RecurringType
 import com.maliar.pro.database.ContactManager
 import com.maliar.pro.database.CustomerManager
+import com.maliar.pro.database.MarketAssistantManager
 import com.maliar.pro.models.AIProvider
 import com.maliar.pro.utils.PreferencesManager
 import com.maliar.pro.utils.VoiceCallHelper
@@ -85,6 +86,15 @@ class AssistantViewModel(
     private data class CustomerEditResolution(val target: PendingCustomerEdit? = null, val message: String)
     private var pendingCustomerEdit: PendingCustomerEdit? = null
     private val customerManager by lazy { CustomerManager(appContext) }
+    private data class PendingProductEdit(
+        val id: Long,
+        val oldName: String, val oldCategory: String, val oldBrand: String, val oldModel: String, val oldBarcode: String,
+        val newCategory: String, val newBrand: String, val newModel: String, val newBarcode: String,
+        val fieldLabel: String, val newValue: String
+    )
+    private data class ProductEditResolution(val target: PendingProductEdit? = null, val message: String)
+    private var pendingProductEdit: PendingProductEdit? = null
+    private val marketAssistantManager by lazy { MarketAssistantManager(appContext) }
 
     enum class ResponseSource(val label: String, val metricKey: String) {
         LOCAL("پاسخ بر اساس داده‌ها و محاسبات خود برنامه", "local"),
@@ -186,10 +196,13 @@ class AssistantViewModel(
                     val deleteSnapshot = pendingDeleteTarget
                     val editSnapshot = pendingEditTarget
                     val customerEditSnapshot = pendingCustomerEdit
+                    val productEditSnapshot = pendingProductEdit
                     pendingDeleteTarget = null
                     pendingEditTarget = null
                     pendingCustomerEdit = null
+                    pendingProductEdit = null
                     val result = when {
+                        productEditSnapshot != null -> executeProductProfileEdit(productEditSnapshot)
                         customerEditSnapshot != null -> executeCustomerProfileEdit(customerEditSnapshot)
                         deleteSnapshot != null -> executePendingDelete(deleteSnapshot)
                         editSnapshot != null && (editSnapshot.kind == DeleteKind.INCOME || editSnapshot.kind == DeleteKind.EXPENSE) ->
@@ -198,7 +211,7 @@ class AssistantViewModel(
                         else -> runLocalCommand(pending)
                             ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
                     }
-                    val guardedOperation = deleteSnapshot != null || editSnapshot != null || customerEditSnapshot != null
+                    val guardedOperation = deleteSnapshot != null || editSnapshot != null || customerEditSnapshot != null || productEditSnapshot != null
                     appendAssistantMessage(result, if (guardedOperation && !result.startsWith("✅")) ResponseSource.SYSTEM else ResponseSource.LOCAL)
                     _isProcessing.value = false
                     return@launch
@@ -208,6 +221,7 @@ class AssistantViewModel(
                     pendingDeleteTarget = null
                     pendingEditTarget = null
                     pendingCustomerEdit = null
+                    pendingProductEdit = null
                     appendAssistantMessage("درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", ResponseSource.SYSTEM)
                     _isProcessing.value = false
                     return@launch
@@ -228,6 +242,31 @@ class AssistantViewModel(
                     val amountText = com.maliar.pro.utils.CurrencyFormatter.format(target.amount, "")
                     appendAssistantMessage(
                         "پیش‌نمایش حذف\nنوع اطلاعات: ${target.kind.label}\nعنوان: «${target.title}»\nمبلغ: $amountText تومان\n\nاگر همین مورد را می‌خواهید حذف کنید «تأیید» و برای لغو «لغو» را بفرستید. تا پیش از تأیید هیچ اطلاعاتی حذف نمی‌شود.",
+                        ResponseSource.SYSTEM
+                    )
+                }
+                _isProcessing.value = false
+                return@launch
+            }
+
+            if (isProductProfileEditIntent(message)) {
+                val resolution = resolveProductProfileEdit(message)
+                val target = resolution.target
+                if (target == null) {
+                    appendAssistantMessage(resolution.message, ResponseSource.SYSTEM)
+                } else {
+                    pendingWriteCommand = message
+                    pendingProductEdit = target
+                    val oldValue = when (target.fieldLabel) {
+                        "دسته‌بندی" -> target.oldCategory
+                        "برند" -> target.oldBrand
+                        "مدل" -> target.oldModel
+                        else -> target.oldBarcode
+                    }
+                    appendAssistantMessage(
+                        "پیش‌نمایش ویرایش مشخصات کالا\nکالا: «" + target.oldName + "»\nفیلد: " + target.fieldLabel +
+                            "\nمقدار فعلی: «" + oldValue + "»\nمقدار جدید: «" + target.newValue +
+                            "»\n\nنام کالا، قیمت‌ها، موجودی انبار و سوابق خرید و فروش تغییر نمی‌کنند. برای اجرا «تأیید» و برای لغو «لغو» را بفرستید.",
                         ResponseSource.SYSTEM
                     )
                 }
@@ -513,6 +552,76 @@ class AssistantViewModel(
             else -> return "⚠️ این نوع اطلاعات در این مسیر ویرایش پشتیبانی نمی‌شود."
         }
         return "✅ مبلغ «${target.title}» با تأیید شما از ${com.maliar.pro.utils.CurrencyFormatter.format(target.oldAmount, "")} به ${com.maliar.pro.utils.CurrencyFormatter.format(target.newAmount, "")} تومان تغییر کرد."
+    }
+
+    private fun isProductProfileEditIntent(message: String): Boolean {
+        val normalized = normalizeDeleteText(message)
+        val edit = listOf("ویرایش", "تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن")
+            .any { normalized.contains(it) }
+        val hasProduct = normalized.contains("کالا") || normalized.contains("محصول")
+        val field = listOf("دسته بندی", "دسته‌بندی", "برند", "مدل", "بارکد").any { normalized.contains(it) }
+        return edit && hasProduct && field
+    }
+
+    private suspend fun resolveProductProfileEdit(message: String): ProductEditResolution {
+        val normalized = normalizeDeleteText(message)
+        val field = when {
+            normalized.contains("دسته بندی") || normalized.contains("دسته‌بندی") -> "category"
+            normalized.contains("برند") -> "brand"
+            normalized.contains("مدل") -> "model"
+            normalized.contains("بارکد") -> "barcode"
+            else -> return ProductEditResolution(message = "فیلد کالا را مشخص کنید: دسته‌بندی، برند، مدل یا بارکد.")
+        }
+        val delimiter = normalized.lastIndexOf(" به ")
+        if (delimiter < 0) return ProductEditResolution(message = "مقدار جدید را مشخص کنید؛ نمونه: دسته‌بندی کالای لپ‌تاپ را به دیجیتال تغییر بده.")
+        var newValue = normalized.substring(delimiter + 4).trim()
+        val endings = listOf("تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن")
+        for (ending in endings) if (newValue.endsWith(ending)) newValue = newValue.removeSuffix(ending).trim()
+        if (newValue.isBlank()) return ProductEditResolution(message = "مقدار جدید خالی است.")
+        val productPart = when {
+            normalized.contains("کالا") -> normalized.substringAfter("کالا").removePrefix("ی").trim().substringBefore(" را ").trim()
+            else -> normalized.substringAfter("محصول").trim().substringBefore(" را ").trim()
+        }
+        val stop = setOf("دسته", "بندی", "دسته‌بندی", "برند", "مدل", "بارکد", "را", "به", "کالا", "کالای", "محصول", "ویرایش", "تغییر", "بده", "کن", "اصلاح")
+        val tokens = productPart.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 && it !in stop }
+        if (tokens.isEmpty()) return ProductEditResolution(message = "نام کالا را دقیق وارد کنید.")
+        val products = marketAssistantManager.products().first()
+        val matches = products.filter { product ->
+            val name = normalizeDeleteText(product.name)
+            tokens.all { name.contains(it) }
+        }
+        if (matches.size != 1) {
+            val detail = if (matches.isEmpty()) "کالای یکتایی پیدا نشد." else
+                "چند کالا پیدا شد: " + matches.take(5).joinToString("، ") { it.name } + "."
+            return ProductEditResolution(message = detail + " نام دقیق‌تری وارد کنید. هیچ تغییری انجام نشد.")
+        }
+        val product = matches.single()
+        val newCategory = if (field == "category") newValue else product.category
+        val newBrand = if (field == "brand") newValue else product.brand
+        val newModel = if (field == "model") newValue else product.model
+        val newBarcode = if (field == "barcode") newValue else product.barcode
+        val label = when (field) {
+            "category" -> "دسته‌بندی"
+            "brand" -> "برند"
+            "model" -> "مدل"
+            else -> "بارکد"
+        }
+        return ProductEditResolution(PendingProductEdit(
+            product.id, product.name, product.category, product.brand, product.model, product.barcode,
+            newCategory, newBrand, newModel, newBarcode, label, newValue
+        ), "آماده")
+    }
+
+    private suspend fun executeProductProfileEdit(target: PendingProductEdit): String {
+        val saved = marketAssistantManager.updateProductProfileIfUnchanged(
+            target.id, target.oldName, target.oldCategory, target.oldBrand, target.oldModel, target.oldBarcode,
+            target.newCategory, target.newBrand, target.newModel, target.newBarcode
+        )
+        return if (saved) {
+            "✅ مشخصات کالای «" + target.oldName + "» به‌روزرسانی شد. نام کالا، موجودی، قیمت‌ها و سوابق خرید و فروش بدون تغییر ماندند."
+        } else {
+            "مشخصات کالا از زمان پیش‌نمایش تغییر کرده یا کالا حذف شده است؛ عملیات لغو شد."
+        }
     }
 
     private fun isCustomerProfileEditIntent(message: String): Boolean {
