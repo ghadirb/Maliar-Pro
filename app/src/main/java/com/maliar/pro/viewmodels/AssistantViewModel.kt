@@ -554,6 +554,76 @@ class AssistantViewModel(
         return "✅ مبلغ «${target.title}» با تأیید شما از ${com.maliar.pro.utils.CurrencyFormatter.format(target.oldAmount, "")} به ${com.maliar.pro.utils.CurrencyFormatter.format(target.newAmount, "")} تومان تغییر کرد."
     }
 
+    private fun isProductProfileEditIntent(message: String): Boolean {
+        val normalized = normalizeDeleteText(message)
+        val edit = listOf("ویرایش", "تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن")
+            .any { normalized.contains(it) }
+        val hasProduct = normalized.contains("کالا") || normalized.contains("محصول")
+        val field = listOf("دسته بندی", "دسته‌بندی", "برند", "مدل", "بارکد").any { normalized.contains(it) }
+        return edit && hasProduct && field
+    }
+
+    private suspend fun resolveProductProfileEdit(message: String): ProductEditResolution {
+        val normalized = normalizeDeleteText(message)
+        val field = when {
+            normalized.contains("دسته بندی") || normalized.contains("دسته‌بندی") -> "category"
+            normalized.contains("برند") -> "brand"
+            normalized.contains("مدل") -> "model"
+            normalized.contains("بارکد") -> "barcode"
+            else -> return ProductEditResolution(message = "فیلد کالا را مشخص کنید: دسته‌بندی، برند، مدل یا بارکد.")
+        }
+        val delimiter = normalized.lastIndexOf(" به ")
+        if (delimiter < 0) return ProductEditResolution(message = "مقدار جدید را مشخص کنید؛ نمونه: دسته‌بندی کالای لپ‌تاپ را به دیجیتال تغییر بده.")
+        var newValue = normalized.substring(delimiter + 4).trim()
+        val endings = listOf("تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن")
+        for (ending in endings) if (newValue.endsWith(ending)) newValue = newValue.removeSuffix(ending).trim()
+        if (newValue.isBlank()) return ProductEditResolution(message = "مقدار جدید خالی است.")
+        val productPart = when {
+            normalized.contains("کالا") -> normalized.substringAfter("کالا").removePrefix("ی").trim().substringBefore(" را ").trim()
+            else -> normalized.substringAfter("محصول").trim().substringBefore(" را ").trim()
+        }
+        val stop = setOf("دسته", "بندی", "دسته‌بندی", "برند", "مدل", "بارکد", "را", "به", "کالا", "کالای", "محصول", "ویرایش", "تغییر", "بده", "کن", "اصلاح")
+        val tokens = productPart.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 && it !in stop }
+        if (tokens.isEmpty()) return ProductEditResolution(message = "نام کالا را دقیق وارد کنید.")
+        val products = marketAssistantManager.products().first()
+        val matches = products.filter { product ->
+            val name = normalizeDeleteText(product.name)
+            tokens.all { name.contains(it) }
+        }
+        if (matches.size != 1) {
+            val detail = if (matches.isEmpty()) "کالای یکتایی پیدا نشد." else
+                "چند کالا پیدا شد: " + matches.take(5).joinToString("، ") { it.name } + "."
+            return ProductEditResolution(message = detail + " نام دقیق‌تری وارد کنید. هیچ تغییری انجام نشد.")
+        }
+        val product = matches.single()
+        val newCategory = if (field == "category") newValue else product.category
+        val newBrand = if (field == "brand") newValue else product.brand
+        val newModel = if (field == "model") newValue else product.model
+        val newBarcode = if (field == "barcode") newValue else product.barcode
+        val label = when (field) {
+            "category" -> "دسته‌بندی"
+            "brand" -> "برند"
+            "model" -> "مدل"
+            else -> "بارکد"
+        }
+        return ProductEditResolution(PendingProductEdit(
+            product.id, product.name, product.category, product.brand, product.model, product.barcode,
+            newCategory, newBrand, newModel, newBarcode, label, newValue
+        ), "آماده")
+    }
+
+    private suspend fun executeProductProfileEdit(target: PendingProductEdit): String {
+        val saved = marketAssistantManager.updateProductProfileIfUnchanged(
+            target.id, target.oldName, target.oldCategory, target.oldBrand, target.oldModel, target.oldBarcode,
+            target.newCategory, target.newBrand, target.newModel, target.newBarcode
+        )
+        return if (saved) {
+            "✅ مشخصات کالای «" + target.oldName + "» به‌روزرسانی شد. نام کالا، موجودی، قیمت‌ها و سوابق خرید و فروش بدون تغییر ماندند."
+        } else {
+            "مشخصات کالا از زمان پیش‌نمایش تغییر کرده یا کالا حذف شده است؛ عملیات لغو شد."
+        }
+    }
+
     private fun isCustomerProfileEditIntent(message: String): Boolean {
         val normalized = normalizeDeleteText(message)
         val edit = listOf("ویرایش", "تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن")
