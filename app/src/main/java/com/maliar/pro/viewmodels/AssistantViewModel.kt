@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
@@ -1010,7 +1011,7 @@ class AssistantViewModel(
                     put("content", message)
                 })
             }
-            com.maliar.pro.utils.AIBackendClient.chat(appContext, messages, maxTokens = 900)
+            com.maliar.pro.utils.AIBackendClient.chat(appContext, messages, maxTokens = 1500)
         } catch (e: Exception) {
             android.util.Log.e("AssistantVM", "Error calling shared AI proxy", e)
             null
@@ -1033,6 +1034,61 @@ class AssistantViewModel(
         val totalDebts = financialManager.getTotalUnpaidDebts()
         val activeGoals = financialManager.getActiveGoals()
         val marketRatesSection = buildMarketRatesSection()
+
+        // Read-only snapshots from the app's real modules. The online model receives
+        // bounded summaries, never direct database access or mutation tools.
+        val customerBalances = com.maliar.pro.database.CustomerManager(appContext).getBalancesList()
+        val inventoryItems = com.maliar.pro.database.BusinessManager(appContext).getInventory().first()
+        val businessTransactions = com.maliar.pro.database.BusinessManager(appContext).getTransactions().first()
+        val allAssets = financialManager.getAllAssetsList()
+        val allDebts = financialManager.getAllDebtsList()
+        val fixedIncomes = financialManager.getAllFixedIncomesList()
+        val allGoals = financialManager.getAllGoalsList()
+        val allChecks = accountingManager.getAllChecksList()
+        val allInstallments = accountingManager.getAllInstallmentsList()
+        val allReminders = reminderManager.getAllRemindersList()
+        val debtors = com.maliar.pro.database.DebtorManager(appContext).getAllDebtors().first()
+        val cars = com.maliar.pro.database.CarManager(appContext).getAllCarsList()
+        val carServices = com.maliar.pro.database.CarManager(appContext).getAllServiceItemsList()
+        val dateFormatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val money: (Double) -> String = { com.maliar.pro.utils.CurrencyFormatter.format(it, "") + " تومان" }
+        val customerSection = customerBalances.sortedByDescending { it.balance }.take(30).joinToString("\\n") {
+            "- ${it.customer.name}: مانده طلب ${money(it.balance)}؛ فروش نسیه ${money(it.sales)}؛ دریافتی ${money(it.payments)}؛ آخرین فعالیت ${it.lastTransactionAt?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "ندارد"}"
+        }.ifBlank { "مشتری ثبت نشده است." }
+        val inventorySection = inventoryItems.sortedByDescending { it.quantity * it.averageUnitCost }.take(40).joinToString("\\n") {
+            "- ${it.name}: موجودی ${it.quantity}؛ میانگین بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}؛ حداقل موجودی ${it.minimumStock}"
+        }.ifBlank { "کالایی ثبت نشده است." }
+        val assetSection = allAssets.take(40).joinToString("\\n") {
+            "- ${it.title} (${it.type}): ${money(it.value)}؛ هدف حساب: ${it.purpose}"
+        }.ifBlank { "دارایی ثبت نشده است." }
+        val debtSection = allDebts.take(30).joinToString("\\n") {
+            "- ${it.title}: ${money(it.amount)}؛ وضعیت: ${if (it.isPaid) "پرداخت‌شده" else "پرداخت‌نشده"}؛ قسط: ${it.installmentAmount?.let(money) ?: "ثبت نشده"}"
+        }.ifBlank { "بدهی ثبت نشده است." }
+        val goalSection = allGoals.take(25).joinToString("\\n") {
+            "- ${it.title}: هدف ${money(it.targetAmount)}؛ پیشرفت ${money(it.currentProgress)}؛ وضعیت: ${if (it.isCompleted) "تکمیل‌شده" else "فعال"}"
+        }.ifBlank { "هدف مالی ثبت نشده است." }
+        val fixedIncomeSection = fixedIncomes.take(25).joinToString("\\n") {
+            "- ${it.title}: ${money(it.amount)}؛ نوع: ${it.type}"
+        }.ifBlank { "درآمد ثابت ثبت نشده است." }
+        val installmentSection = allInstallments.filter { it.paidInstallments < it.totalInstallments }.take(25).joinToString("\\n") {
+            "- ${it.title}: هر قسط ${money(it.installmentAmount)}؛ پرداخت‌شده ${it.paidInstallments} از ${it.totalInstallments}؛ باقی‌مانده ${it.totalInstallments - it.paidInstallments}"
+        }.ifBlank { "قسط فعال ثبت نشده است." }
+        val checkSection = allChecks.filter { !it.isCashed }.take(25).joinToString("\\n") {
+            "- چک ${it.checkNumber}: ${money(it.amount)}؛ صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}؛ بانک ${it.bankName}"
+        }.ifBlank { "چک وصول‌نشده ثبت نشده است." }
+        val reminderSection = allReminders.filter { !it.isCompleted }.take(25).joinToString("\\n") {
+            "- ${it.title}؛ زمان ${dateFormatter.format(java.util.Date(it.triggerTime))}؛ دسته ${it.category.ifBlank { "عمومی" }}؛ اولویت ${it.priority}"
+        }.ifBlank { "یادآوری فعالی ثبت نشده است." }
+        val businessSection = businessTransactions.take(20).joinToString("\\n") {
+            "- ${it.type}: ${it.description.ifBlank { it.productName.ifBlank { "بدون شرح" } }}؛ مبلغ ${money(it.amount)}؛ تاریخ ${dateFormatter.format(java.util.Date(it.date))}"
+        }.ifBlank { "تراکنش کسب‌وکار ثبت نشده است." }
+        val debtorSection = debtors.take(25).joinToString("\\n") {
+            "- ${it.name}: مبلغ ${money(it.amount)}؛ سررسید ${it.dueDate?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "نامشخص"}"
+        }.ifBlank { "بدهکار/طلبکار ثبت نشده است." }
+        val carSection = cars.take(15).joinToString("\\n") { car ->
+            val services = carServices.filter { it.carId == car.id }
+            "- ${car.name} ${car.brand} ${car.model}: کیلومتر ${car.currentOdometerKm}؛ سرویس‌های قابل پیگیری: ${services.joinToString("، ") { it.name }}"
+        }.ifBlank { "خودرویی ثبت نشده است." }
 
         // Give the online model useful, privacy-minimized ledger context rather than
         // only headline totals. This is a read-only snapshot; the model cannot query
@@ -1083,6 +1139,30 @@ class AssistantViewModel(
             - کل دارایی‌ها (وضعیت مالی): ${com.maliar.pro.utils.CurrencyFormatter.format(totalAssets, "")} تومان
             - کل بدهی‌های پرداخت‌نشده (وضعیت مالی): ${com.maliar.pro.utils.CurrencyFormatter.format(totalDebts, "")} تومان
             - اهداف مالی فعال: ${activeGoals.size} عدد${if (activeGoals.isNotEmpty()) " (" + activeGoals.joinToString("، ") { it.title } + ")" else ""}
+            - مشتریان و مانده حساب (حداکثر ۳۰ مشتری، بدون تلفن و اطلاعات تماس):
+            $customerSection
+            - موجودی کالا و ارزش تقریبی انبار (حداکثر ۴۰ قلم):
+            $inventorySection
+            - جزئیات دارایی‌ها:
+            $assetSection
+            - جزئیات بدهی‌ها:
+            $debtSection
+            - اهداف مالی و میزان پیشرفت:
+            $goalSection
+            - درآمدهای ثابت:
+            $fixedIncomeSection
+            - اقساط پرداخت‌نشده:
+            $installmentSection
+            - چک‌های وصول‌نشده:
+            $checkSection
+            - یادآوری‌های فعال:
+            $reminderSection
+            - گردش‌های کسب‌وکار (حداکثر ۲۰ مورد اخیر):
+            $businessSection
+            - بدهکاران و طلبکاران:
+            $debtorSection
+            - خودروها و برنامه سرویس:
+            $carSection
             $marketRatesSection
 
             در پاسخ به پرسش‌های تحلیلی و مقایسه‌ای درباره هزینه و درآمد، از تفکیک دسته‌ها و ردیف‌های اخیر بالا محاسبه و استدلال کن؛ برای نمونه اگر پرسید «بیشترین خرج کجا بوده؟» دسته‌ها را مقایسه و مبلغ و سهم را توضیح بده. اگر داده لازم در خلاصه موجود نیست، صریحاً بگو و عدد نساز. به هیچ داده‌ای خارج از همین خلاصه ادعا نکن دسترسی داری.
@@ -1155,7 +1235,7 @@ class AssistantViewModel(
                         put("content", message)
                     })
                 })
-                put("max_tokens", 500)
+                put("max_tokens", 1500)
                 put("temperature", 0.7)
             }
 
