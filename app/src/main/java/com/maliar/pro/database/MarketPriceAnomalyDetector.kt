@@ -37,7 +37,7 @@ object MarketPriceAnomalyDetector {
 
         val current = valid.first().price
         val baselineValues = valid.drop(1).take(MIN_BASELINE_QUOTES).map { it.price }.sorted()
-        val median = (baselineValues[2] + baselineValues[3]) / 2.0
+        val median = baselineValues[baselineValues.size / 2]
         if (!median.isFinite() || median <= 0.0) return null
 
         val deviation = ((current - median) / median) * 100.0
