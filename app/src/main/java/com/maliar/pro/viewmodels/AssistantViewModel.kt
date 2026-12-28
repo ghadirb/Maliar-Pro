@@ -1379,6 +1379,24 @@ class AssistantViewModel(
         }.take(12).joinToString("\n") {
             "- ${it.type}: ${it.description.ifBlank { it.productName }}؛ مبلغ ${money(it.amount)}؛ تاریخ ${dateFormatter.format(java.util.Date(it.date))}"
         }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedFixedIncomes = fixedIncomes.filter { relevant(it.title) }.take(12)
+            .joinToString("\n") { "- ${it.title}: ${money(it.amount)}؛ نوع ${it.type}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedDebtorRows = debtors.filter { relevant(it.name) && !it.isSettled }.take(12)
+            .joinToString("\n") { row ->
+                "- ${row.name}: ${money(row.amount)}؛ جهت: ${if (row.direction == com.maliar.pro.database.DebtorDirection.THEY_OWE_ME) "طلب از او" else "بدهی به او"}؛ سررسید: ${row.dueDate?.let { dateFormatter.format(java.util.Date(it)) } ?: "نامشخص"}"
+            }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedInstallments = allInstallments.filter { relevant(it.title) && it.paidInstallments < it.totalInstallments }.take(12)
+            .joinToString("\n") { "- ${it.title}: هر قسط ${money(it.installmentAmount)}؛ پرداخت‌شده ${it.paidInstallments} از ${it.totalInstallments}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedChecks = allChecks.filter { !it.isCashed && (relevant(it.issuer) || relevant(it.recipient)) }.take(12)
+            .joinToString("\n") { "- صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ مبلغ ${money(it.amount)}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}" }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+        val matchedCars = cars.filter { relevant(it.name) || relevant(it.brand) || relevant(it.model) }.take(10)
+            .joinToString("\n") { car ->
+                val services = carServices.filter { it.carId == car.id }
+                "- ${car.name} ${car.brand} ${car.model}؛ کیلومتر فعلی ${car.currentOdometerKm}؛ سرویس‌ها: ${services.joinToString("، ") { it.name }.ifBlank { "ثبت نشده" }}"
+            }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val focusedContext = if (queryTokens.isEmpty()) "" else """
             داده‌های بازیابی‌شده به‌صورت هدفمند برای پرسش فعلی:
             مشتریان:
@@ -1397,6 +1415,16 @@ class AssistantViewModel(
             $matchedReminders
             تراکنش‌های کسب‌وکار:
             $matchedBusinessRows
+            درآمدهای ثابت:
+            $matchedFixedIncomes
+            بدهکاران و طلبکاران:
+            $matchedDebtorRows
+            اقساط:
+            $matchedInstallments
+            چک‌های وصول‌نشده (بدون شماره چک یا اطلاعات بانکی):
+            $matchedChecks
+            خودروها و سرویس‌ها:
+            $matchedCars
         """.trimIndent()
 
         // Give the online model useful, privacy-minimized ledger context rather than
