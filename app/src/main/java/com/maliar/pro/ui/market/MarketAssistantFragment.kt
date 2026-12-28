@@ -221,6 +221,8 @@ class MarketAssistantFragment : Fragment() {
             val last = purchases.firstOrNull()?.purchasePrice
             val average = purchases.map { it.purchasePrice }.average().takeIf { !it.isNaN() }
             val latest = quotes.firstOrNull()
+            val retailTrend = MarketPriceTrendCalculator.calculate(quotes, "RETAIL")
+            val wholesaleTrend = MarketPriceTrendCalculator.calculate(quotes, "WHOLESALE")
             quotesBox.removeAllViews()
             quotes.filter { it.price > 0 }.forEach { quote ->
                 val row = TextView(requireContext()).apply {
@@ -238,10 +240,28 @@ class MarketAssistantFragment : Fragment() {
                 if (last != null) append("آخرین خرید شما: ${last.toLong()} تومان\n")
                 if (average != null) append("میانگین خرید شما: ${average.toLong()} تومان\n")
                 if (latest != null) append("آخرین بررسی بازار: ${latest.price.toLong()} تومان · ${latest.source}\n")
+                appendTrend("روند قیمت خرده", retailTrend)
+                appendTrend("روند قیمت عمده", wholesaleTrend)
+                append("روند فقط از دو ثبت معتبر و هم‌نوع محاسبه می‌شود؛ قیمت‌های خرید و فروش معاملات دخالتی ندارند.\n")
                 append("پیشنهاد قیمت فروش/خرید تقریبی است و با شهر، برند و فروشگاه تغییر می‌کند.")
             }
         }
     }
+    private fun StringBuilder.appendTrend(label: String, trend: MarketPriceTrend?) {
+        if (trend == null) {
+            append("$label: سابقه کافی نیست (حداقل دو قیمت معتبر لازم است).\n")
+            return
+        }
+        val direction = when (trend.direction) {
+            MarketPriceTrend.Direction.UP -> "افزایش"
+            MarketPriceTrend.Direction.DOWN -> "کاهش"
+            MarketPriceTrend.Direction.STABLE -> "بدون تغییر"
+        }
+        val delta = com.maliar.pro.utils.CurrencyFormatter.format(kotlin.math.abs(trend.change), "")
+        val percent = String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(trend.changePercent))
+        append("$label: $direction $delta تومان (${percent}٪) · از ${trend.previousPrice.toLong()} به ${trend.currentPrice.toLong()} تومان\n")
+    }
+
     private fun showPurchase(product: MarketProduct) { val box = form(); val price = field(box, "قیمت خرید هر واحد (تومان) *"); val quantity = field(box, "تعداد", "1"); val supplier = field(box, "فروشنده"); AlertDialog.Builder(requireContext()).setTitle("ثبت خرید: ${product.name}").setView(box).setNegativeButton("لغو", null).setPositiveButton("ذخیره") { _, _ -> val p = price.text.toString().cleanNumber(); val q = quantity.text.toString().cleanNumber() ?: 1.0; if (p != null && p > 0) viewLifecycleOwner.lifecycleScope.launch { manager.addPurchase(product.id, p, q, supplier.text.toString()) } else toast("قیمت معتبر وارد کنید.") }.show() }
     private fun showSources() {
         viewLifecycleOwner.lifecycleScope.launch {

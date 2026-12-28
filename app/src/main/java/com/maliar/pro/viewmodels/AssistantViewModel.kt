@@ -13,6 +13,7 @@ import com.maliar.pro.database.RecurringType
 import com.maliar.pro.database.ContactManager
 import com.maliar.pro.database.CustomerManager
 import com.maliar.pro.database.MarketAssistantManager
+import com.maliar.pro.database.MarketPriceTrendAssistant
 import com.maliar.pro.database.BusinessManager
 import com.maliar.pro.models.AIProvider
 import com.maliar.pro.utils.PreferencesManager
@@ -305,6 +306,13 @@ class AssistantViewModel(
                         ResponseSource.SYSTEM
                     )
                 }
+                _isProcessing.value = false
+                return@launch
+            }
+
+            if (MarketPriceTrendAssistant.isIntent(message)) {
+                val answer = MarketPriceTrendAssistant.answer(message, marketAssistantManager)
+                appendAssistantMessage(answer, ResponseSource.LOCAL)
                 _isProcessing.value = false
                 return@launch
             }
