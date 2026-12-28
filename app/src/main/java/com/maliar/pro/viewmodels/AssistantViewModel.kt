@@ -199,9 +199,12 @@ class AssistantViewModel(
             "هدف مالی", "هدف پس‌انداز", "هدف پس انداز")
         val reminderActionKeywords = listOf("یادم بنداز", "یادآوری کن", "بهم یادآوری کن", "یاداوری کن",
             "یادآوری بذار", "یادآوری بگذار", "یه یادآوری", "یک یادآوری", "برام یادآوری",
+            "یادت باشه", "یادت بمونه", "یادم نره", "یادم باشه",
             "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر بذار")
+        val reminderWithTime = message.contains("یادآوری") &&
+            listOf("ساعت", "دقیقه", "فردا", "پس فردا", "پس‌فردا", "امروز", "هر ").any { message.contains(it) }
         return (hasAmount && (accountingKeywords + statusKeywords).any { message.contains(it) }) ||
-            reminderActionKeywords.any { message.contains(it) }
+            reminderActionKeywords.any { message.contains(it) } || reminderWithTime
     }
 
     private suspend fun tryExecuteLocalFinancialQuery(message: String): String? {
