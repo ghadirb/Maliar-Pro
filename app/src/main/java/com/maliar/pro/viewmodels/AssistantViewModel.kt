@@ -1353,7 +1353,11 @@ class AssistantViewModel(
                     com.maliar.pro.database.CustomerLedgerType.ADJUSTMENT -> "اصلاح حساب"
                     com.maliar.pro.database.CustomerLedgerType.RETURN -> "مرجوعی"
                 }
-                "- ${customerNameById[entry.customerId] ?: "مشتری"}؛ $typeLabel؛ ${money(entry.amount)}؛ ${dateFormatter.format(java.util.Date(entry.date))}؛ شرح: ${entry.note.ifBlank { "بدون شرح" }}${entry.dueDate?.let { "؛ سررسید: ${dateFormatter.format(java.util.Date(it))}" } ?: ""}"
+                val safeNote = entry.note
+                    .replace(Regex("(?:\\+?98|0)?9[0-9]{9}|\\b[0-9]{10,13}\\b"), "[شماره تماس حذف شد]")
+                    .take(120)
+                    .ifBlank { "بدون شرح" }
+                "- ${customerNameById[entry.customerId] ?: "مشتری"}؛ $typeLabel؛ ${money(entry.amount)}؛ ${dateFormatter.format(java.util.Date(entry.date))}؛ شرح: $safeNote${entry.dueDate?.let { "؛ سررسید: ${dateFormatter.format(java.util.Date(it))}" } ?: ""}"
             }.ifBlank { "برای مشتری منطبق، گردش حسابی در دفتر مشتریان پیدا نشد." }
         val matchedInventory = inventoryItems.filter { relevant(it.name) }.take(12)
             .joinToString("\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
