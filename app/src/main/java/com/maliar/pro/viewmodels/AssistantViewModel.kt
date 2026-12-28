@@ -53,12 +53,36 @@ class AssistantViewModel(
     private val smartReminderManager by lazy { com.maliar.pro.database.SmartReminderManager(appContext) }
 
     fun previewQuickTransaction(message: String): QuickTransactionPreview? {
+        val normalized = message.trim().lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        // The quick dialog bypasses sendMessage() and therefore must be stricter:
+        // a report such as "هزینه‌های برج ۱۱ چقدر بوده؟" contains both an expense
+        // keyword and a parseable number (11), but is not a transaction command.
+        val questionOrReportTerms = listOf(
+            "؟", "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
+            "تحلیل", "گزارش", "مقایسه", "وضعیت", "بررسی", "برج", "ماه", "ماهانه",
+            "این ماه", "ماه جاری", "امروز", "دیروز", "هفته", "سال"
+        )
+        if (questionOrReportTerms.any { normalized.contains(it) }) return null
+        if (listOf("ویرایش", "تغییر", "اصلاح").any { normalized.contains(it) }) return null
+
         val incomeKeywords = listOf("درآمد", "حقوق", "دریافت کردم", "دریافتی", "واریز شد", "واریز کردم", "فروش")
         val expenseKeywords = listOf("هزینه", "خرج کردم", "خرج شد", "پرداخت کردم", "خریدم", "خرید کردم", "پرداختی")
-        val isIncome = incomeKeywords.any { message.contains(it) }
-        val isExpense = expenseKeywords.any { message.contains(it) }
-        if (isIncome == isExpense || message.contains("ویرایش") || message.contains("تغییر")) return null
-        val amount = parsePersianAmount(message) ?: return null
+        val isIncome = incomeKeywords.any { normalized.contains(it) }
+        val isExpense = expenseKeywords.any { normalized.contains(it) }
+        if (isIncome == isExpense) return null
+
+        // Require an explicit action phrase before opening a direct transaction dialog.
+        // Mere mention of "هزینه/درآمد" plus a number is not sufficient intent to write.
+        val explicitWritePhrases = listOf(
+            "ثبت کن", "ثبت هزینه", "ثبت درآمد", "هزینه ثبت کن", "درآمد ثبت کن",
+            "اضافه کن", "وارد کن", "ذخیره کن", "پرداخت کردم", "پرداخت شد",
+            "خرج کردم", "خرج شد", "هزینه کردم", "خریدم", "خرید کردم",
+            "دریافت کردم", "واریز کردم", "واریز شد", "حقوق گرفتم", "فروختم"
+        )
+        if (explicitWritePhrases.none { normalized.contains(it) }) return null
+
+        val amount = parsePersianAmount(normalized) ?: return null
         if (amount <= 0.0) return null
         return QuickTransactionPreview(isIncome, amount, message.trim())
     }
