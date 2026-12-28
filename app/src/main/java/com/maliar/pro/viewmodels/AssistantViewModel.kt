@@ -235,6 +235,30 @@ class AssistantViewModel(
                 return@launch
             }
 
+            if (isCustomerProfileEditIntent(message)) {
+                val resolution = resolveCustomerProfileEdit(message)
+                val target = resolution.target
+                if (target == null) {
+                    appendAssistantMessage(resolution.message, ResponseSource.SYSTEM)
+                } else {
+                    pendingWriteCommand = message
+                    pendingCustomerEdit = target
+                    val oldValue = when (target.fieldLabel) {
+                        "نام" -> target.oldName
+                        "شماره تماس" -> target.oldPhone
+                        else -> target.oldDescription
+                    }
+                    appendAssistantMessage(
+                        "پیش‌نمایش ویرایش مشخصات مشتری\nمشتری: «" + target.oldName + "»\nفیلد: " + target.fieldLabel +
+                            "\nمقدار فعلی: «" + oldValue + "»\nمقدار جدید: «" + target.newValue +
+                            "»\n\nسوابق مالی و گردش حساب مشتری دست‌نخورده می‌مانند. برای اجرا «تأیید» و برای لغو «لغو» را بفرستید.",
+                        ResponseSource.SYSTEM
+                    )
+                }
+                _isProcessing.value = false
+                return@launch
+            }
+
             if (isAccountingEditIntent(message)) {
                 val resolution = resolveAccountingEdit(message)
                 val target = resolution.target
