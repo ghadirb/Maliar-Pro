@@ -196,7 +196,7 @@ class AssistantViewModel(
             .replace('ي', 'ی').replace('ك', 'ک')
         val hasAmount = (parsePersianAmount(normalized) ?: 0.0) > 0.0
         val explicitAccountingActions = listOf(
-            "ثبت کن", "ثبت هزینه", "ثبت درآمد", "هزینه ثبت کن", "درآمد ثبت کن",
+            "ثبت کن", "هزینه ثبت کن", "درآمد ثبت کن",
             "اضافه کن", "وارد کن", "ذخیره کن", "پرداخت کردم", "پرداخت شد",
             "خرج کردم", "خرج شد", "هزینه کردم", "خریدم", "خرید کردم",
             "دریافت کردم", "واریز کردم", "واریز شد", "حقوق گرفتم", "فروختم",
@@ -204,7 +204,7 @@ class AssistantViewModel(
         )
         val accountingTopics = listOf("درآمد", "حقوق", "دریافت", "واریز", "فروش",
             "هزینه", "خرج", "پرداخت", "خرید")
-        val explicitStatusActions = listOf("ثبت کن", "ثبت دارایی", "ثبت بدهی", "ثبت هدف",
+        val explicitStatusActions = listOf("ثبت کن", "ثبت دارایی کن", "ثبت بدهی کن", "ثبت هدف کن",
             "اضافه کن", "وارد کن", "ذخیره کن")
         val statusTopics = listOf("دارایی", "بدهی", "بدهکار", "هدف مالی", "هدف پس‌انداز", "هدف پس انداز")
         val isAccountingWrite = hasAmount &&
@@ -771,7 +771,7 @@ class AssistantViewModel(
             "این ماه", "ماه جاری", "ماهانه", "برج", "در چه", "چه مقدار", "چه میزان"
         ).any { normalizedMessage.contains(it) }
         val explicitWriteIntent = listOf(
-            "ثبت کن", "ثبت هزینه", "ثبت درآمد", "هزینه ثبت کن", "درآمد ثبت کن",
+            "ثبت کن", "هزینه ثبت کن", "درآمد ثبت کن",
             "اضافه کن", "وارد کن", "ذخیره کن", "پرداخت کردم", "پرداخت شد",
             "خرج کردم", "خرج شد", "هزینه کردم", "خریدم", "خرید کردم",
             "دریافت کردم", "واریز کردم", "واریز شد", "حقوق گرفتم", "فروختم",
@@ -866,7 +866,7 @@ class AssistantViewModel(
         val normalized = message.trim().lowercase()
             .replace('ي', 'ی').replace('ك', 'ک')
         val explicitCreateIntent = listOf(
-            "ثبت کن", "ثبت دارایی", "ثبت بدهی", "ثبت هدف",
+            "ثبت کن", "ثبت دارایی کن", "ثبت بدهی کن", "ثبت هدف کن",
             "اضافه کن", "وارد کن", "ذخیره کن"
         ).any { normalized.contains(it) }
         if (!explicitCreateIntent) return null
