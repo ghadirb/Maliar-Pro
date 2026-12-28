@@ -225,6 +225,11 @@ class MarketAssistantFragment : Fragment() {
             val wholesaleTrend = MarketPriceTrendCalculator.calculate(quotes, "WHOLESALE")
             val retailAnomaly = MarketPriceAnomalyDetector.detect(quotes, "RETAIL")
             val wholesaleAnomaly = MarketPriceAnomalyDetector.detect(quotes, "WHOLESALE")
+            val retailWeek = MarketPricePeriodComparisonCalculator.compare(quotes, "RETAIL", MarketPricePeriodComparisonCalculator.WEEK_MS)
+            val retailMonth = MarketPricePeriodComparisonCalculator.compare(quotes, "RETAIL", MarketPricePeriodComparisonCalculator.MONTH_MS)
+            val wholesaleWeek = MarketPricePeriodComparisonCalculator.compare(quotes, "WHOLESALE", MarketPricePeriodComparisonCalculator.WEEK_MS)
+            val wholesaleMonth = MarketPricePeriodComparisonCalculator.compare(quotes, "WHOLESALE", MarketPricePeriodComparisonCalculator.MONTH_MS)
+            val profitEstimate = MarketPriceProfitEstimator.estimate(purchases, quotes)
             quotesBox.removeAllViews()
             quotes.filter { it.price > 0 }.forEach { quote ->
                 val row = TextView(requireContext()).apply {
@@ -246,11 +251,46 @@ class MarketAssistantFragment : Fragment() {
                 appendTrend("روند قیمت عمده", wholesaleTrend)
                 appendAnomaly("هشدار قیمت خرده", retailAnomaly)
                 appendAnomaly("هشدار قیمت عمده", wholesaleAnomaly)
+                appendPeriod("تغییر هفتگی خرده", retailWeek)
+                appendPeriod("تغییر ماهانه خرده", retailMonth)
+                appendPeriod("تغییر هفتگی عمده", wholesaleWeek)
+                appendPeriod("تغییر ماهانه عمده", wholesaleMonth)
+                appendProfitEstimate(profitEstimate)
                 append("روند فقط از دو ثبت معتبر و هم‌نوع محاسبه می‌شود؛ قیمت‌های خرید و فروش معاملات دخالتی ندارند.\n")
                 append("پیشنهاد قیمت فروش/خرید تقریبی است و با شهر، برند و فروشگاه تغییر می‌کند.")
             }
         }
     }
+    private fun StringBuilder.appendPeriod(label: String, comparison: MarketPricePeriodComparison?) {
+        if (comparison == null) {
+            append("$label: سابقه کافی در هر دو بازه وجود ندارد.\\n")
+            return
+        }
+        val direction = when {
+            comparison.change > 0.0 -> "افزایش"
+            comparison.change < 0.0 -> "کاهش"
+            else -> "بدون تغییر"
+        }
+        val amount = com.maliar.pro.utils.CurrencyFormatter.format(kotlin.math.abs(comparison.change), "")
+        val percent = String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(comparison.changePercent))
+        append("$label: $direction $amount تومان ($percent٪) · از ${comparison.previousQuote.price.toLong()} به ${comparison.currentQuote.price.toLong()} تومان\\n")
+    }
+
+    private fun StringBuilder.appendProfitEstimate(estimate: MarketPriceProfitEstimate?) {
+        if (estimate == null) {
+            append("حاشیه سود ناخالص تخمینی: برای محاسبه، سابقه خرید معتبر و قیمت خرده بازار لازم است.\\n")
+            return
+        }
+        val cost = com.maliar.pro.utils.CurrencyFormatter.format(estimate.weightedUnitCost, "")
+        val market = com.maliar.pro.utils.CurrencyFormatter.format(estimate.retailMarketPrice, "")
+        val profit = com.maliar.pro.utils.CurrencyFormatter.format(kotlin.math.abs(estimate.grossProfitPerUnit), "")
+        val margin = String.format(java.util.Locale.US, "%.1f", estimate.grossMarginPercent)
+        val note = if (estimate.grossProfitPerUnit >= 0.0) "فاصله مثبت" else "قیمت بازار پایین‌تر از بهای خرید"
+        val outcome = if (estimate.grossProfitPerUnit < 0.0) "کسری" else "مازاد"
+        append("بهای خرید میانگین وزنی: $cost تومان · قیمت خرده بازار: $market تومان\\n")
+        append("حاشیه سود ناخالص تخمینی: $margin٪ · $note ($outcome $profit تومان به‌ازای هر واحد). این سود واقعی معامله نیست و هزینه‌های جانبی/قیمت فروش ثبت‌شده را لحاظ نمی‌کند.\\n")
+    }
+
     private fun StringBuilder.appendAnomaly(label: String, anomaly: MarketPriceAnomaly?) {
         if (anomaly == null) {
             append("$label: جهش غیرعادی تأیید نشده است؛ برای هشدار مطمئن حداقل پنج سابقه قبلی لازم است.\n")
