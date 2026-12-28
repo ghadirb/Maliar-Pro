@@ -1408,7 +1408,12 @@ class AssistantViewModel(
         val matchedCars = cars.filter { relevant(it.name) || relevant(it.brand) || relevant(it.model) }.take(10)
             .joinToString("\n") { car ->
                 val services = carServices.filter { it.carId == car.id }
-                "- ${car.name} ${car.brand} ${car.model}؛ کیلومتر فعلی ${car.currentOdometerKm}؛ سرویس‌ها: ${services.joinToString("، ") { it.name }.ifBlank { "ثبت نشده" }}"
+                val serviceDetails = services.joinToString("؛ ") { service ->
+                    val dueDate = service.nextDueDate?.let { dateFormatter.format(java.util.Date(it)) }
+                    val dueKm = service.nextDueOdometerKm
+                    "${service.name}؛ آخرین هزینه ${money(service.lastCost)}؛ سرویس بعدی: ${listOfNotNull(dueDate, dueKm?.let { "$it کیلومتر" }).joinToString(" یا ").ifBlank { "زمان‌بندی نشده" }}"
+                }.ifBlank { "ثبت نشده" }
+                "- ${car.name} ${car.brand} ${car.model}؛ کیلومتر فعلی ${car.currentOdometerKm}؛ برنامه سرویس: $serviceDetails"
             }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val focusedContext = if (queryTokens.isEmpty()) "" else """
             داده‌های بازیابی‌شده به‌صورت هدفمند برای پرسش فعلی:
