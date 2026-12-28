@@ -863,6 +863,14 @@ class AssistantViewModel(
      * in the other tab" symptom.
      */
     private suspend fun tryExecuteFinancialStatusCommand(message: String): String? {
+        val normalized = message.trim().lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        val explicitCreateIntent = listOf(
+            "ثبت کن", "ثبت دارایی", "ثبت بدهی", "ثبت هدف",
+            "اضافه کن", "وارد کن", "ذخیره کن"
+        ).any { normalized.contains(it) }
+        if (!explicitCreateIntent) return null
+
         val amount = parsePersianAmount(message) ?: return null
         if (amount <= 0) return null
 
@@ -919,7 +927,20 @@ class AssistantViewModel(
             "یادآوری", "یادت باشه", "یادت بمونه", "یادم نره", "یادم باشه",
             "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر"
         )
-        if (reminderTriggers.none { message.contains(it) }) return null
+        val normalizedText = message.trim().lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        val asksReminderInfo = listOf("؟", "چند", "کدام", "چیست", "چه هستند", "لیست", "نمایش", "وضعیت")
+            .any { normalizedText.contains(it) }
+        val explicitReminderRequest = listOf(
+            "یادم بنداز", "یادآوری کن", "بهم یادآوری کن", "یاداوری کن",
+            "یادآوری بذار", "یادآوری بگذار", "یه یادآوری", "یک یادآوری",
+            "برام یادآوری", "یادت باشه", "یادت بمونه", "یادم نره", "یادم باشه",
+            "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر بذار"
+        ).any { normalizedText.contains(it) }
+        val reminderWithTimeIntent = (normalizedText.contains("یادآوری") || normalizedText.contains("بهم بگو")) &&
+            listOf("ساعت", "دقیقه", "فردا", "پس فردا", "پس‌فردا", "امروز", "هر ").any { normalizedText.contains(it) }
+        if (asksReminderInfo && !explicitReminderRequest && !reminderWithTimeIntent) return null
+        if (reminderTriggers.none { normalizedText.contains(it) }) return null
 
         val normalized = normalizeDigits(message)
 
