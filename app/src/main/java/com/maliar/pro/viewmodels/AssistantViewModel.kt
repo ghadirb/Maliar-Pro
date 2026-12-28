@@ -1052,40 +1052,40 @@ class AssistantViewModel(
         val carServices = com.maliar.pro.database.CarManager(appContext).getAllServiceItemsList()
         val dateFormatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
         val money: (Double) -> String = { com.maliar.pro.utils.CurrencyFormatter.format(it, "") + " تومان" }
-        val customerSection = customerBalances.sortedByDescending { it.balance }.take(30).joinToString("\\n") {
+        val customerSection = customerBalances.sortedByDescending { it.balance }.take(30).joinToString("\n") {
             "- ${it.customer.name}: مانده طلب ${money(it.balance)}؛ فروش نسیه ${money(it.sales)}؛ دریافتی ${money(it.payments)}؛ آخرین فعالیت ${it.lastTransactionAt?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "ندارد"}"
         }.ifBlank { "مشتری ثبت نشده است." }
-        val inventorySection = inventoryItems.sortedByDescending { it.quantity * it.averageUnitCost }.take(40).joinToString("\\n") {
+        val inventorySection = inventoryItems.sortedByDescending { it.quantity * it.averageUnitCost }.take(40).joinToString("\n") {
             "- ${it.name}: موجودی ${it.quantity}؛ میانگین بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}؛ حداقل موجودی ${it.minimumStock}"
         }.ifBlank { "کالایی ثبت نشده است." }
-        val assetSection = allAssets.take(40).joinToString("\\n") {
+        val assetSection = allAssets.take(40).joinToString("\n") {
             "- ${it.title} (${it.type}): ${money(it.value)}؛ هدف حساب: ${it.purpose}"
         }.ifBlank { "دارایی ثبت نشده است." }
-        val debtSection = allDebts.take(30).joinToString("\\n") {
+        val debtSection = allDebts.take(30).joinToString("\n") {
             "- ${it.title}: ${money(it.amount)}؛ وضعیت: ${if (it.isPaid) "پرداخت‌شده" else "پرداخت‌نشده"}؛ قسط: ${it.installmentAmount?.let(money) ?: "ثبت نشده"}"
         }.ifBlank { "بدهی ثبت نشده است." }
-        val goalSection = allGoals.take(25).joinToString("\\n") {
+        val goalSection = allGoals.take(25).joinToString("\n") {
             "- ${it.title}: هدف ${money(it.targetAmount)}؛ پیشرفت ${money(it.currentProgress)}؛ وضعیت: ${if (it.isCompleted) "تکمیل‌شده" else "فعال"}"
         }.ifBlank { "هدف مالی ثبت نشده است." }
-        val fixedIncomeSection = fixedIncomes.take(25).joinToString("\\n") {
+        val fixedIncomeSection = fixedIncomes.take(25).joinToString("\n") {
             "- ${it.title}: ${money(it.amount)}؛ نوع: ${it.type}"
         }.ifBlank { "درآمد ثابت ثبت نشده است." }
-        val installmentSection = allInstallments.filter { it.paidInstallments < it.totalInstallments }.take(25).joinToString("\\n") {
+        val installmentSection = allInstallments.filter { it.paidInstallments < it.totalInstallments }.take(25).joinToString("\n") {
             "- ${it.title}: هر قسط ${money(it.installmentAmount)}؛ پرداخت‌شده ${it.paidInstallments} از ${it.totalInstallments}؛ باقی‌مانده ${it.totalInstallments - it.paidInstallments}"
         }.ifBlank { "قسط فعال ثبت نشده است." }
-        val checkSection = allChecks.filter { !it.isCashed }.take(25).joinToString("\\n") {
+        val checkSection = allChecks.filter { !it.isCashed }.take(25).joinToString("\n") {
             "- چک ${it.checkNumber}: ${money(it.amount)}؛ صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}؛ بانک ${it.bankName}"
         }.ifBlank { "چک وصول‌نشده ثبت نشده است." }
-        val reminderSection = allReminders.filter { !it.isCompleted }.take(25).joinToString("\\n") {
+        val reminderSection = allReminders.filter { !it.isCompleted }.take(25).joinToString("\n") {
             "- ${it.title}؛ زمان ${dateFormatter.format(java.util.Date(it.triggerTime))}؛ دسته ${it.category.ifBlank { "عمومی" }}؛ اولویت ${it.priority}"
         }.ifBlank { "یادآوری فعالی ثبت نشده است." }
-        val businessSection = businessTransactions.take(20).joinToString("\\n") {
+        val businessSection = businessTransactions.take(20).joinToString("\n") {
             "- ${it.type}: ${it.description.ifBlank { it.productName.ifBlank { "بدون شرح" } }}؛ مبلغ ${money(it.amount)}؛ تاریخ ${dateFormatter.format(java.util.Date(it.date))}"
         }.ifBlank { "تراکنش کسب‌وکار ثبت نشده است." }
-        val debtorSection = debtors.take(25).joinToString("\\n") {
-            "- ${it.name}: مبلغ ${money(it.amount)}؛ سررسید ${it.dueDate?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "نامشخص"}"
-        }.ifBlank { "بدهکار/طلبکار ثبت نشده است." }
-        val carSection = cars.take(15).joinToString("\\n") { car ->
+        val debtorSection = debtors.filter { !it.isSettled }.take(25).joinToString("\n") {
+            "- ${it.name}: مبلغ اولیه ${money(it.amount)}؛ جهت: ${if (it.direction == com.maliar.pro.database.DebtorDirection.THEY_OWE_ME) "او به من بدهکار است" else "من به او بدهکارم"}؛ سررسید ${it.dueDate?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "نامشخص"}"
+        }.ifBlank { "بدهکار/طلبکار تسویه‌نشده ثبت نشده است." }
+        val carSection = cars.take(15).joinToString("\n") { car ->
             val services = carServices.filter { it.carId == car.id }
             "- ${car.name} ${car.brand} ${car.model}: کیلومتر ${car.currentOdometerKm}؛ سرویس‌های قابل پیگیری: ${services.joinToString("، ") { it.name }}"
         }.ifBlank { "خودرویی ثبت نشده است." }
