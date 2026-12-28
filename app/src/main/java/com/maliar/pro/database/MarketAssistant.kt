@@ -117,6 +117,28 @@ class MarketAssistantManager(context: Context) {
     suspend fun deleteSource(sourceId: Long) = dao.deleteSource(sourceId)
     suspend fun addQuote(productId: Long, source: String, priceType: String, price: Double, min: Double? = null, max: Double? = null, confidence: Double = .6, sourceUrl: String = "") = dao.addQuote(MarketPriceQuote(productId = productId, source = source.trim(), priceType = priceType, price = price, minPrice = min, maxPrice = max, confidence = confidence, sourceUrl = sourceUrl.trim()))
 
+    /** Append a user-confirmed manual quote only if the product identity is unchanged. */
+    suspend fun addManualQuoteIfProductUnchanged(
+        productId: Long,
+        expectedName: String,
+        priceType: String,
+        price: Double
+    ): Boolean = database.withTransaction {
+        if (!price.isFinite() || price <= 0.0 || priceType !in setOf("RETAIL", "WHOLESALE")) {
+            return@withTransaction false
+        }
+        val product = dao.productById(productId) ?: return@withTransaction false
+        if (product.name != expectedName) return@withTransaction false
+        dao.addQuote(MarketPriceQuote(
+            productId = productId,
+            source = "ثبت دستی با تأیید دستیار",
+            priceType = priceType,
+            price = price,
+            confidence = 1.0
+        ))
+        true
+    }
+
     /** One place for price selection throughout the app. It never performs a hidden
      * network request: online quotes are used only after the person explicitly refreshed
      * them on the price screen. */
