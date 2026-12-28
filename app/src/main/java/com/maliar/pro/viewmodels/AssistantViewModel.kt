@@ -156,6 +156,52 @@ class AssistantViewModel(
 
     private suspend fun tryExecuteLocalFinancialQuery(message: String): String? {
         val text = message.trim()
+
+        // Deterministic financial analytics: compute figures from the app's own
+        // accounting queries rather than asking the language model to estimate them.
+        val normalized = text.lowercase().replace('ي', 'ی').replace('ك', 'ک')
+        val money = { value: Double -> com.maliar.pro.utils.CurrencyFormatter.format(value) }
+        val asksProfit = normalized.contains("سود") || normalized.contains("حاشیه سود") ||
+            normalized.contains("سودآوری") || normalized.contains("سود اوری")
+        val asksCashFlow = normalized.contains("جریان نقدی") || normalized.contains("جریان پول") ||
+            normalized.contains("تراز این ماه") || normalized.contains("وضعیت نقدینگی")
+        if (asksProfit) {
+            val totalProfit = accountingManager.getTotalProfit()
+            val periodProfit = accountingManager.getMonthlyProfit()
+            val productSales = accountingManager.getMonthlyProductSales()
+            val productCost = accountingManager.getMonthlyCostOfGoods()
+            val periodIncome = accountingManager.getMonthlyIncome()
+            val periodExpense = accountingManager.getMonthlyExpense()
+            val margin = if (productSales > 0.0) (periodProfit / productSales) * 100.0 else null
+            val marginText = margin?.let { String.format(java.util.Locale.US, "%.1f%%", it) }
+                ?: "به‌دلیل نبود فروش کالایی قابل محاسبه نیست"
+            return "گزارش سود بر اساس اطلاعات ثبت‌شده:\\n" +
+                "• سود کل ثبت‌شده از فروش: ${money(totalProfit)} تومان\\n" +
+                "• سود فروش در دوره جاری: ${money(periodProfit)} تومان\\n" +
+                "• فروش کالایی دوره جاری: ${money(productSales)} تومان\\n" +
+                "• بهای تمام‌شده کالای فروخته‌شده: ${money(productCost)} تومان\\n" +
+                "• حاشیه سود فروش کالایی در دوره جاری: $marginText\\n" +
+                "• درآمد کل دوره: ${money(periodIncome)} تومان؛ هزینه ثبت‌شده دوره: ${money(periodExpense)} تومان\\n" +
+                "توجه: سود فروش با تراز نقدی یکی نیست؛ تراز نقدی درآمد منهای هزینه ثبت‌شده است. ارقام بالا از داده‌های برنامه محاسبه شده‌اند."
+        }
+        if (asksCashFlow) {
+            val income = accountingManager.getMonthlyIncome()
+            val expense = accountingManager.getMonthlyExpense()
+            val balance = income - expense
+            val ratio = if (expense > 0.0) income / expense else null
+            val status = when {
+                balance > 0.0 -> "مثبت؛ درآمد ثبت‌شده از هزینه بیشتر است."
+                balance < 0.0 -> "منفی؛ هزینه ثبت‌شده از درآمد بیشتر است."
+                else -> "متعادل؛ درآمد و هزینه ثبت‌شده برابرند."
+            }
+            return "گزارش جریان نقدی دوره جاری:\\n" +
+                "• مجموع درآمد: ${money(income)} تومان\\n" +
+                "• مجموع هزینه: ${money(expense)} تومان\\n" +
+                "• خالص جریان ثبت‌شده: ${money(balance)} تومان\\n" +
+                "• نسبت درآمد به هزینه: ${ratio?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "قابل محاسبه نیست"}\\n" +
+                "• ارزیابی: $status\\n" +
+                "این گزارش بر اساس درآمدها و هزینه‌های ثبت‌شده در دوره مالی جاری است و جایگزین موجودی واقعی بانک یا صندوق نیست."
+        }
         val asksAnomaly = text.contains("\u063a\u06cc\u0631\u0639\u0627\u062f\u06cc") ||
             text.contains("\u063a\u06cc\u0631 \u0639\u0627\u062f\u06cc") || text.contains("\u0646\u0627\u0647\u0646\u062c\u0627\u0631")
         if (asksAnomaly) {
