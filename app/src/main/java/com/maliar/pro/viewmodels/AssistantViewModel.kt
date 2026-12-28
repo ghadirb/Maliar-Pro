@@ -180,6 +180,8 @@ class AssistantViewModel(
                     pendingEditTarget = null
                     val result = when {
                         deleteSnapshot != null -> executePendingDelete(deleteSnapshot)
+                        editSnapshot != null && (editSnapshot.kind == DeleteKind.INCOME || editSnapshot.kind == DeleteKind.EXPENSE) ->
+                            executeAccountingEdit(editSnapshot)
                         editSnapshot != null -> executePendingEdit(editSnapshot)
                         else -> runLocalCommand(pending)
                             ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
@@ -213,6 +215,25 @@ class AssistantViewModel(
                     val amountText = com.maliar.pro.utils.CurrencyFormatter.format(target.amount, "")
                     appendAssistantMessage(
                         "پیش‌نمایش حذف\nنوع اطلاعات: ${target.kind.label}\nعنوان: «${target.title}»\nمبلغ: $amountText تومان\n\nاگر همین مورد را می‌خواهید حذف کنید «تأیید» و برای لغو «لغو» را بفرستید. تا پیش از تأیید هیچ اطلاعاتی حذف نمی‌شود.",
+                        ResponseSource.SYSTEM
+                    )
+                }
+                _isProcessing.value = false
+                return@launch
+            }
+
+            if (isAccountingEditIntent(message)) {
+                val resolution = resolveAccountingEdit(message)
+                val target = resolution.target
+                if (target == null) {
+                    appendAssistantMessage(resolution.message, ResponseSource.SYSTEM)
+                } else {
+                    pendingWriteCommand = message
+                    pendingEditTarget = target
+                    val oldText = com.maliar.pro.utils.CurrencyFormatter.format(target.oldAmount, "")
+                    val newText = com.maliar.pro.utils.CurrencyFormatter.format(target.newAmount, "")
+                    appendAssistantMessage(
+                        "پیش‌نمایش ویرایش تراکنش\\nنوع اطلاعات: ${target.kind.label}\\nعنوان: «${target.title}»\\nمبلغ فعلی: $oldText تومان\\nمبلغ جدید: $newText تومان\\n\\nتوضیحات و تاریخ فعلی حفظ می‌شوند. اگر همین تغییر را می‌خواهید «تأیید» و برای لغو «لغو» را بفرستید. تا پیش از تأیید هیچ اطلاعاتی تغییر نمی‌کند.",
                         ResponseSource.SYSTEM
                     )
                 }
@@ -455,6 +476,119 @@ class AssistantViewModel(
             else -> return "⚠️ این نوع اطلاعات در این مسیر ویرایش پشتیبانی نمی‌شود."
         }
         return "✅ مبلغ «${target.title}» با تأیید شما از ${com.maliar.pro.utils.CurrencyFormatter.format(target.oldAmount, "")} به ${com.maliar.pro.utils.CurrencyFormatter.format(target.newAmount, "")} تومان تغییر کرد."
+    }
+
+    private fun isAccountingEditIntent(message: String): Boolean {
+        val normalized = normalizeDeleteText(message)
+        val hasEditVerb = listOf(
+            "ویرایش", "تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن"
+        ).any { normalized.contains(it) }
+        val hasAccountingType = listOf("درآمد", "هزینه", "خرج", "فروش").any { normalized.contains(it) }
+        return hasEditVerb && hasAccountingType
+    }
+
+    private suspend fun resolveAccountingEdit(message: String): EditResolution {
+        val normalized = normalizeDeleteText(message)
+        val amountTail = Regex("(?:^|\\\\s)به\\\\s+(.+)$").findAll(normalized).lastOrNull()?.groupValues?.get(1)
+            ?: Regex("(?:مبلغ جدید|مقدار جدید)\\\\s+(.+)$").find(normalized)?.groupValues?.get(1)
+        val newAmount = amountTail?.let { parsePersianAmount(it) }
+        if (newAmount == null || !newAmount.isFinite() || newAmount <= 0.0) {
+            return EditResolution(message = "مبلغ جدید را متوجه نشدم. نمونه: «مبلغ هزینه ناهار را به ۵۰۰ هزار تومان تغییر بده». هیچ اطلاعاتی تغییر نکرد.")
+        }
+
+        val kinds = listOf(
+            DeleteKind.INCOME to listOf("درآمد", "فروش"),
+            DeleteKind.EXPENSE to listOf("هزینه", "خرج")
+        )
+        val matchedKinds = kinds.filter { (_, words) -> words.any { normalized.contains(it) } }
+        if (matchedKinds.size != 1) {
+            return EditResolution(message = "نوع تراکنش را دقیق مشخص کنید؛ درآمد یا هزینه. هیچ اطلاعاتی تغییر نکرد.")
+        }
+        val kind = matchedKinds.single().first
+        val candidates = when (kind) {
+            DeleteKind.INCOME -> accountingManager.getAllIncomesList().map {
+                PendingEdit(kind, it.id, it.description, it.amount, it.date, newAmount)
+            }
+            DeleteKind.EXPENSE -> accountingManager.getAllExpensesList().map {
+                PendingEdit(kind, it.id, it.description, it.amount, it.date, newAmount)
+            }
+            else -> emptyList()
+        }
+        if (candidates.isEmpty()) {
+            return EditResolution(message = "تراکنشی از نوع «${kind.label}» برای ویرایش پیدا نشد؛ هیچ اطلاعاتی تغییر نکرد.")
+        }
+
+        val latestRequested = listOf("آخرین", "جدیدترین", "آخرین ثبت").any { normalized.contains(it) }
+        val stopWords = setOf(
+            "ویرایش", "تغییر", "بده", "کن", "کنید", "اصلاح", "به", "روز", "بروزرسانی",
+            "مبلغ", "جدید", "مقدار", "را", "رو", "از", "این", "آن", "یک", "یه", "مورد",
+            "آخرین", "جدیدترین", "درآمد", "هزینه", "خرج", "فروش", "میلیون", "هزار", "تومان"
+        )
+        val queryTokens = normalized.split(Regex("[^\\\\p{L}\\\\p{N}]+"))
+            .filter { it.length > 1 && it.any { char -> char.isLetter() } && it !in stopWords }
+        val matches = if (latestRequested) {
+            listOfNotNull(candidates.maxByOrNull { it.createdAt })
+        } else {
+            if (queryTokens.isEmpty()) {
+                return EditResolution(message = "برای جلوگیری از ویرایش مورد اشتباه، عنوان دقیق را بنویسید یا صریحاً بگویید «آخرین ${kind.label} را ویرایش کن». هیچ اطلاعاتی تغییر نکرد.")
+            }
+            candidates.filter { candidate ->
+                val title = normalizeDeleteText(candidate.title)
+                queryTokens.all { title.contains(it) }
+            }
+        }
+        if (matches.size != 1) {
+            if (matches.isEmpty()) {
+                return EditResolution(message = "مورد یکتایی با این عنوان پیدا نشد. عنوان دقیق‌تری بنویسید یا صریحاً «آخرین ${kind.label}» را مشخص کنید. هیچ اطلاعاتی تغییر نکرد.")
+            }
+            val options = matches.take(4).joinToString("\\\\n") {
+                "• ${it.title.ifBlank { kind.label }} — ${com.maliar.pro.utils.CurrencyFormatter.format(it.oldAmount, "")} تومان"
+            }
+            return EditResolution(message = "چند تراکنش با این عنوان پیدا شد؛ برای جلوگیری از تغییر مورد اشتباه، عنوان دقیق‌تری بنویسید:\\\\n$options\\\\nهیچ اطلاعاتی تغییر نکرد.")
+        }
+
+        val target = matches.single()
+        if (target.kind == DeleteKind.INCOME) {
+            if (accountingManager.getProductReturnsForSale(target.id).isNotEmpty()) {
+                return EditResolution(message = "برای این فروش مرجوعی ثبت شده است؛ ویرایش مبلغ از دستیار مجاز نیست تا سابقه مرجوعی و حسابداری ناسازگار نشود.")
+            }
+            if (accountingManager.getAllCustomerLedgerEntriesList().any { it.linkedIncomeId == target.id }) {
+                return EditResolution(message = "این درآمد به فروش اعتباری یک مشتری متصل است. برای حفظ مانده‌حساب مشتری، مبلغ آن را از دستیار تغییر نمی‌دهم؛ از بخش مشتریان و فروش اعتباری اصلاح کنید.")
+            }
+        }
+        return EditResolution(target = target, message = "تراکنش برای ویرایش آماده است.")
+    }
+
+    private suspend fun executeAccountingEdit(target: PendingEdit): String {
+        if (target.newAmount <= 0.0 || !target.newAmount.isFinite()) {
+            return "⚠️ مبلغ جدید معتبر نیست؛ هیچ تغییری انجام نشد."
+        }
+        when (target.kind) {
+            DeleteKind.INCOME -> {
+                val item = accountingManager.getAllIncomesList().firstOrNull { it.id == target.id }
+                    ?: return "⚠️ درآمد دیگر در سوابق وجود ندارد؛ ویرایش انجام نشد."
+                if (item.description != target.title || item.amount != target.oldAmount || item.date != target.createdAt) {
+                    return "⚠️ درآمد از زمان پیش‌نمایش تغییر کرده است؛ برای جلوگیری از بازنویسی اطلاعات جدید، عملیات لغو شد."
+                }
+                if (accountingManager.getProductReturnsForSale(item.id).isNotEmpty()) {
+                    return "⚠️ برای این فروش مرجوعی ثبت شده است؛ ویرایش مبلغ متوقف شد."
+                }
+                if (accountingManager.getAllCustomerLedgerEntriesList().any { it.linkedIncomeId == item.id }) {
+                    return "⚠️ این درآمد به حساب مشتری متصل است؛ برای حفظ مانده‌حساب، ویرایش انجام نشد."
+                }
+                accountingManager.updateIncome(item.copy(amount = target.newAmount))
+            }
+            DeleteKind.EXPENSE -> {
+                val item = accountingManager.getAllExpensesList().firstOrNull { it.id == target.id }
+                    ?: return "⚠️ هزینه دیگر در سوابق وجود ندارد؛ ویرایش انجام نشد."
+                if (item.description != target.title || item.amount != target.oldAmount || item.date != target.createdAt) {
+                    return "⚠️ هزینه از زمان پیش‌نمایش تغییر کرده است؛ عملیات لغو شد."
+                }
+                accountingManager.updateExpense(item.copy(amount = target.newAmount))
+            }
+            else -> return "⚠️ این نوع اطلاعات در مسیر ویرایش تراکنش پشتیبانی نمی‌شود."
+        }
+        return "✅ مبلغ «${target.title}» پس از تأیید شما از ${com.maliar.pro.utils.CurrencyFormatter.format(target.oldAmount, "")} به ${com.maliar.pro.utils.CurrencyFormatter.format(target.newAmount, "")} تومان تغییر کرد. عنوان، دسته‌بندی، تاریخ و سایر جزئیات حفظ شدند."
     }
 
     private fun normalizeDeleteText(value: String): String =
