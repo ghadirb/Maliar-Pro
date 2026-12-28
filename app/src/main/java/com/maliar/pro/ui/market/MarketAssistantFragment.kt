@@ -253,12 +253,12 @@ class MarketAssistantFragment : Fragment() {
     }
     private fun StringBuilder.appendAnomaly(label: String, anomaly: MarketPriceAnomaly?) {
         if (anomaly == null) {
-            append("$label: جهش غیرعادی تأیید نشده است؛ برای هشدار مطمئن حداقل پنج سابقه قبلی لازم است.\\n")
+            append("$label: جهش غیرعادی تأیید نشده است؛ برای هشدار مطمئن حداقل پنج سابقه قبلی لازم است.\n")
             return
         }
         val direction = if (anomaly.direction == MarketPriceAnomaly.Direction.ABOVE) "بالاتر" else "پایین‌تر"
         val percent = String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(anomaly.deviationPercent))
-        append("⚠️ $label: قیمت جدید $percent٪ $direction از میانه پنج ثبت قبلی است؛ بررسی منبع و صحت قیمت پیشنهاد می‌شود.\\n")
+        append("⚠️ $label: قیمت جدید $percent٪ $direction از میانه پنج ثبت قبلی است؛ بررسی منبع و صحت قیمت پیشنهاد می‌شود.\n")
     }
 
     private fun StringBuilder.appendTrend(label: String, trend: MarketPriceTrend?) {
