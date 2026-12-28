@@ -1400,7 +1400,7 @@ class AssistantViewModel(
         val matchedFixedIncomes = fixedIncomes.filter { relevant(it.title) }.take(12)
             .joinToString("\n") { "- ${it.title}: ${money(it.amount)}؛ نوع ${it.type}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedDebtorRowsList = debtors.filter { relevant(it.name) && !it.isSettled }.take(10)
+        val matchedDebtorRowsList = debtors.filter { relevant(it.name) }.take(10)
         val matchedDebtorRows = if (matchedDebtorRowsList.isEmpty()) {
             "مورد منطبق مشخصی پیدا نشد."
         } else {
@@ -1411,16 +1411,20 @@ class AssistantViewModel(
                 val remaining = (row.amount - paid).coerceAtLeast(0.0)
                 val latestPayment = payments.maxByOrNull { it.date }?.date
                 lines.add(
-                    "- ${row.name}: اصل مبلغ ${money(row.amount)}؛ پرداخت‌شده ${money(paid)}؛ مانده ${money(remaining)}؛ تعداد پرداخت‌ها ${payments.size}؛ جهت: ${if (row.direction == com.maliar.pro.database.DebtorDirection.THEY_OWE_ME) "طلب از او" else "بدهی به او"}؛ آخرین پرداخت: ${latestPayment?.let { dateFormatter.format(java.util.Date(it)) } ?: "ندارد"}؛ سررسید: ${row.dueDate?.let { dateFormatter.format(java.util.Date(it)) } ?: "نامشخص"}"
+                    "- ${row.name}: اصل مبلغ ${money(row.amount)}؛ پرداخت‌شده ${money(paid)}؛ مانده ${money(remaining)}؛ تعداد پرداخت‌ها ${payments.size}؛ جهت: ${if (row.direction == com.maliar.pro.database.DebtorDirection.THEY_OWE_ME) "طلب از او" else "بدهی به او"}؛ وضعیت: ${if (row.isSettled || remaining <= 0.0) "تسویه‌شده" else "تسویه‌نشده"}؛ آخرین پرداخت: ${latestPayment?.let { dateFormatter.format(java.util.Date(it)) } ?: "ندارد"}؛ سررسید: ${row.dueDate?.let { dateFormatter.format(java.util.Date(it)) } ?: "نامشخص"}"
                 )
             }
             lines.joinToString("\n")
         }
-        val matchedInstallments = allInstallments.filter { relevant(it.title) && it.paidInstallments < it.totalInstallments }.take(12)
-            .joinToString("\n") { "- ${it.title}: هر قسط ${money(it.installmentAmount)}؛ پرداخت‌شده ${it.paidInstallments} از ${it.totalInstallments}" }
+        val matchedInstallments = allInstallments.filter { relevant(it.title) }.take(12)
+            .joinToString("\n") { row ->
+                "- ${row.title}: هر قسط ${money(row.installmentAmount)}؛ پرداخت‌شده ${row.paidInstallments} از ${row.totalInstallments}؛ وضعیت: ${if (row.paidInstallments >= row.totalInstallments) "تکمیل‌شده" else "فعال"}"
+            }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedChecks = allChecks.filter { !it.isCashed && (relevant(it.issuer) || relevant(it.recipient)) }.take(12)
-            .joinToString("\n") { "- صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ مبلغ ${money(it.amount)}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}" }
+        val matchedChecks = allChecks.filter { relevant(it.issuer) || relevant(it.recipient) }.take(12)
+            .joinToString("\n") { row ->
+                "- صادرکننده ${row.issuer}؛ ذی‌نفع ${row.recipient}؛ مبلغ ${money(row.amount)}؛ سررسید ${dateFormatter.format(java.util.Date(row.dueDate))}؛ وضعیت: ${if (row.isCashed) "وصول‌شده" else "وصول‌نشده"}"
+            }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         val matchedCars = cars.filter { car ->
             relevant(car.name) || relevant(car.brand) || relevant(car.model) ||
