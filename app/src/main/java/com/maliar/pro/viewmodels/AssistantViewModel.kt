@@ -40,6 +40,8 @@ class AssistantViewModel(
     val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
     private val _isProcessing = MutableStateFlow(false)
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
+    // Pending natural-language writes are held in memory until the user explicitly confirms.
+    private var pendingWriteCommand: String? = null
 
     data class ChatMessage(val id: String, val text: String, val isUser: Boolean)
     data class QuickTransactionPreview(
@@ -88,28 +90,53 @@ class AssistantViewModel(
             _isProcessing.value = true
             _chatMessages.value = _chatMessages.value + ChatMessage(System.currentTimeMillis().toString(), message, true)
 
-            // Deterministic local execution FIRST: if this message is a recognizable
-            // accounting or reminder command, actually perform it against the real
-            // database/AlarmManager right here. Previously the AI model would just
-            // *claim* in its chat reply that it "recorded the income", because the
-            // online chat model has no way to call app functions - it was only ever
-            // describing data already in the system prompt, never writing anything.
-            val localActionResult = try {
-                tryExecuteLocalFinancialQuery(message)
-                    ?: tryExecuteAccountingCommand(message)
-                    ?: tryExecuteReminderCommand(message)
-                    ?: tryExecuteFinancialStatusCommand(message)
-            } catch (e: Exception) {
-                // Swallowing this silently used to mean any real bug here (a DB error, a
-                // threading issue, anything) looked identical to "not a command" - the
-                // message would fall through to the online chat model, which would then
-                // describe success in a reply while nothing was actually written anywhere.
-                // Logging it doesn't change the fallback behavior, but makes that failure
-                // mode visible in logcat instead of invisible.
-                android.util.Log.e("AssistantVM", "Local command execution failed for: $message", e)
-                null
+            // Never mutate accounting, reminders, assets, debts, or goals from a
+            // single natural-language message. First show a preview and wait for an
+            // explicit confirmation in the next message.
+            val pending = pendingWriteCommand
+            if (pending != null) {
+                val decision = message.trim().lowercase()
+                    .replace('ي', 'ی').replace('ك', 'ک')
+                if (decision in setOf("تأیید", "تایید", "بله", "بله ثبت کن", "اجرا کن", "انجام بده", "تأیید و ثبت")) {
+                    pendingWriteCommand = null
+                    val result = runLocalCommand(pending)
+                        ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
+                    _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), result, false)
+                    _isProcessing.value = false
+                    return@launch
+                }
+                if (decision in setOf("لغو", "انصراف", "نه", "بی‌خیال", "بیخیال")) {
+                    pendingWriteCommand = null
+                    _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), "درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", false)
+                    _isProcessing.value = false
+                    return@launch
+                }
+                _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), "یک عملیات در انتظار تأیید دارید. برای اجرای همان عملیات «تأیید» و برای لغو آن «لغو» را بفرستید. تا آن زمان هیچ تغییری انجام نمی‌شود.", false)
+                _isProcessing.value = false
+                return@launch
             }
 
+            if (isPotentialWriteCommand(message)) {
+                pendingWriteCommand = message
+                val amount = parsePersianAmount(message)
+                val kind = when {
+                    listOf("درآمد", "حقوق", "دریافت کردم", "دریافتی", "واریز شد", "واریز کردم", "فروش").any { message.contains(it) } -> "ثبت درآمد"
+                    listOf("هزینه", "خرج کردم", "خرج شد", "پرداخت کردم", "خریدم", "خرید کردم", "پرداختی").any { message.contains(it) } -> "ثبت هزینه"
+                    listOf("دارایی").any { message.contains(it) } -> "ثبت دارایی"
+                    listOf("بدهی", "بدهکارم", "بدهکار شدم", "بدهکار هستم").any { message.contains(it) } -> "ثبت بدهی"
+                    listOf("هدف مالی", "هدف پس‌انداز", "هدف پس انداز").any { message.contains(it) } -> "ثبت هدف مالی"
+                    else -> "تنظیم یادآوری"
+                }
+                val amountLine = amount?.takeIf { it > 0 }?.let {
+                    "\\nمبلغ تشخیص‌داده‌شده: ${com.maliar.pro.utils.CurrencyFormatter.format(it, "")} تومان"
+                } ?: ""
+                _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(),
+                    "پیش‌نمایش عملیات: $kind$amountLine\\nمتن درخواست: «${message.trim()}»\\nاگر اطلاعات درست است «تأیید» و اگر منصرف شده‌اید «لغو» را بفرستید. تا قبل از تأیید شما هیچ تغییری در برنامه انجام نمی‌شود.", false)
+                _isProcessing.value = false
+                return@launch
+            }
+
+            val localActionResult = runLocalCommand(message)
             if (localActionResult != null) {
                 _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), localActionResult, false)
                 _isProcessing.value = false
@@ -152,6 +179,29 @@ class AssistantViewModel(
             _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), response, false)
             _isProcessing.value = false
         }
+    }
+
+    private suspend fun runLocalCommand(message: String): String? = try {
+        tryExecuteLocalFinancialQuery(message)
+            ?: tryExecuteAccountingCommand(message)
+            ?: tryExecuteReminderCommand(message)
+            ?: tryExecuteFinancialStatusCommand(message)
+    } catch (e: Exception) {
+        android.util.Log.e("AssistantVM", "Local command execution failed for: $message", e)
+        "❌ اجرای عملیات انجام نشد: ${e.message ?: "خطای نامشخص"}"
+    }
+
+    private fun isPotentialWriteCommand(message: String): Boolean {
+        val hasAmount = (parsePersianAmount(message) ?: 0.0) > 0.0
+        val accountingKeywords = listOf("درآمد", "حقوق", "دریافت کردم", "دریافتی", "واریز شد", "واریز کردم", "فروش",
+            "هزینه", "خرج کردم", "خرج شد", "پرداخت کردم", "خریدم", "خرید کردم", "پرداختی")
+        val statusKeywords = listOf("دارایی", "بدهی", "بدهکارم", "بدهکار شدم", "بدهکار هستم",
+            "هدف مالی", "هدف پس‌انداز", "هدف پس انداز")
+        val reminderActionKeywords = listOf("یادم بنداز", "یادآوری کن", "بهم یادآوری کن", "یاداوری کن",
+            "یادآوری بذار", "یادآوری بگذار", "یه یادآوری", "یک یادآوری", "برام یادآوری",
+            "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر بذار")
+        return (hasAmount && (accountingKeywords + statusKeywords).any { message.contains(it) }) ||
+            reminderActionKeywords.any { message.contains(it) }
     }
 
     private suspend fun tryExecuteLocalFinancialQuery(message: String): String? {
