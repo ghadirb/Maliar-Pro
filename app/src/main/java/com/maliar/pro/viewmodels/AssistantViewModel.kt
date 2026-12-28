@@ -1006,7 +1006,7 @@ class AssistantViewModel(
                     put("content", message)
                 })
             }
-            com.maliar.pro.utils.AIBackendClient.chat(appContext, messages)
+            com.maliar.pro.utils.AIBackendClient.chat(appContext, messages, maxTokens = 900)
         } catch (e: Exception) {
             android.util.Log.e("AssistantVM", "Error calling shared AI proxy", e)
             null
@@ -1030,14 +1030,49 @@ class AssistantViewModel(
         val activeGoals = financialManager.getActiveGoals()
         val marketRatesSection = buildMarketRatesSection()
 
+        // Give the online model useful, privacy-minimized ledger context rather than
+        // only headline totals. This is a read-only snapshot; the model cannot query
+        // Room directly or access customer/contact records.
+        val periodStart = accountingManager.getFinancialPeriodStartMillis()
+        val periodExpenses = accountingManager.getAllExpensesList().filter { it.date >= periodStart }
+        val periodIncomes = accountingManager.getAllIncomesList().filter { it.date >= periodStart }
+        val expenseBreakdown = periodExpenses
+            .groupBy { it.category.trim().ifBlank { "عمومی" } }
+            .mapValues { (_, rows) -> rows.sumOf { it.amount } }
+            .entries.sortedByDescending { it.value }.take(12)
+            .joinToString("\\n") { "- ${it.key}: ${com.maliar.pro.utils.CurrencyFormatter.format(it.value, "")} تومان" }
+            .ifBlank { "داده‌ای ثبت نشده است." }
+        val incomeBreakdown = periodIncomes
+            .groupBy { it.category.trim().ifBlank { "عمومی" } }
+            .mapValues { (_, rows) -> rows.sumOf { it.amount } }
+            .entries.sortedByDescending { it.value }.take(12)
+            .joinToString("\\n") { "- ${it.key}: ${com.maliar.pro.utils.CurrencyFormatter.format(it.value, "")} تومان" }
+            .ifBlank { "داده‌ای ثبت نشده است." }
+        val recentExpenseRows = periodExpenses.sortedByDescending { it.date }.take(12)
+            .joinToString("\\n") { row ->
+                "- دسته: ${row.category.ifBlank { "عمومی" }}؛ شرح: ${row.description.ifBlank { "بدون شرح" }}؛ مبلغ: ${com.maliar.pro.utils.CurrencyFormatter.format(row.amount, "")} تومان"
+            }.ifBlank { "داده‌ای ثبت نشده است." }
+        val recentIncomeRows = periodIncomes.sortedByDescending { it.date }.take(12)
+            .joinToString("\\n") { row ->
+                "- دسته: ${row.category.ifBlank { "عمومی" }}؛ شرح: ${row.description.ifBlank { "بدون شرح" }}؛ مبلغ: ${com.maliar.pro.utils.CurrencyFormatter.format(row.amount, "")} تومان"
+            }.ifBlank { "داده‌ای ثبت نشده است." }
+
         return """
-            شما یک دستیار هوشمند مالی و شخصی به نام "مالیار" هستید و به اطلاعات همه بخش‌های برنامه (حسابداری، یادآوری‌ها، وضعیت مالی) دسترسی دارید.
+            شما یک دستیار هوشمند مالی و شخصی به نام "مالیار" هستید. فقط به خلاصه‌ای از داده‌های حسابداری و وضعیت مالی که در همین پیام آمده دسترسی دارید؛ به دیتابیس زنده یا همه اطلاعات گوشی دسترسی مستقیم ندارید.
             اطلاعات کاربر:
             - تراز کل: ${com.maliar.pro.utils.CurrencyFormatter.format(balance, "")} تومان
             - کل درآمد: ${com.maliar.pro.utils.CurrencyFormatter.format(totalIncome, "")} تومان
             - کل هزینه: ${com.maliar.pro.utils.CurrencyFormatter.format(totalExpense, "")} تومان
             - درآمد این ماه: ${com.maliar.pro.utils.CurrencyFormatter.format(monthlyIncome, "")} تومان
             - هزینه این ماه: ${com.maliar.pro.utils.CurrencyFormatter.format(monthlyExpense, "")} تومان
+            - تفکیک درآمدهای دوره جاری بر اساس دسته:
+            $incomeBreakdown
+            - تفکیک هزینه‌های دوره جاری بر اساس دسته (از بیشترین به کمترین):
+            $expenseBreakdown
+            - حداکثر ۱۲ هزینه اخیر دوره جاری:
+            $recentExpenseRows
+            - حداکثر ۱۲ درآمد اخیر دوره جاری:
+            $recentIncomeRows
             - یادآوری‌های فعال: ${activeReminders.size} عدد
             - چک‌های وصول نشده: ${uncashedChecks.size} عدد
             - اقساط فعال: ${activeInstallments.size} عدد
