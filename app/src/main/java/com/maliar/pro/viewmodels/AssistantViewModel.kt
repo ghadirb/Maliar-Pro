@@ -11,6 +11,7 @@ import com.maliar.pro.database.Reminder
 import com.maliar.pro.database.Priority
 import com.maliar.pro.database.RecurringType
 import com.maliar.pro.database.ContactManager
+import com.maliar.pro.database.CustomerManager
 import com.maliar.pro.models.AIProvider
 import com.maliar.pro.utils.PreferencesManager
 import com.maliar.pro.utils.VoiceCallHelper
@@ -76,6 +77,14 @@ class AssistantViewModel(
 
     private var pendingDeleteTarget: PendingDelete? = null
     private var pendingEditTarget: PendingEdit? = null
+    private data class PendingCustomerEdit(
+        val id: Long, val oldName: String, val oldPhone: String, val oldDescription: String,
+        val newName: String, val newPhone: String, val newDescription: String,
+        val fieldLabel: String, val newValue: String
+    )
+    private data class CustomerEditResolution(val target: PendingCustomerEdit? = null, val message: String)
+    private var pendingCustomerEdit: PendingCustomerEdit? = null
+    private val customerManager by lazy { CustomerManager(appContext) }
 
     enum class ResponseSource(val label: String, val metricKey: String) {
         LOCAL("پاسخ بر اساس داده‌ها و محاسبات خود برنامه", "local"),
@@ -176,9 +185,12 @@ class AssistantViewModel(
                     pendingWriteCommand = null
                     val deleteSnapshot = pendingDeleteTarget
                     val editSnapshot = pendingEditTarget
+                    val customerEditSnapshot = pendingCustomerEdit
                     pendingDeleteTarget = null
                     pendingEditTarget = null
+                    pendingCustomerEdit = null
                     val result = when {
+                        customerEditSnapshot != null -> executeCustomerProfileEdit(customerEditSnapshot)
                         deleteSnapshot != null -> executePendingDelete(deleteSnapshot)
                         editSnapshot != null && (editSnapshot.kind == DeleteKind.INCOME || editSnapshot.kind == DeleteKind.EXPENSE) ->
                             executeAccountingEdit(editSnapshot)
@@ -186,7 +198,7 @@ class AssistantViewModel(
                         else -> runLocalCommand(pending)
                             ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
                     }
-                    val guardedOperation = deleteSnapshot != null || editSnapshot != null
+                    val guardedOperation = deleteSnapshot != null || editSnapshot != null || customerEditSnapshot != null
                     appendAssistantMessage(result, if (guardedOperation && !result.startsWith("✅")) ResponseSource.SYSTEM else ResponseSource.LOCAL)
                     _isProcessing.value = false
                     return@launch
@@ -195,6 +207,7 @@ class AssistantViewModel(
                     pendingWriteCommand = null
                     pendingDeleteTarget = null
                     pendingEditTarget = null
+                    pendingCustomerEdit = null
                     appendAssistantMessage("درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", ResponseSource.SYSTEM)
                     _isProcessing.value = false
                     return@launch
