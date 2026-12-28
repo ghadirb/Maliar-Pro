@@ -213,13 +213,18 @@ class AssistantViewModel(
         val isStatusWrite = hasAmount &&
             statusTopics.any { normalized.contains(it) } &&
             explicitStatusActions.any { normalized.contains(it) }
+        val asksQuestionOrAnalysis = listOf(
+            "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
+            "تحلیل", "گزارش", "مقایسه", "بیشترین", "کمترین", "وضعیت", "بررسی",
+            "این ماه", "ماه جاری", "ماهانه", "برج", "در چه", "چه مقدار", "چه میزان"
+        ).any { normalized.contains(it) }
         val reminderActionKeywords = listOf("یادم بنداز", "یادآوری کن", "بهم یادآوری کن", "یاداوری کن",
             "یادآوری بذار", "یادآوری بگذار", "یه یادآوری", "یک یادآوری", "برام یادآوری",
             "یادت باشه", "یادت بمونه", "یادم نره", "یادم باشه",
             "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر بذار")
         val reminderWithTime = (normalized.contains("یادآوری") || normalized.contains("بهم بگو")) &&
             listOf("ساعت", "دقیقه", "فردا", "پس فردا", "پس‌فردا", "امروز", "هر ").any { normalized.contains(it) }
-        return isAccountingWrite || isStatusWrite ||
+        return ((!asksQuestionOrAnalysis) && (isAccountingWrite || isStatusWrite)) ||
             reminderActionKeywords.any { normalized.contains(it) } || reminderWithTime
     }
 
