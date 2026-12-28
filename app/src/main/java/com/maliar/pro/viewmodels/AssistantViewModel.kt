@@ -1040,20 +1040,20 @@ class AssistantViewModel(
             .groupBy { it.category.trim().ifBlank { "عمومی" } }
             .mapValues { (_, rows) -> rows.sumOf { it.amount } }
             .entries.sortedByDescending { it.value }.take(12)
-            .joinToString("\\n") { "- ${it.key}: ${com.maliar.pro.utils.CurrencyFormatter.format(it.value, "")} تومان" }
+            .joinToString("\n") { "- ${it.key}: ${com.maliar.pro.utils.CurrencyFormatter.format(it.value, "")} تومان" }
             .ifBlank { "داده‌ای ثبت نشده است." }
         val incomeBreakdown = periodIncomes
             .groupBy { it.category.trim().ifBlank { "عمومی" } }
             .mapValues { (_, rows) -> rows.sumOf { it.amount } }
             .entries.sortedByDescending { it.value }.take(12)
-            .joinToString("\\n") { "- ${it.key}: ${com.maliar.pro.utils.CurrencyFormatter.format(it.value, "")} تومان" }
+            .joinToString("\n") { "- ${it.key}: ${com.maliar.pro.utils.CurrencyFormatter.format(it.value, "")} تومان" }
             .ifBlank { "داده‌ای ثبت نشده است." }
         val recentExpenseRows = periodExpenses.sortedByDescending { it.date }.take(12)
-            .joinToString("\\n") { row ->
+            .joinToString("\n") { row ->
                 "- دسته: ${row.category.ifBlank { "عمومی" }}؛ شرح: ${row.description.ifBlank { "بدون شرح" }}؛ مبلغ: ${com.maliar.pro.utils.CurrencyFormatter.format(row.amount, "")} تومان"
             }.ifBlank { "داده‌ای ثبت نشده است." }
         val recentIncomeRows = periodIncomes.sortedByDescending { it.date }.take(12)
-            .joinToString("\\n") { row ->
+            .joinToString("\n") { row ->
                 "- دسته: ${row.category.ifBlank { "عمومی" }}؛ شرح: ${row.description.ifBlank { "بدون شرح" }}؛ مبلغ: ${com.maliar.pro.utils.CurrencyFormatter.format(row.amount, "")} تومان"
             }.ifBlank { "داده‌ای ثبت نشده است." }
 
