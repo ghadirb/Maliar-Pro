@@ -67,6 +67,7 @@ class MarketAssistantFragment : Fragment() {
         root.addView(TextView(requireContext()).apply { text = "قیمت‌های دستی، سابقه خرید شما و قیمت‌های بررسی‌شده بازار."; setPadding(0, 8, 0, 18) })
         listOf(
             "🔎 جستجوی قیمت بازار (روی همه کالاها)" to { searchAllProducts() },
+            "📈 بیشترین افزایش و کاهش قیمت" to { showMarketMovers() },
             "📦 کالاهای من" to { showAddProduct() },
             "🤖 مشاور خرید" to { chooseProduct { showAdvice(it) } }
         ).forEach { (label, action) ->
@@ -91,6 +92,7 @@ class MarketAssistantFragment : Fragment() {
         val content = cardView.findViewById<LinearLayout>(R.id.marketCardContent)
         listOf(
             "🔎 جستجوی قیمت بازار (روی همه کالاها)" to { searchAllProducts() },
+            "📈 بیشترین افزایش و کاهش قیمت" to { showMarketMovers() },
             "📦 کالاهای من" to { showAddProduct() },
             "🤖 مشاور خرید" to { chooseProduct { showAdvice(it) } }
         ).forEachIndexed { index, (label, action) ->
@@ -225,6 +227,11 @@ class MarketAssistantFragment : Fragment() {
             val wholesaleTrend = MarketPriceTrendCalculator.calculate(quotes, "WHOLESALE")
             val retailAnomaly = MarketPriceAnomalyDetector.detect(quotes, "RETAIL")
             val wholesaleAnomaly = MarketPriceAnomalyDetector.detect(quotes, "WHOLESALE")
+            val retailWeek = MarketPricePeriodComparisonCalculator.compare(quotes, "RETAIL", MarketPricePeriodComparisonCalculator.WEEK_MS)
+            val retailMonth = MarketPricePeriodComparisonCalculator.compare(quotes, "RETAIL", MarketPricePeriodComparisonCalculator.MONTH_MS)
+            val wholesaleWeek = MarketPricePeriodComparisonCalculator.compare(quotes, "WHOLESALE", MarketPricePeriodComparisonCalculator.WEEK_MS)
+            val wholesaleMonth = MarketPricePeriodComparisonCalculator.compare(quotes, "WHOLESALE", MarketPricePeriodComparisonCalculator.MONTH_MS)
+            val profitEstimate = MarketPriceProfitEstimator.estimate(purchases, quotes)
             quotesBox.removeAllViews()
             quotes.filter { it.price > 0 }.forEach { quote ->
                 val row = TextView(requireContext()).apply {
@@ -246,11 +253,46 @@ class MarketAssistantFragment : Fragment() {
                 appendTrend("روند قیمت عمده", wholesaleTrend)
                 appendAnomaly("هشدار قیمت خرده", retailAnomaly)
                 appendAnomaly("هشدار قیمت عمده", wholesaleAnomaly)
-                append("روند فقط از دو ثبت معتبر و هم‌نوع محاسبه می‌شود؛ قیمت‌های خرید و فروش معاملات دخالتی ندارند.\n")
+                appendPeriod("تغییر هفتگی خرده", retailWeek)
+                appendPeriod("تغییر ماهانه خرده", retailMonth)
+                appendPeriod("تغییر هفتگی عمده", wholesaleWeek)
+                appendPeriod("تغییر ماهانه عمده", wholesaleMonth)
+                appendProfitEstimate(profitEstimate)
+                append("روند قیمت بازار از ثبت‌های معتبر و هم‌نوع محاسبه می‌شود؛ حاشیه سود جداگانه و فقط به‌صورت تخمینی از بهای خرید و آخرین قیمت خرده ثبت‌شده به دست می‌آید.\n")
                 append("پیشنهاد قیمت فروش/خرید تقریبی است و با شهر، برند و فروشگاه تغییر می‌کند.")
             }
         }
     }
+    private fun StringBuilder.appendPeriod(label: String, comparison: MarketPricePeriodComparison?) {
+        if (comparison == null) {
+            append("$label: سابقه کافی در هر دو بازه وجود ندارد.\n")
+            return
+        }
+        val direction = when {
+            comparison.change > 0.0 -> "افزایش"
+            comparison.change < 0.0 -> "کاهش"
+            else -> "بدون تغییر"
+        }
+        val amount = com.maliar.pro.utils.CurrencyFormatter.format(kotlin.math.abs(comparison.change), "")
+        val percent = String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(comparison.changePercent))
+        append("$label: $direction $amount تومان ($percent٪) · از ${comparison.previousQuote.price.toLong()} به ${comparison.currentQuote.price.toLong()} تومان\n")
+    }
+
+    private fun StringBuilder.appendProfitEstimate(estimate: MarketPriceProfitEstimate?) {
+        if (estimate == null) {
+            append("حاشیه سود ناخالص تخمینی: برای محاسبه، سابقه خرید معتبر و قیمت خرده بازار لازم است.\n")
+            return
+        }
+        val cost = com.maliar.pro.utils.CurrencyFormatter.format(estimate.weightedUnitCost, "")
+        val market = com.maliar.pro.utils.CurrencyFormatter.format(estimate.retailMarketPrice, "")
+        val profit = com.maliar.pro.utils.CurrencyFormatter.format(kotlin.math.abs(estimate.grossProfitPerUnit), "")
+        val margin = String.format(java.util.Locale.US, "%.1f", estimate.grossMarginPercent)
+        val note = if (estimate.grossProfitPerUnit >= 0.0) "فاصله مثبت" else "قیمت بازار پایین‌تر از بهای خرید"
+        val outcome = if (estimate.grossProfitPerUnit < 0.0) "کسری" else "مازاد"
+        append("بهای خرید میانگین وزنی: $cost تومان · قیمت خرده بازار: $market تومان\n")
+        append("حاشیه سود ناخالص تخمینی: $margin٪ · $note ($outcome $profit تومان به‌ازای هر واحد). این سود واقعی معامله نیست و هزینه‌های جانبی/قیمت فروش ثبت‌شده را لحاظ نمی‌کند.\n")
+    }
+
     private fun StringBuilder.appendAnomaly(label: String, anomaly: MarketPriceAnomaly?) {
         if (anomaly == null) {
             append("$label: جهش غیرعادی تأیید نشده است؛ برای هشدار مطمئن حداقل پنج سابقه قبلی لازم است.\n")
@@ -337,6 +379,39 @@ class MarketAssistantFragment : Fragment() {
             .setMessage(MarketAssistantManager.recommendation(purchases, quotes)).setPositiveButton("متوجه شدم", null).show()
     } }
     private fun chooseProduct(action: (MarketProduct) -> Unit) { if (products.isEmpty()) { toast("ابتدا یک کالا ثبت کنید."); return }; AlertDialog.Builder(requireContext()).setTitle("انتخاب کالا").setItems(products.map { it.name }.toTypedArray()) { _, i -> action(products[i]) }.show() }
+
+    private fun showMarketMovers() {
+        if (products.isEmpty()) { toast("ابتدا یک کالا ثبت کنید."); return }
+        toast("در حال مقایسه تغییرات قیمت کالاها…")
+        viewLifecycleOwner.lifecycleScope.launch {
+            data class Mover(val productName: String, val type: String, val trend: MarketPriceTrend)
+            val movers = mutableListOf<Mover>()
+            for (product in products) {
+                val quotes = manager.quotes(product.id).first()
+                val retail = MarketPriceTrendCalculator.calculate(quotes, "RETAIL")
+                val wholesale = MarketPriceTrendCalculator.calculate(quotes, "WHOLESALE")
+                if (retail != null) movers += Mover(product.name, "خرده", retail)
+                if (wholesale != null) movers += Mover(product.name, "عمده", wholesale)
+            }
+            val increases = movers.filter { it.trend.changePercent > 0.0 }.sortedByDescending { it.trend.changePercent }.take(5)
+            val decreases = movers.filter { it.trend.changePercent < 0.0 }.sortedBy { it.trend.changePercent }.take(5)
+            val message = buildString {
+                append("بیشترین افزایش قیمت (بر اساس دو ثبت معتبر اخیر):\n")
+                if (increases.isEmpty()) append("موردی با افزایش ثبت‌شده وجود ندارد.\n")
+                increases.forEachIndexed { index, item ->
+                    append("${index + 1}. ${item.productName} · ${item.type}: +${String.format(java.util.Locale.US, "%.1f", item.trend.changePercent)}٪\n")
+                }
+                append("\nبیشترین کاهش قیمت:\n")
+                if (decreases.isEmpty()) append("موردی با کاهش ثبت‌شده وجود ندارد.\n")
+                decreases.forEachIndexed { index, item ->
+                    append("${index + 1}. ${item.productName} · ${item.type}: ${String.format(java.util.Locale.US, "%.1f", item.trend.changePercent)}٪\n")
+                }
+                if (movers.isEmpty()) append("\nبرای رتبه‌بندی هر کالا حداقل دو قیمت معتبر از یک نوع (خرده یا عمده) لازم است.")
+                append("\nاین رتبه‌بندی فقط سوابق قیمت را می‌خواند و هیچ داده‌ای را تغییر نمی‌دهد.")
+            }
+            AlertDialog.Builder(requireContext()).setTitle("بیشترین تغییرات قیمت بازار").setMessage(message).setPositiveButton("بستن", null).show()
+        }
+    }
 
     /** Checks every saved product's market price (retail only: Torob + Digikala, then the
      *  جست‌وجوی وب web-search fallback if those come back empty - same automatic chain
