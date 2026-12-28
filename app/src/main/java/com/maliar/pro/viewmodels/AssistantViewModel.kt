@@ -569,7 +569,7 @@ class AssistantViewModel(
             target.newName, target.newPhone, target.newDescription
         )
         return if (saved) {
-            "مشخصات مشتری «" + target.oldName + "» با موفقیت به‌روزرسانی شد. سوابق مالی و گردش حساب او تغییر نکرد."
+            "✅ مشخصات مشتری «" + target.oldName + "» با موفقیت به‌روزرسانی شد. سوابق مالی و گردش حساب او تغییر نکرد."
         } else {
             "مشخصات مشتری از زمان پیش‌نمایش تغییر کرده یا مشتری حذف شده است؛ عملیات لغو شد."
         }
