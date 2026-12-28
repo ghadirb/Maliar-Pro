@@ -410,7 +410,7 @@ class AssistantViewModel(
                 val total = rows.sumOf { it.amount }
                 reportLines.add("درآمدهای $monthLabel $year: ${money(total)}؛ تعداد ثبت‌ها: ${rows.size}")
                 val categories = rows.groupBy { it.category.trim().ifBlank { "عمومی" } }
-                    .mapValues { (_, items) -> items.sumOf { it.value.amount } }
+                    .mapValues { (_, items) -> items.sumOf { it.amount } }
                     .entries.sortedByDescending { it.value }.take(5)
                 if (categories.isNotEmpty()) {
                     reportLines.add("بیشترین دسته‌های درآمد:")
