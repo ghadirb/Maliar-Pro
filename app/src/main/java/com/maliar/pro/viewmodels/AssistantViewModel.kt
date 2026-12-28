@@ -159,19 +159,44 @@ class AssistantViewModel(
                     .replace('ي', 'ی').replace('ك', 'ک')
                 if (decision in setOf("تأیید", "تایید", "بله", "بله ثبت کن", "اجرا کن", "انجام بده", "تأیید و ثبت")) {
                     pendingWriteCommand = null
-                    val result = runLocalCommand(pending)
-                        ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
-                    appendAssistantMessage(result, ResponseSource.LOCAL)
+                    val deleteSnapshot = pendingDeleteTarget
+                    pendingDeleteTarget = null
+                    val result = if (deleteSnapshot != null) {
+                        executePendingDelete(deleteSnapshot)
+                    } else {
+                        runLocalCommand(pending)
+                            ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
+                    }
+                    appendAssistantMessage(result, if (deleteSnapshot != null) ResponseSource.SYSTEM else ResponseSource.LOCAL)
                     _isProcessing.value = false
                     return@launch
                 }
                 if (decision in setOf("لغو", "انصراف", "نه", "بی‌خیال", "بیخیال")) {
                     pendingWriteCommand = null
+                    pendingDeleteTarget = null
                     appendAssistantMessage("درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", ResponseSource.SYSTEM)
                     _isProcessing.value = false
                     return@launch
                 }
                 appendAssistantMessage("یک عملیات در انتظار تأیید دارید. برای اجرای همان عملیات «تأیید» و برای لغو آن «لغو» را بفرستید. تا آن زمان هیچ تغییری انجام نمی‌شود.", ResponseSource.SYSTEM)
+                _isProcessing.value = false
+                return@launch
+            }
+
+            if (isDeleteIntent(message)) {
+                val resolution = resolveDeleteTarget(message)
+                val target = resolution.target
+                if (target == null) {
+                    appendAssistantMessage(resolution.message, ResponseSource.SYSTEM)
+                } else {
+                    pendingWriteCommand = message
+                    pendingDeleteTarget = target
+                    val amountText = com.maliar.pro.utils.CurrencyFormatter.format(target.amount, "")
+                    appendAssistantMessage(
+                        "پیش‌نمایش حذف\nنوع اطلاعات: ${target.kind.label}\nعنوان: «${target.title}»\nمبلغ: $amountText تومان\n\nاگر همین مورد را می‌خواهید حذف کنید «تأیید» و برای لغو «لغو» را بفرستید. تا پیش از تأیید هیچ اطلاعاتی حذف نمی‌شود.",
+                        ResponseSource.SYSTEM
+                    )
+                }
                 _isProcessing.value = false
                 return@launch
             }
