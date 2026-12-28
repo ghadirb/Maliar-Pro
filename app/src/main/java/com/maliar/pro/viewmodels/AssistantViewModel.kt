@@ -739,9 +739,33 @@ class AssistantViewModel(
         val incomeKeywords = listOf("درآمد", "حقوق", "دریافت کردم", "دریافتی", "واریز شد", "واریز کردم", "فروش")
         val expenseKeywords = listOf("هزینه", "خرج کردم", "خرج شد", "پرداخت کردم", "خریدم", "خرید کردم", "پرداختی")
 
-        val isIncome = incomeKeywords.any { message.contains(it) }
-        val isExpense = expenseKeywords.any { message.contains(it) }
-        val isEdit = listOf("ویرایش", "تغییر", "اصلاح", "بروزرسانی", "به‌روزرسانی").any { message.contains(it) }
+        val normalizedMessage = message.trim().lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        val isIncome = incomeKeywords.any { normalizedMessage.contains(it) }
+        val isExpense = expenseKeywords.any { normalizedMessage.contains(it) }
+        val isEdit = listOf("ویرایش", "تغییر", "اصلاح", "بروزرسانی", "به‌روزرسانی").any { normalizedMessage.contains(it) }
+
+        // A topic word such as «هزینه» or «درآمد» is not, by itself, a request
+        // to create a transaction. Questions about expenses (including Persian
+        // calendar wording such as «برج») must reach the local analytics or online
+        // model instead of receiving the canned "enter an amount" transaction prompt.
+        val asksQuestionOrAnalysis = listOf(
+            "؟", "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
+            "تحلیل", "گزارش", "مقایسه", "بیشترین", "کمترین", "وضعیت", "بررسی",
+            "این ماه", "ماه جاری", "ماهانه", "برج", "در چه", "چه مقدار", "چه میزان"
+        ).any { normalizedMessage.contains(it) }
+        val explicitWriteIntent = listOf(
+            "ثبت", "ثبت کن", "ثبت کن", "اضافه کن", "وارد کن", "ذخیره کن",
+            "پرداخت کردم", "پرداخت شد", "خرج کردم", "خرج شد", "هزینه کردم",
+            "خریدم", "خرید کردم", "دریافت کردم", "واریز کردم", "واریز شد",
+            "حقوق گرفتم", "فروختم"
+        ).any { normalizedMessage.contains(it) }
+        val hasAmount = (parsePersianAmount(normalizedMessage) ?: 0.0) > 0.0
+
+        // Interrogative/analytical intent wins over broad accounting keywords.
+        // A numeric date or month must not accidentally turn a question into a write.
+        if (asksQuestionOrAnalysis && !explicitWriteIntent) return null
+        if (!explicitWriteIntent && !hasAmount) return null
 
         if (isEdit && isIncome != isExpense) {
             val amount = parsePersianAmount(message)
