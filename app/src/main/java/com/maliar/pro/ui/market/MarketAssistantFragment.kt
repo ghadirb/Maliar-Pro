@@ -215,13 +215,26 @@ class MarketAssistantFragment : Fragment() {
                 }
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 12 })
+        val priceType = Spinner(requireContext()).also {
+            it.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, arrayOf("قیمت خرده", "قیمت عمده"))
+            box.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8 })
+        }
         val price = field(box, "قیمت دستی (تومان)"); val source = field(box, "منبع (مثلاً ترب یا فروشنده)")
-        val dialog = AlertDialog.Builder(requireContext()).setTitle(product.name).setView(box).setNeutralButton("ثبت خرید") { _, _ -> showPurchase(product) }.setNegativeButton("لغو", null).setPositiveButton("ثبت قیمت") { _, _ -> val amount = price.text.toString().cleanNumber(); if (amount != null && amount > 0) viewLifecycleOwner.lifecycleScope.launch { manager.addQuote(product.id, source.text.toString().ifBlank { "ثبت دستی" }, "RETAIL", amount) } else toast("قیمت معتبر وارد کنید.") }.show()
+        AlertDialog.Builder(requireContext()).setTitle(product.name).setView(box).setNeutralButton("ثبت خرید") { _, _ -> showPurchase(product) }.setNegativeButton("لغو", null).setPositiveButton("ثبت قیمت") { _, _ ->
+            val amount = price.text.toString().cleanNumber()
+            if (amount != null && amount.isFinite() && amount > 0.0) {
+                val kind = if (priceType.selectedItemPosition == 0) "RETAIL" else "WHOLESALE"
+                viewLifecycleOwner.lifecycleScope.launch { manager.addQuote(product.id, source.text.toString().ifBlank { "ثبت دستی" }, kind, amount) }
+            } else toast("قیمت معتبر و بزرگ‌تر از صفر وارد کنید.")
+        }.show()
         viewLifecycleOwner.lifecycleScope.launch {
             val purchases = manager.purchaseHistory(product)
             val quotes = manager.quotes(product.id).first()
             val last = purchases.firstOrNull()?.purchasePrice
-            val average = purchases.map { it.purchasePrice }.average().takeIf { !it.isNaN() }
+            val validPurchases = purchases.filter { it.purchasePrice.isFinite() && it.purchasePrice > 0.0 && it.quantity.isFinite() && it.quantity > 0.0 }
+            val totalQuantity = validPurchases.sumOf { it.quantity }
+            val totalCost = validPurchases.sumOf { it.purchasePrice * it.quantity }
+            val weightedAverage = (totalCost / totalQuantity).takeIf { totalQuantity.isFinite() && totalQuantity > 0.0 && totalCost.isFinite() && it.isFinite() && it > 0.0 }
             val latest = quotes.firstOrNull()
             val retailTrend = MarketPriceTrendCalculator.calculate(quotes, "RETAIL")
             val wholesaleTrend = MarketPriceTrendCalculator.calculate(quotes, "WHOLESALE")
@@ -247,7 +260,7 @@ class MarketAssistantFragment : Fragment() {
             }
             insight.text = buildString {
                 if (last != null) append("آخرین خرید شما: ${last.toLong()} تومان\n")
-                if (average != null) append("میانگین خرید شما: ${average.toLong()} تومان\n")
+                if (weightedAverage != null) append("میانگین موزون بهای خرید: ${weightedAverage.toLong()} تومان\n")
                 if (latest != null) append("آخرین بررسی بازار: ${latest.price.toLong()} تومان · ${latest.source}\n")
                 appendTrend("روند قیمت خرده", retailTrend)
                 appendTrend("روند قیمت عمده", wholesaleTrend)
@@ -318,7 +331,22 @@ class MarketAssistantFragment : Fragment() {
         append("$label: $direction $delta تومان (${percent}٪) · از ${trend.previousPrice.toLong()} به ${trend.currentPrice.toLong()} تومان\n")
     }
 
-    private fun showPurchase(product: MarketProduct) { val box = form(); val price = field(box, "قیمت خرید هر واحد (تومان) *"); val quantity = field(box, "تعداد", "1"); val supplier = field(box, "فروشنده"); AlertDialog.Builder(requireContext()).setTitle("ثبت خرید: ${product.name}").setView(box).setNegativeButton("لغو", null).setPositiveButton("ذخیره") { _, _ -> val p = price.text.toString().cleanNumber(); val q = quantity.text.toString().cleanNumber() ?: 1.0; if (p != null && p > 0) viewLifecycleOwner.lifecycleScope.launch { manager.addPurchase(product.id, p, q, supplier.text.toString()) } else toast("قیمت معتبر وارد کنید.") }.show() }
+    private fun showPurchase(product: MarketProduct) {
+        val box = form()
+        val price = field(box, "قیمت خرید هر واحد (تومان) *")
+        val quantity = field(box, "تعداد", "1")
+        val supplier = field(box, "فروشنده")
+        AlertDialog.Builder(requireContext()).setTitle("ثبت خرید: ${product.name}").setView(box)
+            .setNegativeButton("لغو", null)
+            .setPositiveButton("ذخیره") { _, _ ->
+                val p = price.text.toString().cleanNumber()
+                val rawQuantity = quantity.text.toString().trim()
+                val q = if (rawQuantity.isEmpty()) 1.0 else rawQuantity.cleanNumber()
+                if (p != null && p.isFinite() && p > 0.0 && q != null && q.isFinite() && q > 0.0) {
+                    viewLifecycleOwner.lifecycleScope.launch { manager.addPurchase(product.id, p, q, supplier.text.toString()) }
+                } else toast("قیمت و تعداد باید عدد معتبر و بزرگ‌تر از صفر باشند.")
+            }.show()
+    }
     private fun showSources() {
         viewLifecycleOwner.lifecycleScope.launch {
             val list = manager.sources().first()
