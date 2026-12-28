@@ -236,13 +236,17 @@ class AssistantViewModel(
                 "${com.maliar.pro.utils.CurrencyFormatter.format(top.value * 1.10)}. این مقدار تخمینی است."
         }
         val asksToday = text.contains("امروز")
-        val asksMonth = text.contains("این ماه") || text.contains("ماه جاری")
-        val asksExpense = text.contains("خرج") || text.contains("هزینه")
+        val asksMonth = text.contains("این ماه") || text.contains("ماه جاری") ||
+            text.contains("تو این ماه") || text.contains("در این ماه") || text.contains("ماهانه")
+        val asksExpense = text.contains("خرج") || text.contains("هزینه") || text.contains("خرج‌کرد") ||
+            text.contains("خرج کرد") || text.contains("مخارج") || text.contains("پرداختی")
         val asksIncome = text.contains("درآمد") || text.contains("دریافت")
         val asksDebt = text.contains("بدهی") || text.contains("قسط")
         val asksBalance = text.contains("موجودی") || text.contains("مانده") || text.contains("تراز")
-        val asksTop = text.contains("بیشترین") && asksExpense
-        val asksQuery = text.contains("چقدر") || text.contains("کجا") || text.contains("جمع") || asksTop
+        val asksTop = (text.contains("بیشترین") || text.contains("بیشتر") || text.contains("عمده")) &&
+            (asksExpense || text.contains("هزینه") || text.contains("مصرف"))
+        val asksQuery = text.contains("چقدر") || text.contains("کجا") || text.contains("جمع") ||
+            text.contains("موارد") || text.contains("کدام") || asksTop
         if (asksDebt && asksQuery) {
             val debts = financialManager.getAllDebtsList().filter { !it.isPaid }
             val unpaid = debts.sumOf { it.amount }
@@ -446,7 +450,10 @@ class AssistantViewModel(
             val balance = accountingManager.getBalance()
             return "موجودی فعلی شما: ${com.maliar.pro.utils.CurrencyFormatter.format(balance)}."
         }
-        if ((!asksMonth && !asksToday) || !asksQuery || (asksExpense == asksIncome)) return null
+        // Top-spending questions default to the current financial period even without
+        // an explicit "this month" phrase. Resolve them from local ledger rows, not a
+        // language model that has no direct access to the underlying transactions.
+        if ((!asksMonth && !asksToday && !asksTop) || !asksQuery || (asksExpense == asksIncome)) return null
 
         if (asksToday) {
             val dayStartCalendar = java.util.Calendar.getInstance().apply {
@@ -478,11 +485,22 @@ class AssistantViewModel(
             asksTop -> {
                 val expenses = accountingManager.getAllExpensesList()
                     .filter { it.date >= accountingManager.getFinancialPeriodStartMillis() }
-                val top = expenses.groupBy { it.category.trim().ifBlank { "عمومی" } }
+                val ranked = expenses.groupBy { it.category.trim().ifBlank { "عمومی" } }
                     .mapValues { (_, items) -> items.sumOf { it.amount } }
-                    .maxByOrNull { it.value }
-                if (top == null) "در دوره جاری هنوز هزینه‌ای ثبت نشده است."
-                else "بیشترین دسته هزینه در دوره جاری «${top.key}» با مبلغ ${com.maliar.pro.utils.CurrencyFormatter.format(top.value)} است."
+                    .entries.sortedByDescending { it.value }.take(5)
+                if (ranked.isEmpty()) {
+                    "در دوره جاری هنوز هزینه‌ای ثبت نشده است. ابتدا هزینه‌ها را در حسابداری ثبت کنید تا بتوانم بیشترین محل خرج را مشخص کنم."
+                } else {
+                    val total = ranked.sumOf { it.value }
+                    val details = ranked.mapIndexed { index, item ->
+                        "${index + 1}. ${item.key}: ${com.maliar.pro.utils.CurrencyFormatter.format(item.value)}"
+                    }.joinToString("\n")
+                    val top = ranked.first()
+                    val share = if (total > 0.0) (top.value / total * 100.0).toInt() else 0
+                    "بیشترین هزینه‌های ثبت‌شده در دوره جاری شما به‌ترتیب این موارد است:\n$details\n" +
+                        "بیشترین سهم مربوط به «${top.key}» است (حدود $share٪ از مجموع همین پنج دسته). " +
+                        "این گزارش بر اساس تراکنش‌های ثبت‌شده در برنامه تهیه شده است."
+                }
             }
             asksExpense -> {
                 val total = accountingManager.getMonthlyExpense()
