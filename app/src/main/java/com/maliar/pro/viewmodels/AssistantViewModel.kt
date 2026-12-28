@@ -13,6 +13,7 @@ import com.maliar.pro.database.RecurringType
 import com.maliar.pro.database.ContactManager
 import com.maliar.pro.database.CustomerManager
 import com.maliar.pro.database.MarketAssistantManager
+import com.maliar.pro.database.BusinessManager
 import com.maliar.pro.models.AIProvider
 import com.maliar.pro.utils.PreferencesManager
 import com.maliar.pro.utils.VoiceCallHelper
@@ -95,6 +96,14 @@ class AssistantViewModel(
     private data class ProductEditResolution(val target: PendingProductEdit? = null, val message: String)
     private var pendingProductEdit: PendingProductEdit? = null
     private val marketAssistantManager by lazy { MarketAssistantManager(appContext) }
+    private data class PendingStockAdjustment(
+        val productName: String,
+        val expectedQuantity: Double,
+        val quantityDelta: Double
+    )
+    private data class StockAdjustmentResolution(val target: PendingStockAdjustment? = null, val message: String)
+    private var pendingStockAdjustment: PendingStockAdjustment? = null
+    private val businessManager by lazy { BusinessManager(appContext) }
 
     enum class ResponseSource(val label: String, val metricKey: String) {
         LOCAL("پاسخ بر اساس داده‌ها و محاسبات خود برنامه", "local"),
@@ -197,11 +206,14 @@ class AssistantViewModel(
                     val editSnapshot = pendingEditTarget
                     val customerEditSnapshot = pendingCustomerEdit
                     val productEditSnapshot = pendingProductEdit
+                    val stockAdjustmentSnapshot = pendingStockAdjustment
                     pendingDeleteTarget = null
                     pendingEditTarget = null
                     pendingCustomerEdit = null
                     pendingProductEdit = null
+                    pendingStockAdjustment = null
                     val result = when {
+                        stockAdjustmentSnapshot != null -> executeStockAdjustment(stockAdjustmentSnapshot)
                         productEditSnapshot != null -> executeProductProfileEdit(productEditSnapshot)
                         customerEditSnapshot != null -> executeCustomerProfileEdit(customerEditSnapshot)
                         deleteSnapshot != null -> executePendingDelete(deleteSnapshot)
@@ -211,7 +223,7 @@ class AssistantViewModel(
                         else -> runLocalCommand(pending)
                             ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
                     }
-                    val guardedOperation = deleteSnapshot != null || editSnapshot != null || customerEditSnapshot != null || productEditSnapshot != null
+                    val guardedOperation = deleteSnapshot != null || editSnapshot != null || customerEditSnapshot != null || productEditSnapshot != null || stockAdjustmentSnapshot != null
                     appendAssistantMessage(result, if (guardedOperation && !result.startsWith("✅")) ResponseSource.SYSTEM else ResponseSource.LOCAL)
                     _isProcessing.value = false
                     return@launch
@@ -222,6 +234,7 @@ class AssistantViewModel(
                     pendingEditTarget = null
                     pendingCustomerEdit = null
                     pendingProductEdit = null
+                    pendingStockAdjustment = null
                     appendAssistantMessage("درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", ResponseSource.SYSTEM)
                     _isProcessing.value = false
                     return@launch
@@ -242,6 +255,27 @@ class AssistantViewModel(
                     val amountText = com.maliar.pro.utils.CurrencyFormatter.format(target.amount, "")
                     appendAssistantMessage(
                         "پیش‌نمایش حذف\nنوع اطلاعات: ${target.kind.label}\nعنوان: «${target.title}»\nمبلغ: $amountText تومان\n\nاگر همین مورد را می‌خواهید حذف کنید «تأیید» و برای لغو «لغو» را بفرستید. تا پیش از تأیید هیچ اطلاعاتی حذف نمی‌شود.",
+                        ResponseSource.SYSTEM
+                    )
+                }
+                _isProcessing.value = false
+                return@launch
+            }
+
+            if (isStockAdjustmentIntent(message)) {
+                val resolution = resolveStockAdjustment(message)
+                val target = resolution.target
+                if (target == null) {
+                    appendAssistantMessage(resolution.message, ResponseSource.SYSTEM)
+                } else {
+                    pendingWriteCommand = message
+                    pendingStockAdjustment = target
+                    val currentText = com.maliar.pro.utils.CurrencyFormatter.format(target.expectedQuantity, "")
+                    val newText = com.maliar.pro.utils.CurrencyFormatter.format(target.expectedQuantity + target.quantityDelta, "")
+                    val deltaText = com.maliar.pro.utils.CurrencyFormatter.format(kotlin.math.abs(target.quantityDelta), "")
+                    val action = if (target.quantityDelta > 0) "افزایش" else "کاهش"
+                    appendAssistantMessage(
+                        "پیش‌نمایش تعدیل موجودی کالا\\nکالا: «${target.productName}»\\nموجودی فعلی: $currentText\\nمقدار $action: $deltaText\\nموجودی پس از تغییر: $newText\\n\\nاین عملیات فقط موجودی را اصلاح می‌کند و سابقه خرید، فروش، بهای میانگین و حداقل موجودی را تغییر نمی‌دهد؛ یک ردیف سابقه تعدیل ثبت می‌شود. برای اجرا «تأیید» و برای لغو «لغو» را بفرستید.",
                         ResponseSource.SYSTEM
                     )
                 }
@@ -552,6 +586,72 @@ class AssistantViewModel(
             else -> return "⚠️ این نوع اطلاعات در این مسیر ویرایش پشتیبانی نمی‌شود."
         }
         return "✅ مبلغ «${target.title}» با تأیید شما از ${com.maliar.pro.utils.CurrencyFormatter.format(target.oldAmount, "")} به ${com.maliar.pro.utils.CurrencyFormatter.format(target.newAmount, "")} تومان تغییر کرد."
+    }
+
+    private fun isStockAdjustmentIntent(message: String): Boolean {
+        val normalized = normalizeDeleteText(message)
+        val hasInventory = normalized.contains("موجودی")
+        val hasProduct = normalized.contains("کالا") || normalized.contains("محصول")
+        val hasAction = listOf("افزایش", "اضافه", "زیاد", "کاهش", "کم کن", "کمتر", "خارج کن")
+            .any { normalized.contains(it) }
+        return hasInventory && hasProduct && hasAction
+    }
+
+    private suspend fun resolveStockAdjustment(message: String): StockAdjustmentResolution {
+        val normalized = normalizeDeleteText(message)
+        val increase = listOf("افزایش", "اضافه", "زیاد").any { normalized.contains(it) }
+        val decrease = listOf("کاهش", "کم کن", "کمتر", "خارج کن").any { normalized.contains(it) }
+        if (increase == decrease) return StockAdjustmentResolution(
+            message = "جهت تغییر موجودی را روشن کنید؛ مثلاً «موجودی کالای لپ‌تاپ را ۳ عدد افزایش بده» یا «۲ عدد کاهش بده». هیچ تغییری انجام نشد."
+        )
+        val productPart = when {
+            normalized.contains("کالای") -> normalized.substringAfter("کالای").substringBefore(" را ").trim()
+            normalized.contains("کالا") -> normalized.substringAfter("کالا").substringBefore(" را ").trim()
+            normalized.contains("محصول") -> normalized.substringAfter("محصول").substringBefore(" را ").trim()
+            else -> ""
+        }
+        val quantityText = normalized.substringAfter(" را ", "")
+        val amount = parsePersianAmount(quantityText)
+        if (amount == null || !amount.isFinite() || amount <= 0.0) return StockAdjustmentResolution(
+            message = "تعداد تغییر موجودی را بعد از نام کالا و پیش از فعل افزایش/کاهش وارد کنید؛ مثلاً «موجودی کالای لپ‌تاپ را ۳ عدد افزایش بده». هیچ تغییری انجام نشد."
+        )
+        val stop = setOf("موجودی", "کالا", "کالای", "محصول", "را", "به", "میزان", "تعداد", "عدد",
+            "افزایش", "اضافه", "زیاد", "کاهش", "کم", "کمتر", "کن", "بده", "خارج", "از")
+        val tokens = productPart.split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.length > 1 && it !in stop }
+        if (tokens.isEmpty()) return StockAdjustmentResolution(message = "نام کالا را دقیق وارد کنید؛ نمونه: «موجودی کالای لپ‌تاپ را ۳ عدد افزایش بده».")
+        val inventory = businessManager.getInventory().first()
+        val catalog = marketAssistantManager.products().first()
+        val knownNames = (inventory.map { it.name } + catalog.map { it.name }).distinct()
+        val matches = knownNames.filter { name ->
+            val normalizedName = normalizeDeleteText(name)
+            tokens.all { normalizedName.contains(it) }
+        }
+        if (matches.size != 1) {
+            val detail = if (matches.isEmpty()) "کالای یکتایی در فهرست کالاها پیدا نشد." else
+                "چند کالا پیدا شد: " + matches.take(5).joinToString("، ") + "."
+            return StockAdjustmentResolution(message = detail + " نام دقیق‌تر را وارد کنید؛ هیچ تغییری انجام نشد.")
+        }
+        val productName = matches.single()
+        val currentQuantity = inventory.firstOrNull { it.name.equals(productName, ignoreCase = true) }?.quantity ?: 0.0
+        val delta = if (increase) amount else -amount
+        try {
+            com.maliar.pro.database.InventoryAdjustmentCalculator.apply(currentQuantity, delta)
+        } catch (_: IllegalArgumentException) {
+            return StockAdjustmentResolution(message = "موجودی کالا برای این کاهش کافی نیست؛ موجودی فعلی $currentQuantity است. هیچ تغییری انجام نشد.")
+        }
+        return StockAdjustmentResolution(
+            PendingStockAdjustment(productName, currentQuantity, delta), "آماده"
+        )
+    }
+
+    private suspend fun executeStockAdjustment(target: PendingStockAdjustment): String {
+        val saved = businessManager.adjustStockManuallyIfUnchanged(
+            target.productName, target.expectedQuantity, target.quantityDelta, "اصلاح دستی موجودی با تأیید دستیار"
+        )
+        if (!saved) return "⚠️ موجودی کالا از زمان پیش‌نمایش تغییر کرده است؛ برای جلوگیری از ثبت مقدار اشتباه عملیات لغو شد. موجودی را دوباره بررسی و درخواست را تکرار کنید."
+        val newQuantity = target.expectedQuantity + target.quantityDelta
+        return "✅ موجودی «${target.productName}» پس از تأیید شما از ${target.expectedQuantity} به $newQuantity تغییر کرد. سابقه تعدیل نیز ثبت شد."
     }
 
     private fun isProductProfileEditIntent(message: String): Boolean {

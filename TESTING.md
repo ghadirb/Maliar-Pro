@@ -182,3 +182,13 @@
 - اگر مشخصات کالا پس از پیش‌نمایش از صفحه دیگری تغییر کند یا کالا حذف شود، تأیید دستیار باید عملیات را متوقف کند.
 - ویرایش مشخصات کالا نباید تراکنش خرید/فروش یا اصلاح موجودی جدیدی بسازد.
 - تلاش برای تغییر نام کالا یا قیمت خرید/فروش را از این مسیر انجام ندهید؛ این نسخه عمداً فقط فراداده‌های دسته‌بندی، برند، مدل و بارکد را ویرایش می‌کند.
+
+
+## Assistant inventory adjustment (2.5.3)
+- Ask: «موجودی کالای [نام دقیق] را ۳ عدد افزایش بده» and verify the assistant shows current, delta, and resulting quantity without writing.
+- Confirm and verify stock changes once and one inventory-adjustment history row is added.
+- Repeat with «۲ عدد کاهش بده»; verify a negative resulting quantity is rejected.
+- Cancel a preview and verify both stock and adjustment history remain unchanged.
+- Change stock through a purchase/sale between preview and confirmation; verify confirmation aborts without overwriting the newer stock.
+- Verify minimum-stock threshold, average unit cost, purchases, and sales remain unchanged.
+- Ask a question such as «موجودی کالا چقدر است؟» and verify it is not treated as a write command.
