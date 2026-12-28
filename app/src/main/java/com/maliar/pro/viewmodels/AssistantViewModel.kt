@@ -233,12 +233,13 @@ class AssistantViewModel(
     private suspend fun runLocalCommand(message: String): String? = try {
         val normalized = message.trim().lowercase().replace('ي', 'ی').replace('ك', 'ک')
         if (normalized in setOf("گزارش مسیر دستیار", "آمار مسیریابی دستیار", "وضعیت مسیریابی دستیار")) {
-            return com.maliar.pro.utils.AssistantRoutingDiagnostics(appContext).summary()
+            com.maliar.pro.utils.AssistantRoutingDiagnostics(appContext).summary()
+        } else {
+            tryExecuteLocalFinancialQuery(message)
+                ?: tryExecuteAccountingCommand(message)
+                ?: tryExecuteReminderCommand(message)
+                ?: tryExecuteFinancialStatusCommand(message)
         }
-        tryExecuteLocalFinancialQuery(message)
-            ?: tryExecuteAccountingCommand(message)
-            ?: tryExecuteReminderCommand(message)
-            ?: tryExecuteFinancialStatusCommand(message)
     } catch (e: Exception) {
         android.util.Log.e("AssistantVM", "Local command execution failed", e)
         "❌ اجرای عملیات با خطا روبه‌رو شد. پیش از تکرار، نتیجه را در فهرست ثبت‌ها بررسی کنید."
