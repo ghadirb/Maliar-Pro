@@ -67,6 +67,7 @@ class MarketAssistantFragment : Fragment() {
         root.addView(TextView(requireContext()).apply { text = "قیمت‌های دستی، سابقه خرید شما و قیمت‌های بررسی‌شده بازار."; setPadding(0, 8, 0, 18) })
         listOf(
             "🔎 جستجوی قیمت بازار (روی همه کالاها)" to { searchAllProducts() },
+            "📈 بیشترین افزایش و کاهش قیمت" to { showMarketMovers() },
             "📦 کالاهای من" to { showAddProduct() },
             "🤖 مشاور خرید" to { chooseProduct { showAdvice(it) } }
         ).forEach { (label, action) ->
@@ -91,6 +92,7 @@ class MarketAssistantFragment : Fragment() {
         val content = cardView.findViewById<LinearLayout>(R.id.marketCardContent)
         listOf(
             "🔎 جستجوی قیمت بازار (روی همه کالاها)" to { searchAllProducts() },
+            "📈 بیشترین افزایش و کاهش قیمت" to { showMarketMovers() },
             "📦 کالاهای من" to { showAddProduct() },
             "🤖 مشاور خرید" to { chooseProduct { showAdvice(it) } }
         ).forEachIndexed { index, (label, action) ->
@@ -377,6 +379,39 @@ class MarketAssistantFragment : Fragment() {
             .setMessage(MarketAssistantManager.recommendation(purchases, quotes)).setPositiveButton("متوجه شدم", null).show()
     } }
     private fun chooseProduct(action: (MarketProduct) -> Unit) { if (products.isEmpty()) { toast("ابتدا یک کالا ثبت کنید."); return }; AlertDialog.Builder(requireContext()).setTitle("انتخاب کالا").setItems(products.map { it.name }.toTypedArray()) { _, i -> action(products[i]) }.show() }
+
+    private fun showMarketMovers() {
+        if (products.isEmpty()) { toast("ابتدا یک کالا ثبت کنید."); return }
+        toast("در حال مقایسه تغییرات قیمت کالاها…")
+        viewLifecycleOwner.lifecycleScope.launch {
+            data class Mover(val productName: String, val type: String, val trend: MarketPriceTrend)
+            val movers = mutableListOf<Mover>()
+            for (product in products) {
+                val quotes = manager.quotes(product.id).first()
+                val retail = MarketPriceTrendCalculator.calculate(quotes, "RETAIL")
+                val wholesale = MarketPriceTrendCalculator.calculate(quotes, "WHOLESALE")
+                if (retail != null) movers += Mover(product.name, "خرده", retail)
+                if (wholesale != null) movers += Mover(product.name, "عمده", wholesale)
+            }
+            val increases = movers.filter { it.trend.changePercent > 0.0 }.sortedByDescending { it.trend.changePercent }.take(5)
+            val decreases = movers.filter { it.trend.changePercent < 0.0 }.sortedBy { it.trend.changePercent }.take(5)
+            val message = buildString {
+                append("بیشترین افزایش قیمت (بر اساس دو ثبت معتبر اخیر):\\n")
+                if (increases.isEmpty()) append("موردی با افزایش ثبت‌شده وجود ندارد.\\n")
+                increases.forEachIndexed { index, item ->
+                    append("${index + 1}. ${item.productName} · ${item.type}: +${String.format(java.util.Locale.US, "%.1f", item.trend.changePercent)}٪\\n")
+                }
+                append("\\nبیشترین کاهش قیمت:\\n")
+                if (decreases.isEmpty()) append("موردی با کاهش ثبت‌شده وجود ندارد.\\n")
+                decreases.forEachIndexed { index, item ->
+                    append("${index + 1}. ${item.productName} · ${item.type}: ${String.format(java.util.Locale.US, "%.1f", item.trend.changePercent)}٪\\n")
+                }
+                if (movers.isEmpty()) append("\\nبرای رتبه‌بندی هر کالا حداقل دو قیمت معتبر از یک نوع (خرده یا عمده) لازم است.")
+                append("\\nاین رتبه‌بندی فقط سوابق قیمت را می‌خواند و هیچ داده‌ای را تغییر نمی‌دهد.")
+            }
+            AlertDialog.Builder(requireContext()).setTitle("بیشترین تغییرات قیمت بازار").setMessage(message).setPositiveButton("بستن", null).show()
+        }
+    }
 
     /** Checks every saved product's market price (retail only: Torob + Digikala, then the
      *  جست‌وجوی وب web-search fallback if those come back empty - same automatic chain
