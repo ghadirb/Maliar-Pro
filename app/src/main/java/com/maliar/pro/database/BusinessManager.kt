@@ -44,6 +44,38 @@ class BusinessManager(context: Context) {
         }
     }
 
+    /**
+     * Assistant-only compare-and-adjust: abort if stock changed after the user saw the
+     * preview. The quantity update and audit row are committed atomically.
+     */
+    suspend fun adjustStockManuallyIfUnchanged(
+        name: String,
+        expectedQuantity: Double,
+        quantityDelta: Double,
+        reason: String
+    ): Boolean {
+        val normalizedName = name.trim()
+        val normalizedReason = reason.trim()
+        require(normalizedName.isNotEmpty()) { "Product name is required" }
+        require(expectedQuantity.isFinite() && expectedQuantity >= 0.0) { "Expected stock must be non-negative" }
+        require(quantityDelta.isFinite() && quantityDelta != 0.0) { "A finite, non-zero quantity change is required" }
+        require(normalizedReason.isNotEmpty()) { "Adjustment reason is required" }
+        return database.withTransaction {
+            val current = dao.getInventoryItem(normalizedName)
+            val currentQuantity = current?.quantity ?: 0.0
+            if (currentQuantity != expectedQuantity) return@withTransaction false
+            val newQuantity = InventoryAdjustmentCalculator.apply(currentQuantity, quantityDelta)
+            dao.insertInventoryIfAbsent(ProductInventory(normalizedName))
+            dao.updateStockPreservingMinimumStock(
+                normalizedName, newQuantity, current?.averageUnitCost ?: 0.0, System.currentTimeMillis()
+            )
+            dao.insertInventoryAdjustment(
+                InventoryAdjustment(productName = normalizedName, quantityDelta = quantityDelta, reason = normalizedReason)
+            )
+            true
+        }
+    }
+
     /** Zero disables the low-stock alert; negative values are rejected. */
     suspend fun setMinimumStock(name: String, minimumStock: Double) {
         require(minimumStock >= 0.0 && minimumStock.isFinite()) { "Minimum stock must be a finite non-negative number" }
