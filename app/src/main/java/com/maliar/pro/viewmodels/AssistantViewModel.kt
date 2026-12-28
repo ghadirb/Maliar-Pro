@@ -382,8 +382,12 @@ class AssistantViewModel(
         val requestedJalaliYear = Regex("سال\\s*(13[0-9]{2}|14[0-9]{2})")
             .find(normalizedCalendarQuery)?.groupValues?.get(1)?.toIntOrNull()
         if (requestedJalaliMonth != null && (asksExpense || asksIncome)) {
-            val currentYear = com.maliar.pro.utils.PersianCalendarHelper.getCurrentJalaliDate().first
-            val year = requestedJalaliYear ?: currentYear
+            val currentJalaliDate = com.maliar.pro.utils.PersianCalendarHelper.getCurrentJalaliDate()
+            val currentYear = currentJalaliDate.first
+            val currentMonth = currentJalaliDate.second
+            // For a past-tense financial-history question, a month later than the
+            // current Jalali month most likely refers to the previous completed year.
+            val year = requestedJalaliYear ?: if (requestedJalaliMonth > currentMonth) currentYear - 1 else currentYear
             val month = requestedJalaliMonth
             val start = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(year, month, 1)
             val (nextYear, nextMonth) = if (month == 12) (year + 1) to 1 else year to (month + 1)
