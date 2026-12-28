@@ -201,3 +201,15 @@
 - Verify zero, negative-zero, NaN, and infinite deltas are rejected.
 - Verify negative or non-finite starting stock is rejected.
 - Verify the assistant's inventory preview renders each field on its own line.
+
+
+## Assistant manual market-price entry (2.5.5)
+- «قیمت عمده کالای لپ‌تاپ را ۲۵ میلیون تومان ثبت کن» must show product, wholesale type, and amount in a preview; it must not write before confirmation.
+- «قیمت خرده کالای گوشی را ۱۵ میلیون تومان ثبت کن» must create a RETAIL quote only after confirmation.
+- Cancel either preview and verify no quote was added.
+- Confirm and verify exactly one new manual quote is appended; prior quotes and their timestamps remain unchanged.
+- Verify product name ambiguity or no match is rejected without writing.
+- Verify missing price type or invalid/zero amount is rejected without writing.
+- Change or delete the product after preview; confirmation must abort rather than attach the quote to a different product.
+- Verify existing purchase history, stock, average cost, and historical sales prices remain unchanged.
+- Ask «قیمت لپ‌تاپ چقدر است؟» and verify it is handled as a question, not a write command.
