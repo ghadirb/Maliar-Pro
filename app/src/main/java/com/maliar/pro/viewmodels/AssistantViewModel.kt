@@ -301,7 +301,7 @@ class AssistantViewModel(
                     val kind = if (target.priceType == "WHOLESALE") "عمده" else "خرده"
                     val priceText = com.maliar.pro.utils.CurrencyFormatter.format(target.price, "")
                     appendAssistantMessage(
-                        "پیش‌نمایش ثبت قیمت بازار\\nکالا: «${target.productName}»\\nنوع قیمت: $kind\\nقیمت: $priceText تومان\\nمنبع: ثبت دستی توسط شما\\n\\nاین کار یک سابقه قیمت جدید اضافه می‌کند؛ قیمت‌های قبلی، قیمت فروش معاملات، خریدها و موجودی تغییر نمی‌کنند. برای ثبت «تأیید» و برای لغو «لغو» را بفرستید.",
+                        "پیش‌نمایش ثبت قیمت بازار\nکالا: «${target.productName}»\nنوع قیمت: $kind\nقیمت: $priceText تومان\nمنبع: ثبت دستی توسط شما\n\nاین کار یک سابقه قیمت جدید اضافه می‌کند؛ قیمت‌های قبلی، قیمت فروش معاملات، خریدها و موجودی تغییر نمی‌کنند. برای ثبت «تأیید» و برای لغو «لغو» را بفرستید.",
                         ResponseSource.SYSTEM
                     )
                 }
@@ -707,7 +707,7 @@ class AssistantViewModel(
             return MarketQuoteResolution(message = "مبلغ قیمت را بعد از «را» وارد کنید؛ نمونه: «قیمت عمده کالای لپ‌تاپ را ۲۵ میلیون تومان ثبت کن». هیچ قیمتی ثبت نشد.")
         }
         val stop = setOf("قیمت", "کالا", "کالای", "محصول", "را", "به", "مبلغ", "عمده", "خرده", "بازار", "تومان", "ثبت", "کن", "اضافه", "وارد", "ذخیره")
-        val tokens = productPart.split(Regex("[^\\\\p{L}\\\\p{N}]+")).filter { it.length > 1 && it !in stop }
+        val tokens = productPart.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 && it !in stop }
         if (tokens.isEmpty()) return MarketQuoteResolution(message = "نام کالا را دقیق وارد کنید. هیچ قیمتی ثبت نشد.")
         val products = marketAssistantManager.products().first()
         val matches = products.filter { product ->
