@@ -1353,10 +1353,13 @@ class AssistantViewModel(
         // Names and transaction details are useful; phone numbers and contact details are excluded.
         val matchedCustomerIds = matchedCustomerBalances.map { it.customer.id }.toSet()
         val customerNameById = customerBalances.associate { it.customer.id to it.customer.name }
-        val matchedCustomerLedger = accountingManager.getAllCustomerLedgerEntriesList()
-            .filter { it.customerId in matchedCustomerIds }
-            .sortedByDescending { it.date }.take(30)
-            .joinToString("\n") { entry ->
+        val matchedCustomerLedger = if (matchedCustomerIds.isEmpty()) {
+            "نام مشتری مشخصی در پرسش وجود ندارد."
+        } else {
+            accountingManager.getAllCustomerLedgerEntriesList()
+                .filter { it.customerId in matchedCustomerIds }
+                .sortedByDescending { it.date }.take(30)
+                .joinToString("\n") { entry ->
                 val typeLabel = when (entry.type) {
                     com.maliar.pro.database.CustomerLedgerType.CREDIT_SALE -> "فروش نسیه"
                     com.maliar.pro.database.CustomerLedgerType.PAYMENT -> "دریافت وجه"
@@ -1368,7 +1371,8 @@ class AssistantViewModel(
                     .take(120)
                     .ifBlank { "بدون شرح" }
                 "- ${customerNameById[entry.customerId] ?: "مشتری"}؛ $typeLabel؛ ${money(entry.amount)}؛ ${dateFormatter.format(java.util.Date(entry.date))}؛ شرح: $safeNote${entry.dueDate?.let { "؛ سررسید: ${dateFormatter.format(java.util.Date(it))}" } ?: ""}"
-            }.ifBlank { "برای مشتری منطبق، گردش حسابی در دفتر مشتریان پیدا نشد." }
+                }.ifBlank { "برای مشتری منطبق، گردش حسابی در دفتر مشتریان پیدا نشد." }
+        }
         val matchedInventory = inventoryItems.filter { relevant(it.name) }.take(12)
             .joinToString("\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
