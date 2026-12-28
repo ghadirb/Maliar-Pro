@@ -604,41 +604,44 @@ class AssistantViewModel(
         if (increase == decrease) return StockAdjustmentResolution(
             message = "جهت تغییر موجودی را روشن کنید؛ مثلاً «موجودی کالای لپ‌تاپ را ۳ عدد افزایش بده» یا «۲ عدد کاهش بده». هیچ تغییری انجام نشد."
         )
-        val amount = parsePersianAmount(normalized)
-        if (amount == null || !amount.isFinite() || amount <= 0.0) return StockAdjustmentResolution(
-            message = "تعداد تغییر موجودی را به‌صورت عدد مثبت وارد کنید؛ مثلاً «۳ عدد». هیچ تغییری انجام نشد."
-        )
         val productPart = when {
             normalized.contains("کالای") -> normalized.substringAfter("کالای").substringBefore(" را ").trim()
             normalized.contains("کالا") -> normalized.substringAfter("کالا").substringBefore(" را ").trim()
             normalized.contains("محصول") -> normalized.substringAfter("محصول").substringBefore(" را ").trim()
             else -> ""
         }
+        val quantityText = normalized.substringAfter(" را ", "")
+        val amount = parsePersianAmount(quantityText)
+        if (amount == null || !amount.isFinite() || amount <= 0.0) return StockAdjustmentResolution(
+            message = "تعداد تغییر موجودی را بعد از نام کالا و پیش از فعل افزایش/کاهش وارد کنید؛ مثلاً «موجودی کالای لپ‌تاپ را ۳ عدد افزایش بده». هیچ تغییری انجام نشد."
+        )
         val stop = setOf("موجودی", "کالا", "کالای", "محصول", "را", "به", "میزان", "تعداد", "عدد",
             "افزایش", "اضافه", "زیاد", "کاهش", "کم", "کمتر", "کن", "بده", "خارج", "از")
         val tokens = productPart.split(Regex("[^\\p{L}\\p{N}]+"))
             .filter { it.length > 1 && it !in stop }
         if (tokens.isEmpty()) return StockAdjustmentResolution(message = "نام کالا را دقیق وارد کنید؛ نمونه: «موجودی کالای لپ‌تاپ را ۳ عدد افزایش بده».")
         val inventory = businessManager.getInventory().first()
-        val matches = inventory.filter { item ->
-            val name = normalizeDeleteText(item.name)
-            tokens.all { name.contains(it) }
+        val catalog = marketAssistantManager.products().first()
+        val knownNames = (inventory.map { it.name } + catalog.map { it.name }).distinct()
+        val matches = knownNames.filter { name ->
+            val normalizedName = normalizeDeleteText(name)
+            tokens.all { normalizedName.contains(it) }
         }
         if (matches.size != 1) {
-            val detail = if (matches.isEmpty()) "کالای یکتایی در فهرست موجودی پیدا نشد." else
-                "چند کالا پیدا شد: " + matches.take(5).joinToString("، ") { it.name } + "."
+            val detail = if (matches.isEmpty()) "کالای یکتایی در فهرست کالاها پیدا نشد." else
+                "چند کالا پیدا شد: " + matches.take(5).joinToString("، ") + "."
             return StockAdjustmentResolution(message = detail + " نام دقیق‌تر را وارد کنید؛ هیچ تغییری انجام نشد.")
         }
-        val product = matches.single()
+        val productName = matches.single()
+        val currentQuantity = inventory.firstOrNull { it.name.equals(productName, ignoreCase = true) }?.quantity ?: 0.0
         val delta = if (increase) amount else -amount
-        val newQuantity = try {
-            com.maliar.pro.database.InventoryAdjustmentCalculator.apply(product.quantity, delta)
+        try {
+            com.maliar.pro.database.InventoryAdjustmentCalculator.apply(currentQuantity, delta)
         } catch (_: IllegalArgumentException) {
-            return StockAdjustmentResolution(message = "موجودی کالا برای این کاهش کافی نیست؛ موجودی فعلی ${product.quantity} است. هیچ تغییری انجام نشد.")
+            return StockAdjustmentResolution(message = "موجودی کالا برای این کاهش کافی نیست؛ موجودی فعلی $currentQuantity است. هیچ تغییری انجام نشد.")
         }
-        if (!newQuantity.isFinite()) return StockAdjustmentResolution(message = "مقدار نهایی موجودی معتبر نیست.")
         return StockAdjustmentResolution(
-            PendingStockAdjustment(product.name, product.quantity, delta), "آماده"
+            PendingStockAdjustment(productName, currentQuantity, delta), "آماده"
         )
     }
 
