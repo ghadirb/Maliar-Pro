@@ -214,7 +214,7 @@ class AssistantViewModel(
             statusTopics.any { normalized.contains(it) } &&
             explicitStatusActions.any { normalized.contains(it) }
         val asksQuestionOrAnalysis = listOf(
-            "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
+            "؟", "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
             "تحلیل", "گزارش", "مقایسه", "بیشترین", "کمترین", "وضعیت", "بررسی",
             "این ماه", "ماه جاری", "ماهانه", "برج", "در چه", "چه مقدار", "چه میزان"
         ).any { normalized.contains(it) }
@@ -859,7 +859,7 @@ class AssistantViewModel(
         // A number or an accounting topic is not enough to authorize a write.
         // Only a clearly worded action can proceed to the confirmation/execute path.
         // Questions such as «هزینه‌های برج ۱۱ چقدر بوده؟» always fall through.
-        if (asksQuestionOrAnalysis && !explicitWriteIntent) return null
+        if (asksQuestionOrAnalysis) return null
         if (!explicitWriteIntent) return null
 
         if (isEdit && isIncome != isExpense) {
