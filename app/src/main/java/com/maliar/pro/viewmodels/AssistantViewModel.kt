@@ -1414,7 +1414,10 @@ class AssistantViewModel(
         val matchedChecks = allChecks.filter { !it.isCashed && (relevant(it.issuer) || relevant(it.recipient)) }.take(12)
             .joinToString("\n") { "- صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ مبلغ ${money(it.amount)}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedCars = cars.filter { relevant(it.name) || relevant(it.brand) || relevant(it.model) }.take(10)
+        val matchedCars = cars.filter { car ->
+            relevant(car.name) || relevant(car.brand) || relevant(car.model) ||
+                carServices.any { it.carId == car.id && relevant(it.name) }
+        }.take(10)
             .joinToString("\n") { car ->
                 val services = carServices.filter { it.carId == car.id }
                 val serviceDetails = services.joinToString("؛ ") { service ->
