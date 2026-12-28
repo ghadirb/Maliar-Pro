@@ -515,6 +515,66 @@ class AssistantViewModel(
         return "✅ مبلغ «${target.title}» با تأیید شما از ${com.maliar.pro.utils.CurrencyFormatter.format(target.oldAmount, "")} به ${com.maliar.pro.utils.CurrencyFormatter.format(target.newAmount, "")} تومان تغییر کرد."
     }
 
+    private fun isCustomerProfileEditIntent(message: String): Boolean {
+        val normalized = normalizeDeleteText(message)
+        val edit = listOf("ویرایش", "تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن")
+            .any { normalized.contains(it) }
+        val field = listOf("نام", "شماره تماس", "تلفن", "توضیحات", "شرح").any { normalized.contains(it) }
+        return edit && normalized.contains("مشتری") && field
+    }
+
+    private suspend fun resolveCustomerProfileEdit(message: String): CustomerEditResolution {
+        val normalized = normalizeDeleteText(message)
+        val field = when {
+            normalized.contains("شماره تماس") || normalized.contains("تلفن") -> "phone"
+            normalized.contains("توضیحات") || normalized.contains("شرح") -> "description"
+            normalized.contains("نام") -> "name"
+            else -> return CustomerEditResolution(message = "فیلد مشتری را مشخص کنید: نام، شماره تماس یا توضیحات.")
+        }
+        val delimiter = normalized.lastIndexOf(" به ")
+        if (delimiter < 0) return CustomerEditResolution(message = "مقدار جدید را مشخص کنید؛ نمونه: نام مشتری احمدی را به محمدی تغییر بده.")
+        var newValue = normalized.substring(delimiter + 4).trim()
+        val endings = listOf("تغییر بده", "تغییر کن", "اصلاح کن", "به روز کن", "بروزرسانی کن")
+        for (ending in endings) if (newValue.endsWith(ending)) newValue = newValue.removeSuffix(ending).trim()
+        if (newValue.isBlank()) return CustomerEditResolution(message = "مقدار جدید خالی است.")
+        val customerPart = normalized.substringAfter("مشتری", "").substringBefore(" را ").trim()
+        val stop = setOf("نام", "شماره", "تماس", "تلفن", "توضیحات", "شرح", "را", "به", "مشتری", "ویرایش", "تغییر", "بده", "کن", "اصلاح")
+        val tokens = customerPart.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 && it !in stop }
+        if (tokens.isEmpty()) return CustomerEditResolution(message = "عنوان مشتری را دقیق بنویسید.")
+        val matches = customerManager.getAll().first().filter { customer ->
+            val name = normalizeDeleteText(customer.name)
+            tokens.all { name.contains(it) }
+        }
+        if (matches.size != 1) {
+            val detail = if (matches.isEmpty()) "مشتری یکتایی پیدا نشد." else
+                "چند مشتری پیدا شد: " + matches.take(5).joinToString("، ") { it.name } + "."
+            return CustomerEditResolution(message = detail + " نام دقیق‌تری وارد کنید. هیچ تغییری انجام نشد.")
+        }
+        val customer = matches.single()
+        val newName = if (field == "name") newValue else customer.name
+        val newPhone = if (field == "phone") newValue.filter { it.isDigit() || it == '+' || it == '-' || it == ' ' } else customer.phoneNumber
+        val newDescription = if (field == "description") newValue else customer.description
+        if (field == "phone" && newPhone.count { it.isDigit() } < 7)
+            return CustomerEditResolution(message = "شماره تماس معتبر نیست؛ حداقل ۷ رقم وارد کنید.")
+        val label = when (field) { "name" -> "نام"; "phone" -> "شماره تماس"; else -> "توضیحات" }
+        return CustomerEditResolution(PendingCustomerEdit(
+            customer.id, customer.name, customer.phoneNumber, customer.description,
+            newName, newPhone, newDescription, label, newValue
+        ), "آماده")
+    }
+
+    private suspend fun executeCustomerProfileEdit(target: PendingCustomerEdit): String {
+        val saved = customerManager.updateProfileIfUnchanged(
+            target.id, target.oldName, target.oldPhone, target.oldDescription,
+            target.newName, target.newPhone, target.newDescription
+        )
+        return if (saved) {
+            "مشخصات مشتری «" + target.oldName + "» با موفقیت به‌روزرسانی شد. سوابق مالی و گردش حساب او تغییر نکرد."
+        } else {
+            "مشخصات مشتری از زمان پیش‌نمایش تغییر کرده یا مشتری حذف شده است؛ عملیات لغو شد."
+        }
+    }
+
     private fun isAccountingEditIntent(message: String): Boolean {
         val normalized = normalizeDeleteText(message)
         val hasEditVerb = listOf(
