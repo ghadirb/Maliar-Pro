@@ -576,7 +576,13 @@ class AssistantViewModel(
                 if (accountingManager.getAllCustomerLedgerEntriesList().any { it.linkedIncomeId == item.id }) {
                     return "⚠️ این درآمد به حساب مشتری متصل است؛ برای حفظ مانده‌حساب، ویرایش انجام نشد."
                 }
-                accountingManager.updateIncome(item.copy(amount = target.newAmount))
+                val saved = accountingManager.updateIncomeIfUnchanged(
+                    item.copy(amount = target.newAmount),
+                    expectedAmount = target.oldAmount,
+                    expectedDescription = target.title,
+                    expectedDate = target.createdAt
+                )
+                if (!saved) return "⚠️ درآمد از زمان پیش‌نمایش تغییر کرده یا به سابقه وابسته‌ای متصل شده است؛ عملیات لغو شد."
             }
             DeleteKind.EXPENSE -> {
                 val item = accountingManager.getAllExpensesList().firstOrNull { it.id == target.id }
@@ -584,7 +590,13 @@ class AssistantViewModel(
                 if (item.description != target.title || item.amount != target.oldAmount || item.date != target.createdAt) {
                     return "⚠️ هزینه از زمان پیش‌نمایش تغییر کرده است؛ عملیات لغو شد."
                 }
-                accountingManager.updateExpense(item.copy(amount = target.newAmount))
+                val saved = accountingManager.updateExpenseIfUnchanged(
+                    item.copy(amount = target.newAmount),
+                    expectedAmount = target.oldAmount,
+                    expectedDescription = target.title,
+                    expectedDate = target.createdAt
+                )
+                if (!saved) return "⚠️ هزینه از زمان پیش‌نمایش تغییر کرده است؛ عملیات لغو شد."
             }
             else -> return "⚠️ این نوع اطلاعات در مسیر ویرایش تراکنش پشتیبانی نمی‌شود."
         }
