@@ -40,6 +40,8 @@ class AssistantViewModel(
     val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
     private val _isProcessing = MutableStateFlow(false)
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
+    // Pending natural-language writes are held in memory until the user explicitly confirms.
+    private var pendingWriteCommand: String? = null
 
     data class ChatMessage(val id: String, val text: String, val isUser: Boolean)
     data class QuickTransactionPreview(
@@ -88,28 +90,53 @@ class AssistantViewModel(
             _isProcessing.value = true
             _chatMessages.value = _chatMessages.value + ChatMessage(System.currentTimeMillis().toString(), message, true)
 
-            // Deterministic local execution FIRST: if this message is a recognizable
-            // accounting or reminder command, actually perform it against the real
-            // database/AlarmManager right here. Previously the AI model would just
-            // *claim* in its chat reply that it "recorded the income", because the
-            // online chat model has no way to call app functions - it was only ever
-            // describing data already in the system prompt, never writing anything.
-            val localActionResult = try {
-                tryExecuteLocalFinancialQuery(message)
-                    ?: tryExecuteAccountingCommand(message)
-                    ?: tryExecuteReminderCommand(message)
-                    ?: tryExecuteFinancialStatusCommand(message)
-            } catch (e: Exception) {
-                // Swallowing this silently used to mean any real bug here (a DB error, a
-                // threading issue, anything) looked identical to "not a command" - the
-                // message would fall through to the online chat model, which would then
-                // describe success in a reply while nothing was actually written anywhere.
-                // Logging it doesn't change the fallback behavior, but makes that failure
-                // mode visible in logcat instead of invisible.
-                android.util.Log.e("AssistantVM", "Local command execution failed for: $message", e)
-                null
+            // Never mutate accounting, reminders, assets, debts, or goals from a
+            // single natural-language message. First show a preview and wait for an
+            // explicit confirmation in the next message.
+            val pending = pendingWriteCommand
+            if (pending != null) {
+                val decision = message.trim().lowercase()
+                    .replace('ي', 'ی').replace('ك', 'ک')
+                if (decision in setOf("تأیید", "تایید", "بله", "بله ثبت کن", "اجرا کن", "انجام بده", "تأیید و ثبت")) {
+                    pendingWriteCommand = null
+                    val result = runLocalCommand(pending)
+                        ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
+                    _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), result, false)
+                    _isProcessing.value = false
+                    return@launch
+                }
+                if (decision in setOf("لغو", "انصراف", "نه", "بی‌خیال", "بیخیال")) {
+                    pendingWriteCommand = null
+                    _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), "درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", false)
+                    _isProcessing.value = false
+                    return@launch
+                }
+                _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), "یک عملیات در انتظار تأیید دارید. برای اجرای همان عملیات «تأیید» و برای لغو آن «لغو» را بفرستید. تا آن زمان هیچ تغییری انجام نمی‌شود.", false)
+                _isProcessing.value = false
+                return@launch
             }
 
+            if (isPotentialWriteCommand(message)) {
+                pendingWriteCommand = message
+                val amount = parsePersianAmount(message)
+                val kind = when {
+                    listOf("درآمد", "حقوق", "دریافت کردم", "دریافتی", "واریز شد", "واریز کردم", "فروش").any { message.contains(it) } -> "ثبت درآمد"
+                    listOf("هزینه", "خرج کردم", "خرج شد", "پرداخت کردم", "خریدم", "خرید کردم", "پرداختی").any { message.contains(it) } -> "ثبت هزینه"
+                    listOf("دارایی").any { message.contains(it) } -> "ثبت دارایی"
+                    listOf("بدهی", "بدهکارم", "بدهکار شدم", "بدهکار هستم").any { message.contains(it) } -> "ثبت بدهی"
+                    listOf("هدف مالی", "هدف پس‌انداز", "هدف پس انداز").any { message.contains(it) } -> "ثبت هدف مالی"
+                    else -> "تنظیم یادآوری"
+                }
+                val amountLine = amount?.takeIf { it > 0 }?.let {
+                    "\\nمبلغ تشخیص‌داده‌شده: ${com.maliar.pro.utils.CurrencyFormatter.format(it, "")} تومان"
+                } ?: ""
+                _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(),
+                    "پیش‌نمایش عملیات: $kind$amountLine\\nمتن درخواست: «${message.trim()}»\\nاگر اطلاعات درست است «تأیید» و اگر منصرف شده‌اید «لغو» را بفرستید. تا قبل از تأیید شما هیچ تغییری در برنامه انجام نمی‌شود.", false)
+                _isProcessing.value = false
+                return@launch
+            }
+
+            val localActionResult = runLocalCommand(message)
             if (localActionResult != null) {
                 _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), localActionResult, false)
                 _isProcessing.value = false
@@ -154,8 +181,80 @@ class AssistantViewModel(
         }
     }
 
+    private suspend fun runLocalCommand(message: String): String? = try {
+        tryExecuteLocalFinancialQuery(message)
+            ?: tryExecuteAccountingCommand(message)
+            ?: tryExecuteReminderCommand(message)
+            ?: tryExecuteFinancialStatusCommand(message)
+    } catch (e: Exception) {
+        android.util.Log.e("AssistantVM", "Local command execution failed for: $message", e)
+        "❌ اجرای عملیات انجام نشد: ${e.message ?: "خطای نامشخص"}"
+    }
+
+    private fun isPotentialWriteCommand(message: String): Boolean {
+        val hasAmount = (parsePersianAmount(message) ?: 0.0) > 0.0
+        val accountingKeywords = listOf("درآمد", "حقوق", "دریافت کردم", "دریافتی", "واریز شد", "واریز کردم", "فروش",
+            "هزینه", "خرج کردم", "خرج شد", "پرداخت کردم", "خریدم", "خرید کردم", "پرداختی")
+        val statusKeywords = listOf("دارایی", "بدهی", "بدهکارم", "بدهکار شدم", "بدهکار هستم",
+            "هدف مالی", "هدف پس‌انداز", "هدف پس انداز")
+        val reminderActionKeywords = listOf("یادم بنداز", "یادآوری کن", "بهم یادآوری کن", "یاداوری کن",
+            "یادآوری بذار", "یادآوری بگذار", "یه یادآوری", "یک یادآوری", "برام یادآوری",
+            "یادت باشه", "یادت بمونه", "یادم نره", "یادم باشه",
+            "الارم بذار", "الارم بگذار", "هشدار بذار", "هشدار بگذار", "ریمایندر بذار")
+        val reminderWithTime = (message.contains("یادآوری") || message.contains("بهم بگو")) &&
+            listOf("ساعت", "دقیقه", "فردا", "پس فردا", "پس‌فردا", "امروز", "هر ").any { message.contains(it) }
+        return (hasAmount && (accountingKeywords + statusKeywords).any { message.contains(it) }) ||
+            reminderActionKeywords.any { message.contains(it) } || reminderWithTime
+    }
+
     private suspend fun tryExecuteLocalFinancialQuery(message: String): String? {
         val text = message.trim()
+
+        // Deterministic financial analytics: compute figures from the app's own
+        // accounting queries rather than asking the language model to estimate them.
+        val normalized = text.lowercase().replace('ي', 'ی').replace('ك', 'ک')
+        val money = { value: Double -> com.maliar.pro.utils.CurrencyFormatter.format(value) }
+        val asksProfit = normalized.contains("سود") || normalized.contains("حاشیه سود") ||
+            normalized.contains("سودآوری") || normalized.contains("سود اوری")
+        val asksCashFlow = normalized.contains("جریان نقدی") || normalized.contains("جریان پول") ||
+            normalized.contains("تراز این ماه") || normalized.contains("وضعیت نقدینگی")
+        if (asksProfit) {
+            val totalProfit = accountingManager.getTotalProfit()
+            val periodProfit = accountingManager.getMonthlyProfit()
+            val productSales = accountingManager.getMonthlyProductSales()
+            val productCost = accountingManager.getMonthlyCostOfGoods()
+            val periodIncome = accountingManager.getMonthlyIncome()
+            val periodExpense = accountingManager.getMonthlyExpense()
+            val margin = if (productSales > 0.0) (periodProfit / productSales) * 100.0 else null
+            val marginText = margin?.let { String.format(java.util.Locale.US, "%.1f%%", it) }
+                ?: "به‌دلیل نبود فروش کالایی قابل محاسبه نیست"
+            return "گزارش سود بر اساس اطلاعات ثبت‌شده:\\n" +
+                "• سود کل ثبت‌شده از فروش: ${money(totalProfit)} تومان\\n" +
+                "• سود فروش در دوره جاری: ${money(periodProfit)} تومان\\n" +
+                "• فروش کالایی دوره جاری: ${money(productSales)} تومان\\n" +
+                "• بهای تمام‌شده کالای فروخته‌شده: ${money(productCost)} تومان\\n" +
+                "• حاشیه سود فروش کالایی در دوره جاری: $marginText\\n" +
+                "• درآمد کل دوره: ${money(periodIncome)} تومان؛ هزینه ثبت‌شده دوره: ${money(periodExpense)} تومان\\n" +
+                "توجه: سود فروش با تراز نقدی یکی نیست؛ تراز نقدی درآمد منهای هزینه ثبت‌شده است. ارقام بالا از داده‌های برنامه محاسبه شده‌اند."
+        }
+        if (asksCashFlow) {
+            val income = accountingManager.getMonthlyIncome()
+            val expense = accountingManager.getMonthlyExpense()
+            val balance = income - expense
+            val ratio = if (expense > 0.0) income / expense else null
+            val status = when {
+                balance > 0.0 -> "مثبت؛ درآمد ثبت‌شده از هزینه بیشتر است."
+                balance < 0.0 -> "منفی؛ هزینه ثبت‌شده از درآمد بیشتر است."
+                else -> "متعادل؛ درآمد و هزینه ثبت‌شده برابرند."
+            }
+            return "گزارش جریان نقدی دوره جاری:\\n" +
+                "• مجموع درآمد: ${money(income)} تومان\\n" +
+                "• مجموع هزینه: ${money(expense)} تومان\\n" +
+                "• خالص جریان ثبت‌شده: ${money(balance)} تومان\\n" +
+                "• نسبت درآمد به هزینه: ${ratio?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "قابل محاسبه نیست"}\\n" +
+                "• ارزیابی: $status\\n" +
+                "این گزارش بر اساس درآمدها و هزینه‌های ثبت‌شده در دوره مالی جاری است و جایگزین موجودی واقعی بانک یا صندوق نیست."
+        }
         val asksAnomaly = text.contains("\u063a\u06cc\u0631\u0639\u0627\u062f\u06cc") ||
             text.contains("\u063a\u06cc\u0631 \u0639\u0627\u062f\u06cc") || text.contains("\u0646\u0627\u0647\u0646\u062c\u0627\u0631")
         if (asksAnomaly) {
@@ -1006,10 +1105,12 @@ class AssistantViewModel(
                     put("role", "system")
                     put("content", systemPrompt)
                 })
-                put(JSONObject().apply {
-                    put("role", "user")
-                    put("content", message)
-                })
+                _chatMessages.value.takeLast(10).forEach { chatMessage ->
+                    put(JSONObject().apply {
+                        put("role", if (chatMessage.isUser) "user" else "assistant")
+                        put("content", chatMessage.text)
+                    })
+                }
             }
             com.maliar.pro.utils.AIBackendClient.chat(appContext, messages, maxTokens = 1500)
         } catch (e: Exception) {
@@ -1171,6 +1272,28 @@ class AssistantViewModel(
                 "- دسته: ${row.category.ifBlank { "عمومی" }}؛ شرح: ${row.description.ifBlank { "بدون شرح" }}؛ مبلغ: ${com.maliar.pro.utils.CurrencyFormatter.format(row.amount, "")} تومان"
             }.ifBlank { "داده‌ای ثبت نشده است." }
 
+        // Retrieve matching transactions from the full local history (not only the
+        // latest-period overview) when a question mentions a category or description.
+        val matchedHistoricalExpenses = accountingManager.getAllExpensesList()
+            .filter { relevant(it.category) || relevant(it.description) }
+            .sortedByDescending { it.date }.take(25)
+            .joinToString("\n") { row ->
+                "- هزینه: ${row.category.ifBlank { "عمومی" }}؛ ${row.description.ifBlank { "بدون شرح" }}؛ ${money(row.amount)}؛ ${dateFormatter.format(java.util.Date(row.date))}"
+            }.ifBlank { "هزینه منطبقی در سوابق پیدا نشد." }
+        val matchedHistoricalIncomes = accountingManager.getAllIncomesList()
+            .filter { relevant(it.category) || relevant(it.description) || relevant(it.productName) }
+            .sortedByDescending { it.date }.take(25)
+            .joinToString("\n") { row ->
+                "- درآمد: ${row.category.ifBlank { "عمومی" }}؛ ${row.description.ifBlank { row.productName.ifBlank { "بدون شرح" } }}؛ ${money(row.amount)}؛ ${dateFormatter.format(java.util.Date(row.date))}"
+            }.ifBlank { "درآمد منطبقی در سوابق پیدا نشد." }
+        val historicalFocusedContext = if (queryTokens.isEmpty()) "" else """
+            تراکنش‌های تاریخی منطبق با عبارت‌های سؤال (حداکثر ۲۵ مورد از هر نوع، جدیدترین ابتدا):
+            هزینه‌ها:
+            $matchedHistoricalExpenses
+            درآمدها:
+            $matchedHistoricalIncomes
+        """.trimIndent()
+
         return """
             شما یک دستیار هوشمند مالی و شخصی به نام "مالیار" هستید. فقط به خلاصه‌ای از داده‌های حسابداری و وضعیت مالی که در همین پیام آمده دسترسی دارید؛ به دیتابیس زنده یا همه اطلاعات گوشی دسترسی مستقیم ندارید.
             اطلاعات کاربر:
@@ -1187,6 +1310,7 @@ class AssistantViewModel(
             $recentExpenseRows
             - حداکثر ۱۲ درآمد اخیر دوره جاری:
             $recentIncomeRows
+            $historicalFocusedContext
             - یادآوری‌های فعال: ${activeReminders.size} عدد
             - چک‌های وصول نشده: ${uncashedChecks.size} عدد
             - اقساط فعال: ${activeInstallments.size} عدد
@@ -1224,6 +1348,8 @@ class AssistantViewModel(
             شما می‌توانید به سوالات مالی، برنامه‌ریزی، یادآوری و مشاوره پاسخ دهید و در صورت درخواست تحلیل یا خلاصه وضعیت، از اطلاعاتی که در همین پیام آمده استفاده کنید. اگر نرخ طلا/ارز در بالا موجود بود و کاربر درباره خرید طلا/سکه/ارز، حفظ ارزش پول یا تخصیص بودجه به دارایی پرسید، آن نرخ‌ها را در کنار بودجه و موجودی کاربر تحلیل کنید (مثلاً چند گرم طلا با موجودی فعلی قابل خرید است، یا نسبت پس‌انداز به نرخ روز). اگر نرخی در دسترس نبود، صراحتاً بگویید نرخ لحظه‌ای در دسترس نیست و تحلیل را فقط بر مبنای داده‌های ثبت‌شده در برنامه بدهید؛ هرگز عددی را حدس نزنید.
 
             نکته‌ی بسیار مهم: شما توانایی فنی نوشتن یا ذخیره کردن هیچ‌چیزی در دیتابیس برنامه را ندارید (نه یادآوری، نه هزینه/درآمد، نه دارایی/بدهی/هدف). اگر همین پیام کاربر به این مکالمه رسیده، یعنی سیستم داخلی برنامه آن را به‌عنوان یک دستور اجرایی (ثبت یادآوری/هزینه/درآمد/دارایی/بدهی/هدف) تشخیص نداده است. پس هرگز عباراتی مثل «ثبت شد»، «یادآوری تنظیم شد»، «ذخیره کردم» را به‌کار نبرید، چون واقعاً چیزی ذخیره نشده و کاربر را گمراه می‌کند. در عوض، اگر پیام کاربر به‌نظر یک درخواست ثبت/یادآوری است، از او بخواهید دقیق‌تر و ساده‌تر بنویسد (مثلاً «یادآوری کن فردا ساعت ۵ ...» یا «۵۰ هزار تومان هزینه»)، تا سیستم داخلی بتواند آن را تشخیص دهد.
+            در گفت‌وگوی چندمرحله‌ای، پیام‌های اخیر را به‌عنوان زمینه مکالمه در نظر بگیر. اگر کاربر گفت «همان مورد»، «ادامه بده» یا به پاسخ قبلی ارجاع داد، از تاریخچه مکالمه استفاده کن؛ اگر مرجع مبهم بود فقط یک سؤال روشن‌کننده بپرس.
+            در تحلیل‌ها، ابتدا دوره زمانی و تعریف شاخص را روشن کن؛ سود فروش را با جریان نقدی یا مانده حساب یکی نگیر. اعداد محاسبه‌شده از داده‌های محلی را از برآوردها جدا کن و فرمول یا مبنای مقایسه را کوتاه توضیح بده. اگر داده ناکافی است، محدودیت را صریح اعلام کن.
             لطفاً به زبان فارسی پاسخ دهید.
         """.trimIndent()
     }
@@ -1285,10 +1411,12 @@ class AssistantViewModel(
                         put("role", "system")
                         put("content", systemPrompt)
                     })
-                    put(JSONObject().apply {
-                        put("role", "user")
-                        put("content", message)
-                    })
+                    _chatMessages.value.takeLast(10).forEach { chatMessage ->
+                        put(JSONObject().apply {
+                            put("role", if (chatMessage.isUser) "user" else "assistant")
+                            put("content", chatMessage.text)
+                        })
+                    }
                 })
                 put("max_tokens", 1500)
                 put("temperature", 0.7)
@@ -1343,10 +1471,12 @@ class AssistantViewModel(
                         put("role", "system")
                         put("content", systemPrompt)
                     })
-                    put(JSONObject().apply {
-                        put("role", "user")
-                        put("content", message)
-                    })
+                    _chatMessages.value.takeLast(10).forEach { chatMessage ->
+                        put(JSONObject().apply {
+                            put("role", if (chatMessage.isUser) "user" else "assistant")
+                            put("content", chatMessage.text)
+                        })
+                    }
                 })
                 put("max_tokens", 500)
                 put("temperature", 0.7)
