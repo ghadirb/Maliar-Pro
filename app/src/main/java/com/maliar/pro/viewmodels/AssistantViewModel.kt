@@ -43,7 +43,25 @@ class AssistantViewModel(
     // Pending natural-language writes are held in memory until the user explicitly confirms.
     private var pendingWriteCommand: String? = null
 
-    data class ChatMessage(val id: String, val text: String, val isUser: Boolean)
+    enum class ResponseSource(val label: String, val metricKey: String) {
+        LOCAL("پاسخ بر اساس داده‌ها و محاسبات خود برنامه", "local"),
+        ONLINE("پاسخ مدل هوش مصنوعی آنلاین", "online"),
+        FALLBACK("پاسخ جایگزین؛ مدل آنلاین پاسخ نداد", "fallback"),
+        SYSTEM("پیام سیستمی برنامه", "system"),
+        UNKNOWN("", "unknown")
+    }
+
+    data class ChatMessage(
+        val id: String, val text: String, val isUser: Boolean,
+        val source: ResponseSource = ResponseSource.UNKNOWN
+    )
+
+    private fun appendAssistantMessage(text: String, source: ResponseSource) {
+        com.maliar.pro.utils.AssistantRoutingDiagnostics(appContext).record(source.metricKey)
+        _chatMessages.value = _chatMessages.value + ChatMessage(
+            (System.currentTimeMillis() + 1).toString(), text, false, source
+        )
+    }
     data class QuickTransactionPreview(
         val isIncome: Boolean,
         val amount: Double,
@@ -101,10 +119,9 @@ class AssistantViewModel(
             }
             val kind = if (preview.isIncome) "درآمد" else "هزینه"
             val balance = com.maliar.pro.utils.CurrencyFormatter.format(accountingManager.getBalance(), "")
-            _chatMessages.value = _chatMessages.value + ChatMessage(
-                (System.currentTimeMillis() + 1).toString(),
+            appendAssistantMessage(
                 "✅ $kind به مبلغ $formatted تومان ثبت شد.\n💰 موجودی جدید: $balance تومان",
-                false
+                ResponseSource.LOCAL
             )
         }
     }
@@ -125,17 +142,17 @@ class AssistantViewModel(
                     pendingWriteCommand = null
                     val result = runLocalCommand(pending)
                         ?: "⚠️ دستور قبلی دیگر قابل اجرا نبود؛ لطفاً آن را دوباره و دقیق‌تر وارد کنید."
-                    _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), result, false)
+                    appendAssistantMessage(result, ResponseSource.LOCAL)
                     _isProcessing.value = false
                     return@launch
                 }
                 if (decision in setOf("لغو", "انصراف", "نه", "بی‌خیال", "بیخیال")) {
                     pendingWriteCommand = null
-                    _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), "درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", false)
+                    appendAssistantMessage("درخواست ثبت/تغییر لغو شد؛ هیچ اطلاعاتی تغییر نکرد.", ResponseSource.SYSTEM)
                     _isProcessing.value = false
                     return@launch
                 }
-                _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), "یک عملیات در انتظار تأیید دارید. برای اجرای همان عملیات «تأیید» و برای لغو آن «لغو» را بفرستید. تا آن زمان هیچ تغییری انجام نمی‌شود.", false)
+                appendAssistantMessage("یک عملیات در انتظار تأیید دارید. برای اجرای همان عملیات «تأیید» و برای لغو آن «لغو» را بفرستید. تا آن زمان هیچ تغییری انجام نمی‌شود.", ResponseSource.SYSTEM)
                 _isProcessing.value = false
                 return@launch
             }
@@ -154,15 +171,17 @@ class AssistantViewModel(
                 val amountLine = amount?.takeIf { it > 0 }?.let {
                     "\nمبلغ تشخیص‌داده‌شده: ${com.maliar.pro.utils.CurrencyFormatter.format(it, "")} تومان"
                 } ?: ""
-                _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(),
-                    "پیش‌نمایش عملیات: $kind$amountLine\nمتن درخواست: «${message.trim()}»\nاگر اطلاعات درست است «تأیید» و اگر منصرف شده‌اید «لغو» را بفرستید. تا قبل از تأیید شما هیچ تغییری در برنامه انجام نمی‌شود.", false)
+                appendAssistantMessage(
+                    "پیش‌نمایش عملیات: $kind$amountLine\nمتن درخواست: «${message.trim()}»\nاگر اطلاعات درست است «تأیید» و اگر منصرف شده‌اید «لغو» را بفرستید. تا قبل از تأیید شما هیچ تغییری در برنامه انجام نمی‌شود.",
+                    ResponseSource.SYSTEM
+                )
                 _isProcessing.value = false
                 return@launch
             }
 
             val localActionResult = runLocalCommand(message)
             if (localActionResult != null) {
-                _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), localActionResult, false)
+                appendAssistantMessage(localActionResult, ResponseSource.LOCAL)
                 _isProcessing.value = false
                 return@launch
             }
@@ -175,41 +194,52 @@ class AssistantViewModel(
             // AIBackendClient - a server-side proxy that holds the real provider key in
             // Google Apps Script's Script Properties and never ships it in the APK. See
             // AutoProvisioningManager for why this replaced a local downloaded-key flow.
+            var responseSource = ResponseSource.ONLINE
             val response = try {
                 if (!com.maliar.pro.utils.SubscriptionManager.canUseAi(appContext)) {
-                    // Only the shared/free tier is metered (see SubscriptionManager) - anyone
-                    // with their own key or an active premium subscription never lands here.
+                    responseSource = ResponseSource.SYSTEM
                     com.maliar.pro.utils.SubscriptionManager.upgradeMessage(appContext)
                 } else {
                     val personalKeys = getActiveKeys()
                     val aiReply = if (personalKeys.isNotEmpty()) {
                         val gapgptResponse = callGapgptAI(message)
-                        gapgptResponse ?: callLiaraAI(message)
-                        ?: ("⚠️ اتصال به سرویس‌های هوش مصنوعی آنلاین برقرار نشد (شبکه یا کلید نامعتبر است).\n\n" + processCommand(message))
+                        if (gapgptResponse != null) gapgptResponse else {
+                            val liaraResponse = callLiaraAI(message)
+                            if (liaraResponse != null) liaraResponse else {
+                                responseSource = ResponseSource.FALLBACK
+                                "⚠️ اتصال به سرویس‌های هوش مصنوعی آنلاین برقرار نشد (شبکه یا کلید نامعتبر است).\n\n" + processCommand(message)
+                            }
+                        }
                     } else {
-                        callSharedProxyAI(message)
-                            ?: ("⚠️ اتصال به دستیار آنلاین برقرار نشد. اتصال اینترنت را بررسی کنید، یا از بخش تنظیمات → کلیدهای هوش مصنوعی، کلید شخصی خودتان را اضافه کنید.\n\n" + processCommand(message))
+                        val sharedResponse = callSharedProxyAI(message)
+                        if (sharedResponse != null) sharedResponse else {
+                            responseSource = ResponseSource.FALLBACK
+                            "⚠️ اتصال به دستیار آنلاین برقرار نشد. اتصال اینترنت را بررسی کنید، یا از بخش تنظیمات → کلیدهای هوش مصنوعی، کلید شخصی خودتان را اضافه کنید.\n\n" + processCommand(message)
+                        }
                     }
-                    // Only meters usage of the shared/free tier - SubscriptionManager itself
-                    // no-ops this for premium/personal-key users, so it's safe to call
-                    // unconditionally on every attempt that reaches this branch.
                     com.maliar.pro.utils.SubscriptionManager.recordAiUsage(appContext)
                     aiReply
                 }
             } catch (e: Exception) {
+                responseSource = ResponseSource.FALLBACK
                 "⚠️ خطا در ارتباط با دستیار آنلاین: ${e.message}\n\n" + processCommand(message)
             }
 
-            _chatMessages.value = _chatMessages.value + ChatMessage((System.currentTimeMillis() + 1).toString(), response, false)
+            appendAssistantMessage(response, responseSource)
             _isProcessing.value = false
         }
     }
 
     private suspend fun runLocalCommand(message: String): String? = try {
-        tryExecuteLocalFinancialQuery(message)
-            ?: tryExecuteAccountingCommand(message)
-            ?: tryExecuteReminderCommand(message)
-            ?: tryExecuteFinancialStatusCommand(message)
+        val normalized = message.trim().lowercase().replace('ي', 'ی').replace('ك', 'ک')
+        if (normalized in setOf("گزارش مسیر دستیار", "آمار مسیریابی دستیار", "وضعیت مسیریابی دستیار")) {
+            com.maliar.pro.utils.AssistantRoutingDiagnostics(appContext).summary()
+        } else {
+            tryExecuteLocalFinancialQuery(message)
+                ?: tryExecuteAccountingCommand(message)
+                ?: tryExecuteReminderCommand(message)
+                ?: tryExecuteFinancialStatusCommand(message)
+        }
     } catch (e: Exception) {
         android.util.Log.e("AssistantVM", "Local command execution failed", e)
         "❌ اجرای عملیات با خطا روبه‌رو شد. پیش از تکرار، نتیجه را در فهرست ثبت‌ها بررسی کنید."
