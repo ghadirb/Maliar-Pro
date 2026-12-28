@@ -274,6 +274,167 @@ class AssistantViewModel(
         }
     }
 
+    private fun isDeleteIntent(message: String): Boolean {
+        val normalized = message.trim().lowercase().replace('ي', 'ی').replace('ك', 'ک')
+        return listOf("حذف کن", "حذفش کن", "حذف کنید", "پاک کن", "پاکش کن", "بردار", "حذف شود")
+            .any { normalized.contains(it) }
+    }
+
+    private fun normalizeDeleteText(value: String): String =
+        normalizeDigits(value).trim().lowercase()
+            .replace('ي', 'ی').replace('ك', 'ک')
+            .replace(Regex("\\s+"), " ")
+
+    private suspend fun resolveDeleteTarget(message: String): DeleteResolution {
+        val normalized = normalizeDeleteText(message)
+        val kinds = listOf(
+            DeleteKind.INCOME to listOf("درآمد", "حقوق", "فروش", "دریافتی"),
+            DeleteKind.EXPENSE to listOf("هزینه", "خرج", "پرداخت", "خرید"),
+            DeleteKind.ASSET to listOf("دارایی"),
+            DeleteKind.DEBT to listOf("بدهی"),
+            DeleteKind.GOAL to listOf("هدف مالی", "هدف پس‌انداز", "هدف پس انداز", "هدف")
+        )
+        val matchedKinds = kinds.filter { (_, words) -> words.any { normalized.contains(it) } }
+        if (matchedKinds.size != 1) {
+            return DeleteResolution(message = "برای حذف، نوع مورد را دقیق مشخص کنید؛ مثلاً «آخرین هزینه را حذف کن»، «دارایی خانه را حذف کن» یا «هدف سفر را حذف کن». هیچ اطلاعاتی تغییر نکرد.")
+        }
+        val kind = matchedKinds.single().first
+
+        val candidates = when (kind) {
+            DeleteKind.INCOME -> accountingManager.getAllIncomesList().map {
+                PendingDelete(kind, it.id, it.description, it.amount, it.date)
+            }
+            DeleteKind.EXPENSE -> accountingManager.getAllExpensesList().map {
+                PendingDelete(kind, it.id, it.description, it.amount, it.date)
+            }
+            DeleteKind.ASSET -> financialManager.getAllAssetsList().map {
+                PendingDelete(kind, it.id, it.title, it.value, it.createdAt)
+            }
+            DeleteKind.DEBT -> financialManager.getAllDebtsList().map {
+                PendingDelete(kind, it.id, it.title, it.amount, it.createdAt)
+            }
+            DeleteKind.GOAL -> financialManager.getAllGoalsList().map {
+                PendingDelete(kind, it.id, it.title, it.targetAmount, it.createdAt)
+            }
+        }
+        if (candidates.isEmpty()) {
+            return DeleteResolution(message = "موردی از نوع «${kind.label}» برای حذف پیدا نشد؛ هیچ اطلاعاتی تغییر نکرد.")
+        }
+
+        val latestRequested = listOf("آخرین", "جدیدترین", "آخرین ثبت").any { normalized.contains(it) }
+        val stopWords = setOf(
+            "حذف", "حذفش", "کن", "کنید", "پاک", "پاکش", "بردار", "شود", "را", "رو",
+            "از", "در", "این", "آن", "یه", "یک", "مورد", "ثبت", "آخرین", "جدیدترین",
+            "مالی", "حسابداری", "هزینه", "خرج", "پرداخت", "خرید", "درآمد", "حقوق",
+            "فروش", "دریافتی", "دارایی", "بدهی", "هدف", "پس‌انداز", "پس", "انداز"
+        )
+        val queryTokens = normalized.split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.length > 1 && it !in stopWords }
+        val matches = if (latestRequested) {
+            listOfNotNull(candidates.maxByOrNull { it.createdAt })
+        } else {
+            if (queryTokens.isEmpty()) {
+                return DeleteResolution(message = "برای جلوگیری از حذف اشتباهی، یا «آخرین ${kind.label}» را مشخص کنید یا عنوان دقیق مورد را بنویسید. هیچ اطلاعاتی تغییر نکرد.")
+            }
+            candidates.filter { candidate ->
+                val title = normalizeDeleteText(candidate.title)
+                queryTokens.all { title.contains(it) }
+            }
+        }
+
+        if (matches.size != 1) {
+            if (matches.isEmpty()) {
+                return DeleteResolution(message = "مورد یکتایی با عنوان واردشده پیدا نشد. عنوان دقیق را بنویسید یا صریحاً بگویید «آخرین ${kind.label} را حذف کن». هیچ اطلاعاتی تغییر نکرد.")
+            }
+            val options = matches.take(4).joinToString("\\n") {
+                "• ${it.title.ifBlank { kind.label }} — ${com.maliar.pro.utils.CurrencyFormatter.format(it.amount, "")} تومان"
+            }
+            return DeleteResolution(message = "چند مورد با این مشخصات پیدا شد و نمی‌خواهم مورد اشتباهی حذف شود:\\n$options\\nلطفاً عنوان دقیق‌تری بنویسید. هیچ اطلاعاتی تغییر نکرد.")
+        }
+
+        val target = matches.single()
+        val blockReason = getDeleteBlockReason(target)
+        if (blockReason != null) return DeleteResolution(message = blockReason)
+        return DeleteResolution(
+            target = target,
+            message = "مورد برای حذف آماده است."
+        )
+    }
+
+    private suspend fun getDeleteBlockReason(target: PendingDelete): String? {
+        return when (target.kind) {
+            DeleteKind.INCOME -> {
+                if (accountingManager.getProductReturnsForSale(target.id).isNotEmpty()) {
+                    "این درآمد مربوط به فروشی است که برای آن مرجوعی ثبت شده؛ برای حفظ سوابق مرجوعی، حذف آن از دستیار مجاز نیست. از بخش فروش و مرجوعی‌ها بررسی کنید."
+                } else null
+            }
+            DeleteKind.ASSET -> {
+                val hasLinkedIncome = accountingManager.getAllIncomesList().any { it.accountId == target.id }
+                val hasLinkedExpense = accountingManager.getAllExpensesList().any { it.accountId == target.id }
+                if (hasLinkedIncome || hasLinkedExpense) {
+                    "این دارایی به ثبت‌های درآمد یا هزینه متصل است. برای جلوگیری از خراب شدن ارتباط حساب‌ها، ابتدا ثبت‌های وابسته را از بخش حسابداری به حساب دیگری منتقل کنید؛ سپس حذف کنید."
+                } else null
+            }
+            DeleteKind.DEBT -> {
+                val debt = financialManager.getAllDebtsList().firstOrNull { it.id == target.id }
+                if (debt?.isPaid == true) {
+                    "این بدهی تسویه‌شده است؛ حذف آن ممکن است سابقه تسویه و هزینه متناظر را مخدوش کند. از حذف آن از طریق دستیار جلوگیری شد."
+                } else null
+            }
+            else -> null
+        }
+    }
+
+    private suspend fun executePendingDelete(target: PendingDelete): String {
+        val current = when (target.kind) {
+            DeleteKind.INCOME -> accountingManager.getAllIncomesList().firstOrNull { it.id == target.id }?.let {
+                Triple(it.description, it.amount, it.date)
+            }
+            DeleteKind.EXPENSE -> accountingManager.getAllExpensesList().firstOrNull { it.id == target.id }?.let {
+                Triple(it.description, it.amount, it.date)
+            }
+            DeleteKind.ASSET -> financialManager.getAllAssetsList().firstOrNull { it.id == target.id }?.let {
+                Triple(it.title, it.value, it.createdAt)
+            }
+            DeleteKind.DEBT -> financialManager.getAllDebtsList().firstOrNull { it.id == target.id }?.let {
+                Triple(it.title, it.amount, it.createdAt)
+            }
+            DeleteKind.GOAL -> financialManager.getAllGoalsList().firstOrNull { it.id == target.id }?.let {
+                Triple(it.title, it.targetAmount, it.createdAt)
+            }
+        } ?: return "⚠️ این مورد دیگر در سوابق وجود ندارد؛ هیچ اطلاعاتی حذف نشد."
+
+        if (current.first != target.title || current.second != target.amount || current.third != target.createdAt) {
+            return "⚠️ اطلاعات این مورد از زمان نمایش پیش‌نمایش تغییر کرده است. برای جلوگیری از حذف اشتباهی، عملیات لغو شد؛ دوباره مورد را انتخاب کنید."
+        }
+        val blockReason = getDeleteBlockReason(target)
+        if (blockReason != null) return blockReason
+
+        when (target.kind) {
+            DeleteKind.INCOME -> {
+                val item = accountingManager.getAllIncomesList().firstOrNull { it.id == target.id } ?: return "⚠️ درآمد پیدا نشد؛ حذف انجام نشد."
+                accountingManager.deleteIncome(item)
+            }
+            DeleteKind.EXPENSE -> {
+                val item = accountingManager.getAllExpensesList().firstOrNull { it.id == target.id } ?: return "⚠️ هزینه پیدا نشد؛ حذف انجام نشد."
+                accountingManager.deleteExpense(item)
+            }
+            DeleteKind.ASSET -> {
+                val item = financialManager.getAllAssetsList().firstOrNull { it.id == target.id } ?: return "⚠️ دارایی پیدا نشد؛ حذف انجام نشد."
+                financialManager.deleteAsset(item)
+            }
+            DeleteKind.DEBT -> {
+                val item = financialManager.getAllDebtsList().firstOrNull { it.id == target.id } ?: return "⚠️ بدهی پیدا نشد؛ حذف انجام نشد."
+                financialManager.deleteDebt(item)
+            }
+            DeleteKind.GOAL -> {
+                val item = financialManager.getAllGoalsList().firstOrNull { it.id == target.id } ?: return "⚠️ هدف مالی پیدا نشد؛ حذف انجام نشد."
+                financialManager.deleteGoal(item)
+            }
+        }
+        return "✅ ${target.kind.label} «${target.title}» پس از تأیید شما حذف شد."
+    }
+
     private suspend fun runLocalCommand(message: String): String? = try {
         val normalized = message.trim().lowercase().replace('ي', 'ی').replace('ك', 'ک')
         if (normalized in setOf("گزارش مسیر دستیار", "آمار مسیریابی دستیار", "وضعیت مسیریابی دستیار")) {
