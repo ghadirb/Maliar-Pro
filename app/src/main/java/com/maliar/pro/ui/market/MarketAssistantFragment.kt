@@ -263,7 +263,7 @@ class MarketAssistantFragment : Fragment() {
     }
     private fun StringBuilder.appendPeriod(label: String, comparison: MarketPricePeriodComparison?) {
         if (comparison == null) {
-            append("$label: سابقه کافی در هر دو بازه وجود ندارد.\\n")
+            append("$label: سابقه کافی در هر دو بازه وجود ندارد.\n")
             return
         }
         val direction = when {
@@ -273,12 +273,12 @@ class MarketAssistantFragment : Fragment() {
         }
         val amount = com.maliar.pro.utils.CurrencyFormatter.format(kotlin.math.abs(comparison.change), "")
         val percent = String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(comparison.changePercent))
-        append("$label: $direction $amount تومان ($percent٪) · از ${comparison.previousQuote.price.toLong()} به ${comparison.currentQuote.price.toLong()} تومان\\n")
+        append("$label: $direction $amount تومان ($percent٪) · از ${comparison.previousQuote.price.toLong()} به ${comparison.currentQuote.price.toLong()} تومان\n")
     }
 
     private fun StringBuilder.appendProfitEstimate(estimate: MarketPriceProfitEstimate?) {
         if (estimate == null) {
-            append("حاشیه سود ناخالص تخمینی: برای محاسبه، سابقه خرید معتبر و قیمت خرده بازار لازم است.\\n")
+            append("حاشیه سود ناخالص تخمینی: برای محاسبه، سابقه خرید معتبر و قیمت خرده بازار لازم است.\n")
             return
         }
         val cost = com.maliar.pro.utils.CurrencyFormatter.format(estimate.weightedUnitCost, "")
@@ -287,8 +287,8 @@ class MarketAssistantFragment : Fragment() {
         val margin = String.format(java.util.Locale.US, "%.1f", estimate.grossMarginPercent)
         val note = if (estimate.grossProfitPerUnit >= 0.0) "فاصله مثبت" else "قیمت بازار پایین‌تر از بهای خرید"
         val outcome = if (estimate.grossProfitPerUnit < 0.0) "کسری" else "مازاد"
-        append("بهای خرید میانگین وزنی: $cost تومان · قیمت خرده بازار: $market تومان\\n")
-        append("حاشیه سود ناخالص تخمینی: $margin٪ · $note ($outcome $profit تومان به‌ازای هر واحد). این سود واقعی معامله نیست و هزینه‌های جانبی/قیمت فروش ثبت‌شده را لحاظ نمی‌کند.\\n")
+        append("بهای خرید میانگین وزنی: $cost تومان · قیمت خرده بازار: $market تومان\n")
+        append("حاشیه سود ناخالص تخمینی: $margin٪ · $note ($outcome $profit تومان به‌ازای هر واحد). این سود واقعی معامله نیست و هزینه‌های جانبی/قیمت فروش ثبت‌شده را لحاظ نمی‌کند.\n")
     }
 
     private fun StringBuilder.appendAnomaly(label: String, anomaly: MarketPriceAnomaly?) {
