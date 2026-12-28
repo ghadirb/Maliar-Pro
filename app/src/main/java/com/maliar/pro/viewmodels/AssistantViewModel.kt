@@ -329,7 +329,7 @@ class AssistantViewModel(
             "فروش", "دریافتی", "دارایی", "بدهی", "هدف", "پس‌انداز", "پس", "انداز"
         )
         val queryTokens = normalized.split(Regex("[^\\p{L}\\p{N}]+"))
-            .filter { it.length > 1 && it !in stopWords }
+            .filter { it.length > 1 && it.any { char -> char.isLetter() } && it !in stopWords }
         val matches = if (latestRequested) {
             listOfNotNull(candidates.maxByOrNull { it.createdAt })
         } else {
