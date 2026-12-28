@@ -43,6 +43,25 @@ class AssistantViewModel(
     // Pending natural-language writes are held in memory until the user explicitly confirms.
     private var pendingWriteCommand: String? = null
 
+    private enum class DeleteKind(val label: String) {
+        INCOME("درآمد"), EXPENSE("هزینه"), ASSET("دارایی"), DEBT("بدهی"), GOAL("هدف مالی")
+    }
+
+    private data class PendingDelete(
+        val kind: DeleteKind,
+        val id: Long,
+        val title: String,
+        val amount: Double,
+        val createdAt: Long
+    )
+
+    private data class DeleteResolution(
+        val target: PendingDelete? = null,
+        val message: String
+    )
+
+    private var pendingDeleteTarget: PendingDelete? = null
+
     enum class ResponseSource(val label: String, val metricKey: String) {
         LOCAL("پاسخ بر اساس داده‌ها و محاسبات خود برنامه", "local"),
         ONLINE("پاسخ مدل هوش مصنوعی آنلاین", "online"),
