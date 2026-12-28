@@ -196,7 +196,7 @@ class AssistantViewModel(
             .replace('ي', 'ی').replace('ك', 'ک')
         val hasAmount = (parsePersianAmount(normalized) ?: 0.0) > 0.0
         val explicitAccountingActions = listOf(
-            "ثبت کن", "هزینه ثبت کن", "درآمد ثبت کن",
+            "ثبت کن", "ثبت هزینه", "ثبت درآمد", "هزینه ثبت کن", "درآمد ثبت کن",
             "اضافه کن", "وارد کن", "ذخیره کن", "پرداخت کردم", "پرداخت شد",
             "خرج کردم", "خرج شد", "هزینه کردم", "خریدم", "خرید کردم",
             "دریافت کردم", "واریز کردم", "واریز شد", "حقوق گرفتم", "فروختم",
@@ -204,7 +204,7 @@ class AssistantViewModel(
         )
         val accountingTopics = listOf("درآمد", "حقوق", "دریافت", "واریز", "فروش",
             "هزینه", "خرج", "پرداخت", "خرید")
-        val explicitStatusActions = listOf("ثبت کن", "ثبت دارایی کن", "ثبت بدهی کن", "ثبت هدف کن",
+        val explicitStatusActions = listOf("ثبت کن", "ثبت دارایی", "ثبت بدهی", "ثبت هدف", "ثبت دارایی کن", "ثبت بدهی کن", "ثبت هدف کن",
             "اضافه کن", "وارد کن", "ذخیره کن")
         val statusTopics = listOf("دارایی", "بدهی", "بدهکار", "هدف مالی", "هدف پس‌انداز", "هدف پس انداز")
         val isAccountingWrite = hasAmount &&
@@ -943,11 +943,15 @@ class AssistantViewModel(
     private suspend fun tryExecuteFinancialStatusCommand(message: String): String? {
         val normalized = message.trim().lowercase()
             .replace('ي', 'ی').replace('ك', 'ک')
+        val asksQuestionOrAnalysis = listOf(
+            "؟", "چقدر", "چند", "کجا", "کدام", "کدوم", "چرا", "چطور", "چگونه",
+            "تحلیل", "گزارش", "مقایسه", "وضعیت", "بررسی", "این ماه", "ماه جاری", "برج"
+        ).any { normalized.contains(it) }
         val explicitCreateIntent = listOf(
-            "ثبت کن", "ثبت دارایی کن", "ثبت بدهی کن", "ثبت هدف کن",
+            "ثبت دارایی", "ثبت بدهی", "ثبت هدف", "ثبت کن",
             "اضافه کن", "وارد کن", "ذخیره کن"
         ).any { normalized.contains(it) }
-        if (!explicitCreateIntent) return null
+        if (!explicitCreateIntent || asksQuestionOrAnalysis) return null
 
         val amount = parsePersianAmount(message) ?: return null
         if (amount <= 0) return null
