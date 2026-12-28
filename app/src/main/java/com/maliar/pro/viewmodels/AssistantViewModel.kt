@@ -309,6 +309,13 @@ class AssistantViewModel(
                 return@launch
             }
 
+            if (MarketPriceTrendAssistant.isIntent(message)) {
+                val answer = MarketPriceTrendAssistant.answer(message, marketAssistantManager)
+                appendAssistantMessage(answer, ResponseSource.LOCAL)
+                _isProcessing.value = false
+                return@launch
+            }
+
             if (isProductProfileEditIntent(message)) {
                 val resolution = resolveProductProfileEdit(message)
                 val target = resolution.target
