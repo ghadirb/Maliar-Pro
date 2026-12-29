@@ -4,6 +4,8 @@
 
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- EXPERIMENT ONLY: requested after the user explicitly starts bank SMS import. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -65,6 +67,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MaliarPro"
         tools:targetApi="31">
+
+        <activity
+            android:name=".ui.sms.BankSmsImportActivity"
+            android:exported="false"
+            android:label="ورود پیامک بانکی"
+            android:theme="@style/Theme.MaliarPro" />
 
         <activity
             android:name=".MainActivity"
