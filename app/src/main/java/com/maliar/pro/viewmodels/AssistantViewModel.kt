@@ -2457,7 +2457,7 @@ class AssistantViewModel(
                     val history = customerManager.getLoyaltyTransactions(row.customer.id).first()
                         .sortedByDescending { it.createdAt }.take(8)
                     if (history.isNotEmpty()) {
-                        append("- ${row.customer.name}: موجودی ${customerLoyaltyPoints[row.customer.id] ?: 0} امتیاز\\n")
+                        append("- ${row.customer.name}: موجودی ${customerLoyaltyPoints[row.customer.id] ?: 0} امتیاز\n")
                         history.forEach { item ->
                             val label = when (item.type) {
                                 com.maliar.pro.database.LoyaltyTransactionType.EARN -> "کسب امتیاز"
@@ -2465,7 +2465,7 @@ class AssistantViewModel(
                                 com.maliar.pro.database.LoyaltyTransactionType.SALE_VOID_REVERSAL -> "ابطال امتیاز فروش"
                                 com.maliar.pro.database.LoyaltyTransactionType.REDEEM -> "استفاده از پاداش"
                             }
-                            append("  • ${label}: ${item.pointsDelta} امتیاز؛ ${item.note.take(100)}\\n")
+                            append("  • ${label}: ${item.pointsDelta} امتیاز؛ ${item.note.take(100)}\n")
                         }
                     }
                 }
