@@ -2357,22 +2357,22 @@ class AssistantViewModel(
             val services = carServices.filter { it.carId == car.id }
             "- ${car.name} ${car.brand} ${car.model}: کیلومتر ${car.currentOdometerKm}؛ سرویس‌های قابل پیگیری: ${services.joinToString("، ") { it.name }}"
         }.ifBlank { "خودرویی ثبت نشده است." }
-        val accountSection = allAssets.filter {
+        val accountSection = if (allowAssetContext) allAssets.filter {
             it.type == com.maliar.pro.database.AssetType.CASH ||
                 it.type == com.maliar.pro.database.AssetType.BANK_ACCOUNT ||
                 it.type == com.maliar.pro.database.AssetType.DEPOSIT
         }.take(30).joinToString("\n") {
             "- ${it.title}: مانده ${money(it.value)}؛ نوع ${it.type}؛ کاربرد ${it.purpose}"
-        }.ifBlank { "حساب نقدی یا بانکی ثبت نشده است." }
-        val budgetSection = currentBudgets.filter { it.isEnabled }.joinToString("\n") { budget ->
+        }.ifBlank { "حساب نقدی یا بانکی ثبت نشده است." } else "دسترسی دستیار به حساب‌ها در تنظیمات خاموش است."
+        val budgetSection = if (allowAccountingContext) currentBudgets.filter { it.isEnabled }.joinToString("\n") { budget ->
             val spent = budgetExpenses.filter { it.category.trim().equals(budget.category.trim(), ignoreCase = true) }.sumOf { it.amount }
             val ratio = if (budget.amount > 0.0) (spent / budget.amount * 100).toInt() else 0
             "- ${budget.category}: سقف ${money(budget.amount)}؛ مصرف ${money(spent)}؛ باقی‌مانده ${money(budget.amount - spent)}؛ مصرف ${ratio}٪"
-        }.ifBlank { "برای ماه شمسی جاری بودجه فعالی ثبت نشده است." }
-        val periodicPaymentSection = periodicPayments.filter { it.isActive }.sortedBy { it.nextPaymentAt }.take(30).joinToString("\n") {
+        }.ifBlank { "برای ماه شمسی جاری بودجه فعالی ثبت نشده است." } else "دسترسی دستیار به بودجه‌ها در تنظیمات خاموش است."
+        val periodicPaymentSection = if (allowAccountingContext) periodicPayments.filter { it.isActive }.sortedBy { it.nextPaymentAt }.take(30).joinToString("\n") {
             "- ${it.title}: ${money(it.amount)}؛ دسته ${it.category}؛ دوره هر ${it.periodDays} روز؛ سررسید بعدی ${dateFormatter.format(java.util.Date(it.nextPaymentAt))}"
-        }.ifBlank { "پرداخت دوره‌ای فعالی ثبت نشده است." }
-        val goldPortfolioSection = com.maliar.pro.database.GoldAssetKind.values().mapNotNull { kind ->
+        }.ifBlank { "پرداخت دوره‌ای فعالی ثبت نشده است." } else "دسترسی دستیار به پرداخت‌های دوره‌ای در تنظیمات خاموش است."
+        val goldPortfolioSection = if (allowAssetContext) com.maliar.pro.database.GoldAssetKind.values().mapNotNull { kind ->
             val rows = goldTransactions.filter { it.kind == kind }.sortedBy { it.date }
             var quantity = 0.0
             var invested = 0.0
@@ -2389,11 +2389,13 @@ class AssistantViewModel(
             if (quantity > 0.000001) {
                 "- ${kind.label}: مقدار ${quantity}؛ بهای تمام‌شده باقی‌مانده ${money(invested.coerceAtLeast(0.0))}؛ میانگین خرید ${money(if (quantity > 0.0) invested.coerceAtLeast(0.0) / quantity else 0.0)}"
             } else null
-        }.joinToString("\n").ifBlank { "موجودی فعالی در کیف طلا ثبت نشده است." }
-        val foodPriceSection = userFoodPrices.sortedByDescending { it.updatedAt }.take(25).joinToString("\n") {
+        }.joinToString("\n").ifBlank { "موجودی فعالی در کیف طلا ثبت نشده است." } else "دسترسی دستیار به دارایی‌های طلا در تنظیمات خاموش است."
+        val foodPriceSection = if (allowMealContext) userFoodPrices.sortedByDescending { it.updatedAt }.take(25).joinToString("\n") {
             "- ${it.name}: ${money(it.pricePerUnit)} ${it.unitLabel}"
-        }.ifBlank { "قیمت دستی مواد غذایی ثبت نشده است." }
-        val mealPlanSection = if (latestMealPlan == null) {
+        }.ifBlank { "قیمت دستی مواد غذایی ثبت نشده است." } else "دسترسی دستیار به اطلاعات غذایی در تنظیمات خاموش است."
+        val mealPlanSection = if (!allowMealContext) {
+            "دسترسی دستیار به برنامه غذایی در تنظیمات خاموش است."
+        } else if (latestMealPlan == null) {
             "برنامه غذایی ذخیره‌شده‌ای وجود ندارد."
         } else {
             val estimatedTotal = latestMealEntries.sumOf { it.estimatedCost }
@@ -2401,7 +2403,10 @@ class AssistantViewModel(
                 latestMealEntries.take(21).joinToString("\n") { "- روز ${it.dayOfWeek + 1}، ${it.mealType}: ${it.recipeName}؛ ${money(it.estimatedCost)}" }
         }
         val financialPreferencesSection = financialPreferences?.let {
-            "هدف صندوق اضطراری: ${money(it.emergencyFundTarget)}؛ هدف پس‌انداز ماهانه: ${money(it.monthlySavingGoal)}؛ " +
+            "دسترسی حسابداری: ${if (it.aiAccessAccounting) "مجاز" else "خاموش"}؛ " +
+                "استفاده از دارایی‌ها: ${if (it.aiUseAssets) "مجاز" else "خاموش"}؛ " +
+                "استفاده از اهداف: ${if (it.aiUseGoals) "مجاز" else "خاموش"}؛ " +
+                "هدف صندوق اضطراری: ${money(it.emergencyFundTarget)}؛ هدف پس‌انداز ماهانه: ${money(it.monthlySavingGoal)}؛ " +
                 "پیشنهاد سرمایه‌گذاری: ${if (it.aiShowInvestmentSuggestions) "مجاز" else "خاموش"}؛ " +
                 "پیشنهاد پس‌انداز: ${if (it.aiShowSavingSuggestions) "مجاز" else "خاموش"}؛ " +
                 "پیشنهاد خرید: ${if (it.aiShowPurchaseSuggestions) "مجاز" else "خاموش"}؛ " +
