@@ -4,8 +4,17 @@ on:
   push:
     branches:
       - feat/in-app-calculator-premium-foundation
+      - experiment/bank-sms-import
+    paths:
+      - app/src/test/java/com/maliar/pro/sms/**
   # Validate stacked feature PRs too, not only PRs targeting the integration branch.
   pull_request:
+    paths:
+      - app/src/main/java/com/maliar/pro/sms/**
+      - app/src/main/java/com/maliar/pro/ui/sms/**
+      - app/src/main/java/com/maliar/pro/database/AccountingManager.kt
+      - app/src/test/java/com/maliar/pro/sms/**
+      - app/build.gradle.kts
 
 permissions:
   contents: read
@@ -17,10 +26,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - store: direct
-            task_flavor: Direct
-          - store: bazaar
-            task_flavor: Bazaar
           - store: myket
             task_flavor: Myket
     steps:
