@@ -65,6 +65,7 @@ class BankSmsImportActivity : AppCompatActivity() {
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
     private lateinit var dynamicContent: LinearLayout
+    private lateinit var pastedMessageInput: EditText
     private var accounts: List<Asset> = emptyList()
     private var candidateControls: CandidateControls? = null
     private var currentFingerprint: String = ""
@@ -111,6 +112,32 @@ class BankSmsImportActivity : AppCompatActivity() {
             setOnClickListener { showSharingGuide() }
         })
 
+        content.addView(TextView(this).apply {
+            text = "اگر برنامه پیامک گزینه اشتراک‌گذاری ندارد، متن پیام را کپی و اینجا وارد کنید:"
+            textSize = 13f
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        pastedMessageInput = EditText(this).apply {
+            hint = "متن پیامک بانکی را اینجا جای‌گذاری کنید"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            maxLines = 7
+            gravity = Gravity.TOP or Gravity.RIGHT
+            setTextIsSelectable(true)
+        }
+        content.addView(pastedMessageInput)
+        content.addView(Button(this).apply {
+            text = "تحلیل پیام کپی‌شده"
+            setOnClickListener {
+                val body = pastedMessageInput.text?.toString()?.trim().orEmpty()
+                if (body.isBlank()) {
+                    Toast.makeText(this@BankSmsImportActivity, "ابتدا متن پیامک را جای‌گذاری کنید.", Toast.LENGTH_SHORT).show()
+                } else {
+                    processMessage("", body)
+                }
+            }
+        })
+
         dynamicContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -124,7 +151,7 @@ class BankSmsImportActivity : AppCompatActivity() {
             return
         }
         if (incoming?.action != Intent.ACTION_SEND || incoming.type?.startsWith("text/") != true) {
-            status.text = "هنوز پیامکی دریافت نشده است. راهنمای بالا را ببینید و یک پیام را از برنامه پیامک با مالیار به اشتراک بگذارید."
+            status.text = "پیامی دریافت نشده است. می‌توانید یک پیام را Share کنید یا متن آن را در کادر پایین جای‌گذاری کنید."
             return
         }
 
@@ -140,14 +167,23 @@ class BankSmsImportActivity : AppCompatActivity() {
 
         val subject = incoming.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
         val extracted = extractSenderAndBody(shared)
-        currentSender = subject.ifBlank { extracted.first }
-        currentBody = extracted.second.ifBlank { shared }
+        processMessage(subject.ifBlank { extracted.first }, extracted.second.ifBlank { shared })
+    }
+
+    private fun processMessage(sender: String, body: String) {
+        if (!isFeatureEnabled()) {
+            status.text = "ورود دستی پیامک بانکی در تنظیمات مالیار خاموش است. ابتدا آن را فعال کنید."
+            return
+        }
+        currentSender = sender.trim()
+        currentBody = body.take(MAX_SHARED_TEXT_LENGTH).trim()
         if (currentBody.isBlank()) {
-            status.text = "متن پیامک قابل استفاده نبود. لطفاً پیام را دوباره به اشتراک بگذارید."
+            status.text = "متن پیامک خالی است."
             return
         }
 
         status.text = "پیام انتخاب‌شده فقط روی همین گوشی بررسی می‌شود..."
+        dynamicContent.removeAllViews()
         lifecycleScope.launch {
             accounts = withContext(Dispatchers.IO) {
                 runCatching { FinancialStatusManager(applicationContext).getAllAssetsList() }
