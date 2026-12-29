@@ -50,7 +50,15 @@ class CustomerLedgerFragment : Fragment() {
         if (uri != null && data != null) {
             viewLifecycleOwner.lifecycleScope.launch {
                 runCatching { CustomerInvoicePdfExporter.write(requireContext(), uri, data) }
-                    .onSuccess { android.widget.Toast.makeText(requireContext(), "فایل PDF آماده شد.", android.widget.Toast.LENGTH_SHORT).show() }
+                    .onSuccess {
+                        android.widget.Toast.makeText(requireContext(), "فایل PDF آماده شد.", android.widget.Toast.LENGTH_SHORT).show()
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/pdf"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(shareIntent, "اشتراک‌گذاری PDF"))
+                    }
                     .onFailure { android.widget.Toast.makeText(requireContext(), it.message ?: "ساخت PDF انجام نشد.", android.widget.Toast.LENGTH_LONG).show() }
             }
         }
