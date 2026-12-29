@@ -19,6 +19,9 @@ object BankSmsParser {
         Regex("""مبلغ\s*[:：]?\s*([0-9][0-9,٬،.]*)"""),
         Regex("""(?:واریز|برداشت|خرید|انتقال\s*وجه)[^0-9]{0,24}([0-9][0-9,٬،.]*)""")
     )
+    // Some bank SMS gateways (including the tested Vipaad format) put a signed
+    // amount on its own line and the post-transaction balance on another line.
+    private val signedAmountPattern = Regex("""(?m)^\s*([+-])\s*([0-9][0-9,٬،.]*)\s*$""")
 
     // These are telecom, billing, recharge, or service senders—not bank senders.
     private val excludedSenderTokens = listOf(
@@ -56,21 +59,36 @@ object BankSmsParser {
 
         val hasIncome = incomeWords.any { lower.contains(it) }
         val hasExpense = expenseWords.any { lower.contains(it) }
-        if (!hasIncome && !hasExpense) return null
-        if (bankContextWords.none { lower.contains(it) }) return null
+        val signedAmount = signedAmountPattern.find(lower)
+        val signedFormatHasBalance = signedAmount != null &&
+            Regex("""مانده\s*[:：]?""").containsMatchIn(lower)
 
-        val amountText = amountPatterns.firstNotNullOfOrNull { pattern ->
-            pattern.find(lower)?.groupValues?.getOrNull(1)
-        } ?: return null
+        val amountText: String
+        val direction: ParsedBankSms.Direction
+        if (signedFormatHasBalance) {
+            // Accept the signed-line format only alongside a balance field;
+            // this avoids interpreting arbitrary signed numbers as transactions.
+            amountText = signedAmount!!.groupValues[2]
+            direction = when (signedAmount.groupValues[1]) {
+                "+" -> ParsedBankSms.Direction.INCOME
+                "-" -> ParsedBankSms.Direction.EXPENSE
+                else -> return null
+            }
+        } else {
+            if (!hasIncome && !hasExpense) return null
+            if (bankContextWords.none { lower.contains(it) }) return null
+            amountText = amountPatterns.firstNotNullOfOrNull { pattern ->
+                pattern.find(lower)?.groupValues?.getOrNull(1)
+            } ?: return null
+            direction = when {
+                hasIncome && !hasExpense -> ParsedBankSms.Direction.INCOME
+                hasExpense && !hasIncome -> ParsedBankSms.Direction.EXPENSE
+                // Ambiguous messages containing both directions are not imported.
+                else -> return null
+            }
+        }
         val amount = amountText.filter { it.isDigit() }.toLongOrNull() ?: return null
         if (amount <= 0L) return null
-
-        val direction = when {
-            hasIncome && !hasExpense -> ParsedBankSms.Direction.INCOME
-            hasExpense && !hasIncome -> ParsedBankSms.Direction.EXPENSE
-            // Ambiguous messages containing both directions are not imported.
-            else -> return null
-        }
         return ParsedBankSms(senderText, amount, direction, timestamp)
     }
 
