@@ -2279,7 +2279,8 @@ class AssistantViewModel(
 
         // Read-only snapshots from the app's real modules. The online model receives
         // bounded summaries, never direct database access or mutation tools.
-        val customerBalances = com.maliar.pro.database.CustomerManager(appContext).getBalancesList()
+        val customerManager = com.maliar.pro.database.CustomerManager(appContext)
+        val customerBalances = customerManager.getBalancesList()
         val inventoryItems = com.maliar.pro.database.BusinessManager(appContext).getInventory().first()
         val businessTransactions = com.maliar.pro.database.BusinessManager(appContext).getTransactions().first()
         val allAssets = financialManager.getAllAssetsList()
@@ -2293,10 +2294,28 @@ class AssistantViewModel(
         val debtors = debtorManager.getAllDebtors().first()
         val cars = com.maliar.pro.database.CarManager(appContext).getAllCarsList()
         val carServices = com.maliar.pro.database.CarManager(appContext).getAllServiceItemsList()
+        val periodicPayments = com.maliar.pro.database.PeriodicPaymentManager(appContext).getAllList()
+        val (jalaliYear, jalaliMonth, _) = com.maliar.pro.utils.PersianCalendarHelper.getCurrentJalaliDate()
+        val currentBudgets = com.maliar.pro.database.BudgetManager(appContext).getForMonthList(jalaliYear, jalaliMonth)
+        val budgetStart = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(jalaliYear, jalaliMonth, 1)
+        val (nextBudgetYear, nextBudgetMonth) = if (jalaliMonth == 12) (jalaliYear + 1) to 1 else jalaliYear to (jalaliMonth + 1)
+        val budgetEnd = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(nextBudgetYear, nextBudgetMonth, 1)
+        val budgetExpenses = accountingManager.getAllExpensesList().filter { it.date >= budgetStart && it.date < budgetEnd }
+        val goldTransactions = com.maliar.pro.database.GoldPortfolioManager(appContext).transactions().first()
+        val userFoodPrices = com.maliar.pro.database.FoodPriceManager(appContext).getAll().first()
+        val mealPlanManager = com.maliar.pro.database.MealPlanManager(appContext)
+        val latestMealPlan = mealPlanManager.getLatestPlan().first()
+        val latestMealEntries = latestMealPlan?.let { mealPlanManager.getEntries(it.id).first() }.orEmpty()
+        val financialPreferences = financialManager.getPreferences()
         val dateFormatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
         val money: (Double) -> String = { com.maliar.pro.utils.CurrencyFormatter.format(it, "") + " تومان" }
-        val customerSection = customerBalances.sortedByDescending { it.balance }.take(30).joinToString("\n") {
-            "- ${it.customer.name}: مانده طلب ${money(it.balance)}؛ کل فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}؛ آخرین فعالیت ${it.lastTransactionAt?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "ندارد"}"
+        val topCustomerBalances = customerBalances.sortedByDescending { it.balance }.take(30)
+        val customerLoyaltyPoints = mutableMapOf<Long, Int>()
+        for (row in topCustomerBalances) {
+            customerLoyaltyPoints[row.customer.id] = customerManager.getLoyaltyPoints(row.customer.id)
+        }
+        val customerSection = topCustomerBalances.joinToString("\n") {
+            "- ${it.customer.name}: مانده طلب ${money(it.balance)}؛ کل فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}؛ امتیاز وفاداری ${customerLoyaltyPoints[it.customer.id] ?: 0}؛ آخرین فعالیت ${it.lastTransactionAt?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "ندارد"}"
         }.ifBlank { "مشتری ثبت نشده است." }
         val inventorySection = inventoryItems.sortedByDescending { it.quantity * it.averageUnitCost }.take(40).joinToString("\n") {
             "- ${it.name}: موجودی ${it.quantity}؛ میانگین بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}؛ حداقل موجودی ${it.minimumStock}"
@@ -2332,6 +2351,56 @@ class AssistantViewModel(
             val services = carServices.filter { it.carId == car.id }
             "- ${car.name} ${car.brand} ${car.model}: کیلومتر ${car.currentOdometerKm}؛ سرویس‌های قابل پیگیری: ${services.joinToString("، ") { it.name }}"
         }.ifBlank { "خودرویی ثبت نشده است." }
+        val accountSection = allAssets.filter {
+            it.type == com.maliar.pro.database.AssetType.CASH ||
+                it.type == com.maliar.pro.database.AssetType.BANK_ACCOUNT ||
+                it.type == com.maliar.pro.database.AssetType.DEPOSIT
+        }.take(30).joinToString("\n") {
+            "- ${it.title}: مانده ${money(it.value)}؛ نوع ${it.type}؛ کاربرد ${it.purpose}"
+        }.ifBlank { "حساب نقدی یا بانکی ثبت نشده است." }
+        val budgetSection = currentBudgets.filter { it.isEnabled }.joinToString("\n") { budget ->
+            val spent = budgetExpenses.filter { it.category.trim().equals(budget.category.trim(), ignoreCase = true) }.sumOf { it.amount }
+            val ratio = if (budget.amount > 0.0) (spent / budget.amount * 100).toInt() else 0
+            "- ${budget.category}: سقف ${money(budget.amount)}؛ مصرف ${money(spent)}؛ باقی‌مانده ${money(budget.amount - spent)}؛ مصرف ${ratio}٪"
+        }.ifBlank { "برای ماه شمسی جاری بودجه فعالی ثبت نشده است." }
+        val periodicPaymentSection = periodicPayments.filter { it.isActive }.sortedBy { it.nextPaymentAt }.take(30).joinToString("\n") {
+            "- ${it.title}: ${money(it.amount)}؛ دسته ${it.category}؛ دوره هر ${it.periodDays} روز؛ سررسید بعدی ${dateFormatter.format(java.util.Date(it.nextPaymentAt))}"
+        }.ifBlank { "پرداخت دوره‌ای فعالی ثبت نشده است." }
+        val goldPortfolioSection = com.maliar.pro.database.GoldAssetKind.values().mapNotNull { kind ->
+            val rows = goldTransactions.filter { it.kind == kind }.sortedBy { it.date }
+            var quantity = 0.0
+            var invested = 0.0
+            rows.forEach { transaction ->
+                if (transaction.type == com.maliar.pro.database.GoldTransactionType.BUY) {
+                    quantity += transaction.quantity
+                    invested += transaction.quantity * transaction.unitPrice + transaction.fee
+                } else if (quantity > 0.0) {
+                    val sold = transaction.quantity.coerceAtMost(quantity)
+                    invested -= invested / quantity * sold
+                    quantity -= sold
+                }
+            }
+            if (quantity > 0.000001) {
+                "- ${kind.label}: مقدار ${quantity}؛ بهای تمام‌شده باقی‌مانده ${money(invested.coerceAtLeast(0.0))}؛ میانگین خرید ${money(if (quantity > 0.0) invested.coerceAtLeast(0.0) / quantity else 0.0)}"
+            } else null
+        }.joinToString("\n").ifBlank { "موجودی فعالی در کیف طلا ثبت نشده است." }
+        val foodPriceSection = userFoodPrices.sortedByDescending { it.updatedAt }.take(25).joinToString("\n") {
+            "- ${it.name}: ${money(it.pricePerUnit)} ${it.unitLabel}"
+        }.ifBlank { "قیمت دستی مواد غذایی ثبت نشده است." }
+        val mealPlanSection = if (latestMealPlan == null) {
+            "برنامه غذایی ذخیره‌شده‌ای وجود ندارد."
+        } else {
+            val estimatedTotal = latestMealEntries.sumOf { it.estimatedCost }
+            "بودجه برنامه: ${money(latestMealPlan.budget)}؛ هزینه برآوردی: ${money(estimatedTotal)}؛ وعده‌ها:\n" +
+                latestMealEntries.take(21).joinToString("\n") { "- روز ${it.dayOfWeek + 1}، ${it.mealType}: ${it.recipeName}؛ ${money(it.estimatedCost)}" }
+        }
+        val financialPreferencesSection = financialPreferences?.let {
+            "هدف صندوق اضطراری: ${money(it.emergencyFundTarget)}؛ هدف پس‌انداز ماهانه: ${money(it.monthlySavingGoal)}؛ " +
+                "پیشنهاد سرمایه‌گذاری: ${if (it.aiShowInvestmentSuggestions) "مجاز" else "خاموش"}؛ " +
+                "پیشنهاد پس‌انداز: ${if (it.aiShowSavingSuggestions) "مجاز" else "خاموش"}؛ " +
+                "پیشنهاد خرید: ${if (it.aiShowPurchaseSuggestions) "مجاز" else "خاموش"}؛ " +
+                "پیشنهاد غذایی: ${if (it.aiShowMealSuggestions) "مجاز" else "خاموش"}"
+        } ?: "ترجیحات مالی جداگانه‌ای ثبت نشده است."
 
         // Query-aware retrieval: attach matching local records to the current request.
         val normalizedQuestion = userQuestion.lowercase()
@@ -2347,8 +2416,13 @@ class AssistantViewModel(
             return nameTokens.any { it in queryTokens }
         }
         val matchedCustomerBalances = customerBalances.filter { relevant(it.customer.name) }.take(12)
+        for (row in matchedCustomerBalances) {
+            if (!customerLoyaltyPoints.containsKey(row.customer.id)) {
+                customerLoyaltyPoints[row.customer.id] = customerManager.getLoyaltyPoints(row.customer.id)
+            }
+        }
         val matchedCustomers = matchedCustomerBalances
-            .joinToString("\n") { "- مشتری ${it.customer.name}: مانده ${money(it.balance)}؛ کل فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}" }
+            .joinToString("\n") { "- مشتری ${it.customer.name}: مانده ${money(it.balance)}؛ کل فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}؛ امتیاز وفاداری ${customerLoyaltyPoints[it.customer.id] ?: 0}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         // Retrieve ledger movements only for customers matched by the current question.
         // Names and transaction details are useful; phone numbers and contact details are excluded.
@@ -2374,6 +2448,28 @@ class AssistantViewModel(
                     .ifBlank { "بدون شرح" }
                 "- ${customerNameById[entry.customerId] ?: "مشتری"}؛ $typeLabel؛ ${money(entry.amount)}؛ ${dateFormatter.format(java.util.Date(entry.date))}؛ شرح: $safeNote${entry.dueDate?.let { "؛ سررسید: ${dateFormatter.format(java.util.Date(it))}" } ?: ""}"
                 }.ifBlank { "برای مشتری منطبق، گردش حسابی در دفتر مشتریان پیدا نشد." }
+        }
+        val matchedCustomerLoyalty = if (matchedCustomerBalances.isEmpty()) {
+            "نام مشتری مشخصی برای بازیابی امتیاز وفاداری در پرسش وجود ندارد."
+        } else {
+            buildString {
+                for (row in matchedCustomerBalances) {
+                    val history = customerManager.getLoyaltyTransactions(row.customer.id).first()
+                        .sortedByDescending { it.createdAt }.take(8)
+                    if (history.isNotEmpty()) {
+                        append("- ${row.customer.name}: موجودی ${customerLoyaltyPoints[row.customer.id] ?: 0} امتیاز\\n")
+                        history.forEach { item ->
+                            val label = when (item.type) {
+                                com.maliar.pro.database.LoyaltyTransactionType.EARN -> "کسب امتیاز"
+                                com.maliar.pro.database.LoyaltyTransactionType.RETURN_REVERSAL -> "اصلاح امتیاز مرجوعی"
+                                com.maliar.pro.database.LoyaltyTransactionType.SALE_VOID_REVERSAL -> "ابطال امتیاز فروش"
+                                com.maliar.pro.database.LoyaltyTransactionType.REDEEM -> "استفاده از پاداش"
+                            }
+                            append("  • ${label}: ${item.pointsDelta} امتیاز؛ ${item.note.take(100)}\\n")
+                        }
+                    }
+                }
+            }.ifBlank { "برای مشتریان منطبق، گردش امتیاز وفاداری ثبت نشده است." }
         }
         val matchedInventory = inventoryItems.filter { relevant(it.name) }.take(12)
             .joinToString("\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
@@ -2445,6 +2541,8 @@ class AssistantViewModel(
             $matchedCustomers
             گردش دفتر مشتریان منطبق با نام‌های سؤال (بدون شماره تلفن یا اطلاعات تماس):
             $matchedCustomerLedger
+            امتیاز وفاداری و سوابق پاداش مشتریان منطبق:
+            $matchedCustomerLoyalty
             کالاها:
             $matchedInventory
             دارایی‌ها:
@@ -2565,6 +2663,20 @@ class AssistantViewModel(
             $debtorSection
             - خودروها و برنامه سرویس:
             $carSection
+            - حساب‌های نقدی و بانکی:
+            $accountSection
+            - بودجه‌های فعال ماه شمسی جاری:
+            $budgetSection
+            - پرداخت‌های دوره‌ای و سررسیدها:
+            $periodicPaymentSection
+            - موجودی کیف طلا (بر مبنای معاملات ثبت‌شده؛ نرخ روز در بخش نرخ بازار جداگانه آمده است):
+            $goldPortfolioSection
+            - قیمت‌های دستی مواد غذایی:
+            $foodPriceSection
+            - آخرین برنامه غذایی ذخیره‌شده:
+            $mealPlanSection
+            - ترجیحات مالی و مجوز انواع پیشنهاد:
+            $financialPreferencesSection
             $focusedContext
             $marketRatesSection
 
