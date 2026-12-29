@@ -69,7 +69,7 @@ object BankSmsParser {
 
     private val otpWords = listOf("رمز پویا", "رمز یکبار", "کد تایید", "کد تأیید", "رمز دوم")
     private val incomeWords = listOf("واریز", "دریافت", "وصول", "بستانکار")
-    private val expenseWords = listOf("برداشت", "خرید", "کسر", "پرداخت", "کارمزد", "بدهکار")
+    private val expenseWords = listOf("برداشت", "خرید", "کسر", "پرداخت", "بدهکار")
     private val bankContextWords = listOf(
         "حساب", "کارت", "مانده", "موجودی", "تراکنش", "شبا", "انتقال وجه"
     )
