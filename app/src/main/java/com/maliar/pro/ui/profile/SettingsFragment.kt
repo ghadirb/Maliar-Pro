@@ -2,6 +2,8 @@ package com.maliar.pro.ui.profile
 
 import android.app.AlertDialog
 import android.app.NotificationManager
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -46,6 +48,23 @@ class SettingsFragment : Fragment() {
         if (uri != null) confirmAndRestore(uri)
     }
 
+    private val bankSmsPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!isAdded) return@registerForActivityResult
+        requireContext().getSharedPreferences("bank_sms_import", Context.MODE_PRIVATE)
+            .edit().putBoolean("enabled", granted).apply()
+        renderBankSmsSettings()
+        Toast.makeText(
+            requireContext(),
+            if (granted) "اجازه بررسی پیامک بانکی فعال شد؛ خواندن فقط با درخواست شما انجام می‌شود."
+            else "مجوز پیامک داده نشد؛ قابلیت غیرفعال باقی ماند.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private var renderingBankSmsSwitch = false
+
     /** Result callback for [deviceCredentialLauncher]; see MainActivity's identical field
      *  for why this legacy KeyguardManager path exists alongside the BiometricManager one. */
     private var onDeviceCredentialResult: ((Boolean) -> Unit)? = null
@@ -73,9 +92,7 @@ class SettingsFragment : Fragment() {
         setupBackupSettings()
         setupBiometricLock()
         setupMarketRates()
-        binding.bankSmsImportButton.setOnClickListener {
-            startActivity(Intent(requireContext(), BankSmsImportActivity::class.java))
-        }
+        setupBankSmsSettings()
 
         binding.supportCard.setOnClickListener {
             findNavController().navigate(R.id.action_profileFragment_to_supportFragment)
@@ -253,6 +270,97 @@ class SettingsFragment : Fragment() {
         // Coming back from SubscriptionActivity after a payment - reflect the new status
         // right away instead of showing the stale one from before the person left.
         renderSubscriptionStatus()
+        if (this::binding.isInitialized) renderBankSmsSettings()
+    }
+
+    private fun setupBankSmsSettings() {
+        renderBankSmsSettings()
+        binding.bankSmsPermissionSwitch.setOnCheckedChangeListener { _, enabled ->
+            if (renderingBankSmsSwitch) return@setOnCheckedChangeListener
+            val smsPrefs = requireContext().getSharedPreferences("bank_sms_import", Context.MODE_PRIVATE)
+            if (!enabled) {
+                smsPrefs.edit().putBoolean("enabled", false).apply()
+                renderBankSmsSettings()
+                return@setOnCheckedChangeListener
+            }
+
+            val permissionGranted = ContextCompat.checkSelfPermission(
+                requireContext(), Manifest.permission.READ_SMS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (permissionGranted) {
+                smsPrefs.edit().putBoolean("enabled", true).apply()
+                renderBankSmsSettings()
+                return@setOnCheckedChangeListener
+            }
+
+            // Do not leave the switch looking enabled while the Android permission dialog
+            // is pending. The feature becomes active only after an affirmative OS response.
+            renderBankSmsSettings()
+            AlertDialog.Builder(requireContext())
+                .setTitle("فعال‌سازی بررسی پیامک بانکی")
+                .setMessage(
+                    "برای شناسایی واریزها و برداشت‌ها، مالیار به مجوز خواندن پیامک نیاز دارد. " +
+                        "این مجوز فقط برای بررسی‌ای استفاده می‌شود که خودتان آغاز می‌کنید؛ " +
+                        "پیامک‌ها در پس‌زمینه خوانده یا به اینترنت ارسال نمی‌شوند."
+                )
+                .setNegativeButton("فعلاً نه", null)
+                .setPositiveButton("درخواست مجوز") { _, _ ->
+                    bankSmsPermissionLauncher.launch(Manifest.permission.READ_SMS)
+                }
+                .show()
+        }
+
+        binding.bankSmsPermissionSettingsButton.setOnClickListener {
+            val intent = Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${requireContext().packageName}")
+            )
+            startActivity(intent)
+        }
+
+        binding.bankSmsImportButton.setOnClickListener {
+            val enabled = requireContext()
+                .getSharedPreferences("bank_sms_import", Context.MODE_PRIVATE)
+                .getBoolean("enabled", false)
+            val granted = ContextCompat.checkSelfPermission(
+                requireContext(), Manifest.permission.READ_SMS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!enabled || !granted) {
+                Toast.makeText(
+                    requireContext(),
+                    "ابتدا گزینه اجازه بررسی پیامک بانکی را فعال کنید.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
+            startActivity(Intent(requireContext(), BankSmsImportActivity::class.java))
+        }
+    }
+
+    private fun renderBankSmsSettings() {
+        if (!isAdded || !this::binding.isInitialized) return
+        val context = requireContext()
+        val permissionGranted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+        val smsPrefs = context.getSharedPreferences("bank_sms_import", Context.MODE_PRIVATE)
+        val enabled = smsPrefs.getBoolean("enabled", false) && permissionGranted
+        if (!permissionGranted && smsPrefs.getBoolean("enabled", false)) {
+            smsPrefs.edit().putBoolean("enabled", false).apply()
+        }
+
+        renderingBankSmsSwitch = true
+        binding.bankSmsPermissionSwitch.isChecked = enabled
+        renderingBankSmsSwitch = false
+        binding.bankSmsPermissionStatus.text = when {
+            enabled ->
+                "فعال است و مجوز اندروید داده شده؛ خواندن پیامک فقط پس از لمس دکمه بررسی انجام می‌شود."
+            permissionGranted ->
+                "قابلیت در مالیار خاموش است. مجوز اندروید هنوز وجود دارد؛ برای لغو کامل، از مدیریت مجوز گوشی استفاده کنید."
+            else ->
+                "غیرفعال است و هنوز مجوز خواندن پیامک داده نشده است."
+        }
+        binding.bankSmsImportButton.isEnabled = enabled
     }
 
     private fun setupSubscriptionSetting() {
