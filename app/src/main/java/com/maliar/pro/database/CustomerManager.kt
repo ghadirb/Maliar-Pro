@@ -103,7 +103,7 @@ class CustomerManager(context: Context) {
                 note = note,
                 linkedIncomeId = incomeId
             ))
-            val earnedPoints = kotlin.math.floor(income.amount / LOYALTY_TOMAN_PER_POINT).toInt()
+            val earnedPoints = com.maliar.pro.utils.CustomerLoyaltyCalculator.pointsForSale(income.amount)
             if (earnedPoints > 0) {
                 dao.insertLoyaltyTransaction(CustomerLoyaltyTransaction(
                     customerId = customerId,
@@ -222,8 +222,6 @@ class CustomerManager(context: Context) {
         }
         com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
     }
-
-    private companion object { const val LOYALTY_TOMAN_PER_POINT = 100_000.0 }
 
     private suspend fun touch(customerId: Long) {
         dao.getById(customerId)?.let { dao.update(it.copy(updatedAt = System.currentTimeMillis())) }
