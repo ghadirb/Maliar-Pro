@@ -50,8 +50,8 @@ android {
         applicationId = "com.maliar.pro"
         minSdk = 24
         targetSdk = 34
-        versionCode = 44
-        versionName = "2.5.18" // SMS import and accounting review release
+        versionCode = 45
+        versionName = "2.5.19" // SMS import with explicit debit confirmation
         buildConfigField("String", "AI_BACKEND_URL", buildConfigString(aiBackendUrl))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
