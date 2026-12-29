@@ -176,7 +176,10 @@ class BankSmsImportActivity : AppCompatActivity() {
             if (parsed != null) {
                 currentSender = parsed.sender
                 currentFingerprint = fingerprint(parsed.sender, currentBody)
-                showCandidate(parsed)
+                val importedByPreviousInboxVersion = withContext(Dispatchers.IO) {
+                    wasImportedByPreviousInboxVersion(parsed, currentBody)
+                }
+                showCandidate(parsed, importedByPreviousInboxVersion)
             } else {
                 showTrainingForm()
             }
@@ -389,13 +392,13 @@ class BankSmsImportActivity : AppCompatActivity() {
         }
     }
 
-    private fun showCandidate(item: ParsedBankSms) {
+    private fun showCandidate(item: ParsedBankSms, importedByPreviousInboxVersion: Boolean = false) {
         dynamicContent.removeAllViews()
         status.text = "پیام شناسایی شد. حساب مقصد و گزینه‌های موردنظر را بررسی و سپس ثبت را تأیید کنید."
 
         val preferences = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
         val processed = preferences.getStringSet(PROCESSED_SHARED_HASHES_KEY, emptySet()).orEmpty()
-        val alreadyImported = currentFingerprint in processed
+        val alreadyImported = currentFingerprint in processed || importedByPreviousInboxVersion
         val candidate = Candidate(currentFingerprint, item, alreadyImported)
         val card = MaterialCardView(this).apply {
             radius = dp(14).toFloat()
@@ -416,7 +419,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
         val include = CheckBox(this).apply {
             text = (if (alreadyImported) "قبلاً ثبت شده | " else "") +
-                "$direction | $toman تومان\nمبلغ پیامک: $rial ریال\n${item.sender}  $date$accountSuffix"
+                "$direction | $toman تومان\nمبلغ پیامک: $rial ریال\n${item.sender} | زمان ورود به مالیار: $date$accountSuffix"
             textSize = 14f
             isChecked = !alreadyImported
             isEnabled = !alreadyImported
@@ -656,6 +659,47 @@ class BankSmsImportActivity : AppCompatActivity() {
             .apply()
     }
 
+    /**
+     * Preserve duplicate protection for messages already imported by the earlier
+     * inbox-based experiment. The old feature saved sender + SMS timestamp + body
+     * hashes; use the corresponding ledger date to reconstruct that legacy hash.
+     */
+    private suspend fun wasImportedByPreviousInboxVersion(
+        item: ParsedBankSms,
+        body: String
+    ): Boolean {
+        val legacyHashes = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+            .getStringSet(LEGACY_PROCESSED_HASHES_KEY, emptySet())
+            .orEmpty()
+        if (legacyHashes.isEmpty()) return false
+
+        val amount = item.amountToman
+        val descriptionPrefix = if (item.direction == ParsedBankSms.Direction.INCOME) {
+            "واریز از ${item.sender}"
+        } else {
+            "برداشت از ${item.sender}"
+        }
+        val dates = when (item.direction) {
+            ParsedBankSms.Direction.INCOME -> AccountingManager(applicationContext)
+                .getAllIncomesList()
+                .filter { it.description.startsWith(descriptionPrefix) && kotlin.math.abs(it.amount - amount) < 0.001 }
+                .map { it.date }
+            ParsedBankSms.Direction.EXPENSE -> AccountingManager(applicationContext)
+                .getAllExpensesList()
+                .filter { it.description.startsWith(descriptionPrefix) && kotlin.math.abs(it.amount - amount) < 0.001 }
+                .map { it.date }
+        }
+        return dates.any { timestamp -> legacyFingerprint(item.sender, timestamp, body) in legacyHashes }
+    }
+
+    private fun legacyFingerprint(sender: String, timestamp: Long, body: String): String =
+        sha256("$sender\n$timestamp\n$body")
+
+    private fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+
     private fun connectionKey(item: ParsedBankSms): String {
         val senderKey = BankSmsLearningParser.normalizeSender(item.sender)
         val accountKey = item.accountLastDigits ?: "unknown"
@@ -664,9 +708,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
     private fun fingerprint(sender: String, body: String): String {
         val source = "$sender\n${normalizeDigits(body).trim()}".toByteArray(Charsets.UTF_8)
-        return MessageDigest.getInstance("SHA-256")
-            .digest(source)
-            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        return sha256(source.toString(Charsets.UTF_8))
     }
 
     private fun extractAccountSuffix(body: String): String? {
@@ -698,6 +740,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         private const val PREFERENCES_NAME = "bank_sms_import"
         private const val FEATURE_ENABLED_KEY = "enabled"
         private const val PROCESSED_SHARED_HASHES_KEY = "processed_shared_message_hashes"
+        private const val LEGACY_PROCESSED_HASHES_KEY = "processed_message_hashes"
         private const val LEARNED_RULES_KEY = "learned_message_rules"
         private const val MAX_SHARED_TEXT_LENGTH = 5_000
     }
