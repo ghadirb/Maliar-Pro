@@ -394,4 +394,9 @@
         android:name="com.maliar.pro.ui.mealplan.MealPlanFragment"
         android:label="برنامه غذایی" />
 
+    <fragment
+        android:id="@+id/globalSearchFragment"
+        android:name="com.maliar.pro.ui.search.GlobalSearchFragment"
+        android:label="جست‌وجوی سراسری" />
+
 </navigation>
