@@ -276,9 +276,9 @@ class CustomerLedgerFragment : Fragment() {
                 android.widget.Toast.makeText(requireContext(), "اطلاعات فروش برای فاکتور پیدا نشد.", android.widget.Toast.LENGTH_LONG).show()
                 return@launch
             }
-            val quantity = income.productQuantity.coerceAtLeast(0.0)
-            val unitPrice = if (income.listPrice > 0.0) income.listPrice else
-                ((income.amount + income.discountAmount) / quantity.coerceAtLeast(1.0))
+            val quantity = income.productQuantity.takeIf { it > 0.0 } ?: 1.0
+            val unitPrice = if (income.listPrice > 0.0) income.listPrice / quantity else
+                ((income.amount + income.discountAmount) / quantity)
             val date = com.maliar.pro.utils.PersianCalendarHelper.gregorianMillisToJalali(income.date)
                 .let { "${it.third}/${it.second}/${it.first}" }
             pendingInvoiceData = CustomerInvoicePdfExporter.InvoiceData(
