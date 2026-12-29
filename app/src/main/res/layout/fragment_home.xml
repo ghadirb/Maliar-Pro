@@ -73,6 +73,18 @@
             app:iconGravity="textStart"
             app:iconPadding="8dp" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/homeGlobalSearchButton"
+            style="@style/Widget.MaliarPro.Button.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:text="جست‌وجوی سراسری در اطلاعات"
+            android:contentDescription="جست‌وجو در مشتریان، کالاها، درآمدها و هزینه‌ها"
+            app:icon="@android:drawable/ic_menu_search"
+            app:iconGravity="textStart"
+            app:iconPadding="8dp" />
+
         <!-- ===================== 2. کارت اصلی وضعیت مالی ===================== -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
