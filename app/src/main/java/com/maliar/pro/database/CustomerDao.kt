@@ -41,4 +41,19 @@ interface CustomerDao {
     suspend fun insertEntry(entry: CustomerLedgerEntry): Long
 
     @Delete suspend fun deleteEntry(entry: CustomerLedgerEntry)
+
+    @Query("SELECT * FROM customer_loyalty_transactions WHERE customerId = :customerId ORDER BY createdAt DESC, id DESC")
+    fun getLoyaltyTransactions(customerId: Long): Flow<List<CustomerLoyaltyTransaction>>
+
+    @Query("SELECT * FROM customer_loyalty_transactions WHERE customerId = :customerId ORDER BY createdAt ASC, id ASC")
+    suspend fun getLoyaltyTransactionsList(customerId: Long): List<CustomerLoyaltyTransaction>
+
+    @Query("SELECT * FROM customer_loyalty_transactions WHERE saleIncomeId = :saleIncomeId AND type = 'EARN' LIMIT 1")
+    suspend fun getLoyaltyEarnForSale(saleIncomeId: Long): CustomerLoyaltyTransaction?
+
+    @Query("SELECT * FROM customer_loyalty_transactions WHERE saleIncomeId = :saleIncomeId AND type = 'RETURN_REVERSAL'")
+    suspend fun getLoyaltyReturnReversalsForSale(saleIncomeId: Long): List<CustomerLoyaltyTransaction>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertLoyaltyTransaction(item: CustomerLoyaltyTransaction): Long
 }
