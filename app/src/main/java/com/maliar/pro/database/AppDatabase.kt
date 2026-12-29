@@ -79,8 +79,60 @@ abstract class AppDatabase : RoomDatabase() {
         /** Version 3 added optional call-contact details to existing reminders. */
         private val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("ALTER TABLE advanced_reminders ADD COLUMN contactName TEXT NOT NULL DEFAULT ''")
-                database.execSQL("ALTER TABLE advanced_reminders ADD COLUMN contactPhoneNumber TEXT NOT NULL DEFAULT ''")
+                // Rebuild instead of ALTER ADD DEFAULT so the resulting Room schema has
+                // the same nullable/default metadata as the v3 entity definition.
+                database.execSQL(
+                    """
+                    CREATE TABLE "advanced_reminders_new" (
+                        "id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        "title" TEXT NOT NULL,
+                        "description" TEXT NOT NULL,
+                        "reminderType" TEXT NOT NULL,
+                        "priority" TEXT NOT NULL,
+                        "alertType" TEXT NOT NULL,
+                        "triggerTime" INTEGER NOT NULL,
+                        "repeatPattern" TEXT NOT NULL,
+                        "customRepeatDays" TEXT NOT NULL,
+                        "locationLat" REAL,
+                        "locationLng" REAL,
+                        "locationRadius" INTEGER NOT NULL,
+                        "locationName" TEXT NOT NULL,
+                        "isCompleted" INTEGER NOT NULL,
+                        "completedAt" INTEGER,
+                        "createdAt" INTEGER NOT NULL,
+                        "tags" TEXT NOT NULL,
+                        "relatedPerson" TEXT NOT NULL,
+                        "snoozeCount" INTEGER NOT NULL,
+                        "lastSnoozed" INTEGER,
+                        "notes" TEXT NOT NULL,
+                        "category" TEXT NOT NULL,
+                        "linkedCheckId" INTEGER,
+                        "linkedInstallmentId" INTEGER,
+                        "contactName" TEXT NOT NULL,
+                        "contactPhoneNumber" TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    INSERT INTO "advanced_reminders_new" (
+                        "id", "title", "description", "reminderType", "priority", "alertType",
+                        "triggerTime", "repeatPattern", "customRepeatDays", "locationLat", "locationLng",
+                        "locationRadius", "locationName", "isCompleted", "completedAt", "createdAt",
+                        "tags", "relatedPerson", "snoozeCount", "lastSnoozed", "notes", "category",
+                        "linkedCheckId", "linkedInstallmentId", "contactName", "contactPhoneNumber"
+                    )
+                    SELECT
+                        "id", "title", "description", "reminderType", "priority", "alertType",
+                        "triggerTime", "repeatPattern", "customRepeatDays", "locationLat", "locationLng",
+                        "locationRadius", "locationName", "isCompleted", "completedAt", "createdAt",
+                        "tags", "relatedPerson", "snoozeCount", "lastSnoozed", "notes", "category",
+                        "linkedCheckId", "linkedInstallmentId", '', ''
+                    FROM "advanced_reminders"
+                    """.trimIndent()
+                )
+                database.execSQL("DROP TABLE " + "\"advanced_reminders\"")
+                database.execSQL("ALTER TABLE " + "\"advanced_reminders_new\" RENAME TO \"advanced_reminders\"")
             }
         }
         /** The old v4 build added opt-in SMS tables. Keep their rows/tables during upgrade;
