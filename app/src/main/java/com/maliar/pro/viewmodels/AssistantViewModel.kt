@@ -2402,6 +2402,13 @@ class AssistantViewModel(
             "بودجه برنامه: ${money(latestMealPlan.budget)}؛ هزینه برآوردی: ${money(estimatedTotal)}؛ وعده‌ها:\n" +
                 latestMealEntries.take(21).joinToString("\n") { "- روز ${it.dayOfWeek + 1}، ${it.mealType}: ${it.recipeName}؛ ${money(it.estimatedCost)}" }
         }
+        val activeGoalsSummary = if (!allowGoalContext) {
+            "دسترسی اهداف خاموش است"
+        } else if (activeGoals.isEmpty()) {
+            "۰ هدف فعال"
+        } else {
+            "${activeGoals.size} هدف فعال (${activeGoals.joinToString("، ") { it.title }})"
+        }
         val financialPreferencesSection = financialPreferences?.let {
             "دسترسی حسابداری: ${if (it.aiAccessAccounting) "مجاز" else "خاموش"}؛ " +
                 "استفاده از دارایی‌ها: ${if (it.aiUseAssets) "مجاز" else "خاموش"}؛ " +
@@ -2649,7 +2656,7 @@ class AssistantViewModel(
             - اقساط فعال: ${if (allowAccountingContext) activeInstallments.size.toString() + " عدد" else "دسترسی خاموش"}
             - کل دارایی‌ها (وضعیت مالی): ${if (allowAssetContext) money(totalAssets) else "دسترسی دارایی‌ها خاموش است"}
             - کل بدهی‌های پرداخت‌نشده (وضعیت مالی): ${if (allowAssetContext) money(totalDebts) else "دسترسی دارایی‌ها خاموش است"}
-            - اهداف مالی فعال: ${if (allowGoalContext) activeGoals.size.toString() + " عدد" + if (activeGoals.isNotEmpty()) " (" + activeGoals.joinToString("، ") { it.title } + ")" else "" else "دسترسی اهداف خاموش است"}
+            - اهداف مالی فعال: $activeGoalsSummary
             - مشتریان و مانده حساب (حداکثر ۳۰ مشتری، بدون تلفن و اطلاعات تماس):
             $customerSection
             - موجودی کالا و ارزش تقریبی انبار (حداکثر ۴۰ قلم):
