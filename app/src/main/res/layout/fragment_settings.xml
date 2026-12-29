@@ -37,7 +37,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🧪 آزمایش ورود پیامک بانکی"
+                    android:text="🏦 اتصال اختیاری پیامک بانکی"
                     android:textSize="16sp"
                     android:textStyle="bold" />
 
@@ -45,16 +45,40 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="نمونه آزمایشی؛ فقط با درخواست شما پیامک‌های موجود را روی گوشی بررسی می‌کند. هیچ پیامکی در پس‌زمینه خوانده یا به اینترنت ارسال نمی‌شود."
+                    android:text="با فعال‌سازی این گزینه، فقط هنگام درخواست شما پیامک‌های بانکی روی همین گوشی بررسی می‌شوند. متن پیامک‌ها ذخیره یا به اینترنت ارسال نمی‌شود و هیچ بررسی خودکاری در پس‌زمینه انجام نمی‌گیرد."
                     android:textSize="12sp"
                     android:textColor="#757575" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/bankSmsPermissionSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="اجازه بررسی پیامک بانکی" />
+
+                <TextView
+                    android:id="@+id/bankSmsPermissionStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textSize="12sp"
+                    android:textColor="#757575" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/bankSmsPermissionSettingsButton"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="مدیریت مجوز در تنظیمات گوشی" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/bankSmsImportButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="باز کردن آزمایش پیامک بانکی" />
+                    android:text="بررسی و اتصال حساب‌های بانکی"
+                    android:enabled="false" />
 
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
