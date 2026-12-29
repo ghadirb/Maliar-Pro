@@ -85,6 +85,30 @@ class ProductReturnManager(context: Context) {
             )
 
             if (customerEntry != null) {
+                val loyaltyEarn = customerDao.getLoyaltyEarnForSale(saleIncomeId)
+                if (loyaltyEarn != null) {
+                    val alreadyReversedPoints = customerDao.getLoyaltyReturnReversalsForSale(saleIncomeId)
+                        .sumOf { -it.pointsDelta }
+                    val earnedPoints = loyaltyEarn.pointsDelta.coerceAtLeast(0)
+                    val pointsToReverse = com.maliar.pro.utils.CustomerLoyaltyCalculator.pointsToReverse(
+                        saleAmount = sale.amount,
+                        previouslyReturnedRevenue = previousReturns.sumOf { it.revenueReversed },
+                        currentReturnedRevenue = calculation.revenueReversed,
+                        originallyEarnedPoints = earnedPoints,
+                        alreadyReversedPoints = alreadyReversedPoints
+                    )
+                    if (pointsToReverse > 0) {
+                        customerDao.insertLoyaltyTransaction(CustomerLoyaltyTransaction(
+                            customerId = customerEntry.customerId,
+                            pointsDelta = -pointsToReverse,
+                            type = LoyaltyTransactionType.RETURN_REVERSAL,
+                            basisAmount = calculation.revenueReversed,
+                            saleIncomeId = saleIncomeId,
+                            productReturnId = returnId,
+                            note = "کسر امتیاز بابت برگشت فروش شماره $saleIncomeId"
+                        ))
+                    }
+                }
                 customerDao.insertEntry(
                     CustomerLedgerEntry(
                         customerId = customerEntry.customerId,

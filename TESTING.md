@@ -284,3 +284,16 @@
 - جست‌وجو فقط خواندنی است؛ تعداد رکوردهای مالی، مانده حساب‌ها، موجودی کالا و سوابق مشتری پس از جست‌وجو نباید تغییر کند.
 - با عبارت بدون نتیجه، پیام «موردی پیدا نشد» نمایش داده شود و برنامه متوقف نشود.
 - مسیر ارائه‌دهنده اصلی دستیار و کلید GapGPT را قبل و بعد از این نسخه بررسی کنید؛ باید بدون تغییر و همچنان انتخاب اصلی باقی بماند.
+
+
+## Customer invoices and loyalty (2.5.12)
+
+- Upgrade a database created on schema 30 and confirm migration to 31 preserves customers, ledger entries, incomes, returns, and account balances.
+- Register a customer-linked credit product sale of 250,000 toman: exactly 2 loyalty points are earned in the same transaction as the income and receivable entry.
+- Return 100,000 toman of that sale: one point is reversed; return another 100,000 toman: the remaining point is reversed. After only 150,000 toman returned, the remaining net sale is still 100,000 toman and one point remains. Repeating the same return request must not duplicate reversals.
+- A sale created before the loyalty feature must not create a negative loyalty entry when it is returned.
+- Redeem points with an explicit manager confirmation; reject blank reward descriptions, zero/negative points, and redemption above the available balance. Confirm every redemption appears in the immutable history.
+- Create a pro-forma PDF and verify it does not create an income, receivable, stock movement, or account balance change.
+- Export a PDF invoice from a customer-linked sale and verify the customer, date, sale number, item, quantity, discount, and final amount.
+- Confirm Persian text is rendered right-to-left and the PDF can be saved using Android's document picker.
+- Confirm GapGPT remains the primary assistant provider and its endpoint/key configuration is unchanged; Liara settings remain independent.

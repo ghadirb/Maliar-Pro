@@ -18,7 +18,9 @@ import com.maliar.pro.database.Asset
 import com.maliar.pro.database.Customer
 import com.maliar.pro.database.CustomerLedgerEntry
 import com.maliar.pro.database.CustomerLedgerType
+import com.maliar.pro.database.LoyaltyTransactionType
 import com.maliar.pro.database.CustomerManager
+import com.maliar.pro.database.AccountingManager
 import com.maliar.pro.database.Income
 import com.maliar.pro.database.ReminderEntity
 import com.maliar.pro.database.SmartReminderManager
@@ -26,9 +28,11 @@ import com.maliar.pro.utils.AccountSpinnerHelper
 import com.maliar.pro.utils.CurrencyFormatter
 import com.maliar.pro.utils.CustomerLedgerInsights
 import com.maliar.pro.utils.CustomerAnalytics
+import com.maliar.pro.utils.CustomerInvoicePdfExporter
 import com.maliar.pro.utils.SubscriptionManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Compact customer list and ledger UI; no duplicate balance or cash ledger is maintained here. */
@@ -37,6 +41,28 @@ class CustomerLedgerFragment : Fragment() {
     private lateinit var content: LinearLayout
     private var observer: Job? = null
     private var customerAnalyticsGateTracked = false
+    private var pendingInvoiceData: CustomerInvoicePdfExporter.InvoiceData? = null
+    private val invoicePdfLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        val data = pendingInvoiceData
+        pendingInvoiceData = null
+        if (uri != null && data != null) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                runCatching { CustomerInvoicePdfExporter.write(requireContext(), uri, data) }
+                    .onSuccess {
+                        android.widget.Toast.makeText(requireContext(), "فایل PDF آماده شد.", android.widget.Toast.LENGTH_SHORT).show()
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/pdf"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(shareIntent, "اشتراک‌گذاری PDF"))
+                    }
+                    .onFailure { android.widget.Toast.makeText(requireContext(), it.message ?: "ساخت PDF انجام نشد.", android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
 
     override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         content = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 24, 32, 48) }
@@ -142,8 +168,16 @@ class CustomerLedgerFragment : Fragment() {
         val reminder = android.widget.Button(requireContext()).apply { text = "یادآوری پیگیری بدهی"; setOnClickListener { reminderDialog(customer) } }
         val edit = android.widget.Button(requireContext()).apply { text = "ویرایش اطلاعات مشتری"; setOnClickListener { editCustomerDialog(customer) } }
         val delete = android.widget.Button(requireContext()).apply { text = "حذف مشتری"; setOnClickListener { confirmDeleteCustomer(customer) } }
+        val loyalty = android.widget.Button(requireContext()).apply {
+            text = "امتیاز وفاداری و پاداش"
+            setOnClickListener { showLoyaltyDialog(customer) }
+        }
+        val proForma = android.widget.Button(requireContext()).apply {
+            text = "تهیه پیش‌فاکتور PDF"
+            setOnClickListener { preInvoiceDialog(customer) }
+        }
         content.addView(sale); content.addView(payment); content.addView(adjustment); content.addView(reminder)
-        content.addView(edit); content.addView(delete)
+        content.addView(loyalty); content.addView(proForma); content.addView(edit); content.addView(delete)
         content.addView(title("گردش حساب").apply { textSize = 16f; setPadding(0, 16, 0, 4) })
         val rows = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
         content.addView(rows)
@@ -157,9 +191,13 @@ class CustomerLedgerFragment : Fragment() {
                 rows.removeAllViews()
                 if (entries.isEmpty()) rows.addView(note("هنوز گردش حسابی ثبت نشده است."))
                 else entries.forEach { entry ->
-                    rows.addView(TextView(requireContext()).apply {
+                    val itemRow = LinearLayout(requireContext()).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(12, 8, 12, 8)
+                    }
+                    itemRow.addView(TextView(requireContext()).apply {
                         text = "${entryLabel(entry.type)} · ${CurrencyFormatter.format(entry.amount)}${entry.note.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: ""}"
-                        textSize = 14f; setTextColor(color(R.color.text_primary)); setPadding(16, 14, 16, 14)
+                        textSize = 14f; setTextColor(color(R.color.text_primary)); setPadding(4, 8, 4, 8)
                         setOnLongClickListener {
                             if (entry.type == CustomerLedgerType.RETURN) {
                                 android.widget.Toast.makeText(requireContext(), "سابقه برگشت کالا جداگانه حذف نمی‌شود.", android.widget.Toast.LENGTH_LONG).show()
@@ -167,9 +205,155 @@ class CustomerLedgerFragment : Fragment() {
                             true
                         }
                     })
+                    if (entry.type == CustomerLedgerType.CREDIT_SALE && entry.linkedIncomeId != null) {
+                        itemRow.addView(android.widget.Button(requireContext()).apply {
+                            text = "دریافت فاکتور PDF"
+                            setOnClickListener { exportSaleInvoice(customer, entry.linkedIncomeId) }
+                        })
+                    }
+                    rows.addView(itemRow)
                 }
             }
         }
+    }
+
+    private fun showLoyaltyDialog(customer: Customer) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val points = manager.getLoyaltyPoints(customer.id)
+            val history = manager.getLoyaltyTransactions(customer.id).first()
+            val panel = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 16, 32, 8) }
+            panel.addView(note("امتیاز قابل استفاده: $points\nهر ۱۰۰٬۰۰۰ تومان خرید خالص ثبت‌شده: ۱ امتیاز\nبرگشت کالا امتیاز همان خرید را اصلاح می‌کند.\nفقط خریدهای متصل به پرونده این مشتری امتیاز می‌گیرند."))
+            panel.addView(note("تاریخچه امتیازها"))
+            val historyRows = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
+            panel.addView(historyRows)
+            history.take(30).forEach { item ->
+                val label = when (item.type) {
+                    LoyaltyTransactionType.EARN -> "کسب امتیاز"
+                    LoyaltyTransactionType.RETURN_REVERSAL -> "کسر بابت برگشت"
+                    LoyaltyTransactionType.SALE_VOID_REVERSAL -> "ابطال امتیاز فروش حذف‌شده"
+                    LoyaltyTransactionType.REDEEM -> "دریافت پاداش"
+                }
+                historyRows.addView(note("$label · ${if (item.pointsDelta > 0) "+" else ""}${item.pointsDelta} امتیاز\n${item.note}"))
+            }
+            if (history.isEmpty()) historyRows.addView(note("هنوز امتیازی ثبت نشده است."))
+            val scroll = ScrollView(requireContext()).apply { addView(panel) }
+            AlertDialog.Builder(requireContext())
+                .setTitle("باشگاه مشتریان · ${customer.name}")
+                .setView(scroll)
+                .setNeutralButton("ثبت پاداش") { _, _ -> redeemLoyaltyDialog(customer, points) }
+                .setPositiveButton("بستن", null)
+                .show()
+        }
+    }
+
+    private fun redeemLoyaltyDialog(customer: Customer, availablePoints: Int) {
+        if (availablePoints <= 0) {
+            android.widget.Toast.makeText(requireContext(), "امتیاز قابل استفاده‌ای وجود ندارد.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val box = formBox()
+        val points = field("تعداد امتیاز مصرفی (حداکثر $availablePoints)").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        val reward = field("شرح پاداش یا تخفیف")
+        box.addView(points); box.addView(reward)
+        AlertDialog.Builder(requireContext())
+            .setTitle("ثبت پاداش با تأیید مدیر")
+            .setMessage("امتیاز به‌صورت خودکار معادل پول نیست؛ نوع و ارزش پاداش را مدیر تعیین می‌کند.")
+            .setView(box)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("تأیید مدیر و ثبت") { _, _ ->
+                val count = points.text.toString().toIntOrNull() ?: 0
+                val description = reward.text.toString().trim()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching { manager.redeemLoyaltyPoints(customer.id, count, description, managerApproved = true) }
+                        .onSuccess {
+                            android.widget.Toast.makeText(requireContext(), "پاداش ثبت شد.", android.widget.Toast.LENGTH_SHORT).show()
+                            showLoyaltyDialog(customer)
+                        }
+                        .onFailure {
+                            android.widget.Toast.makeText(requireContext(), it.message ?: "ثبت پاداش انجام نشد.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                }
+            }.show()
+    }
+
+    private fun exportSaleInvoice(customer: Customer, incomeId: Long) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val income = AccountingManager(requireContext()).getAllIncomesList().firstOrNull { it.id == incomeId }
+            if (income == null) {
+                android.widget.Toast.makeText(requireContext(), "اطلاعات فروش برای فاکتور پیدا نشد.", android.widget.Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val quantity = income.productQuantity.takeIf { it > 0.0 } ?: 1.0
+            val unitPrice = if (income.listPrice > 0.0) income.listPrice / quantity else
+                ((income.amount + income.discountAmount) / quantity)
+            val date = com.maliar.pro.utils.PersianCalendarHelper.gregorianMillisToJalali(income.date)
+                .let { "${it.third}/${it.second}/${it.first}" }
+            pendingInvoiceData = CustomerInvoicePdfExporter.InvoiceData(
+                documentTitle = "فاکتور فروش",
+                documentNumber = "MAL-${income.id}",
+                customerName = customer.name,
+                customerPhone = customer.phoneNumber,
+                itemName = income.productName.ifBlank { income.description.ifBlank { income.category.ifBlank { "کالا یا خدمت" } } },
+                quantity = quantity,
+                unitPrice = unitPrice,
+                discount = income.discountAmount,
+                total = income.amount,
+                date = date,
+                note = income.description
+            )
+            invoicePdfLauncher.launch("invoice-${income.id}.pdf")
+        }
+    }
+
+    private fun preInvoiceDialog(customer: Customer) {
+        val box = formBox()
+        val item = field("نام کالا یا خدمت")
+        val quantity = field("تعداد").apply {
+            setText("1")
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val unitPrice = field("قیمت واحد (تومان)").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val discount = field("تخفیف (تومان)").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText("0")
+        }
+        val note = field("توضیحات (اختیاری)")
+        box.addView(item); box.addView(quantity); box.addView(unitPrice); box.addView(discount); box.addView(note)
+        AlertDialog.Builder(requireContext())
+            .setTitle("تهیه پیش‌فاکتور برای ${customer.name}")
+            .setView(box)
+            .setNegativeButton("لغو", null)
+            .setPositiveButton("ساخت PDF") { _, _ ->
+                val count = quantity.text.toString().toDoubleOrNull() ?: 0.0
+                val price = unitPrice.text.toString().toDoubleOrNull() ?: 0.0
+                val off = discount.text.toString().toDoubleOrNull() ?: 0.0
+                val subtotal = count * price
+                if (item.text.toString().isBlank() || count <= 0 || price <= 0 || off < 0 || off > subtotal) {
+                    android.widget.Toast.makeText(requireContext(), "نام کالا، تعداد، قیمت و تخفیف را بررسی کنید.", android.widget.Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                val now = System.currentTimeMillis()
+                val date = com.maliar.pro.utils.PersianCalendarHelper.gregorianMillisToJalali(now)
+                    .let { "${it.third}/${it.second}/${it.first}" }
+                pendingInvoiceData = CustomerInvoicePdfExporter.InvoiceData(
+                    documentTitle = "پیش‌فاکتور",
+                    documentNumber = "PRE-$now",
+                    customerName = customer.name,
+                    customerPhone = customer.phoneNumber,
+                    itemName = item.text.toString().trim(),
+                    quantity = count,
+                    unitPrice = price,
+                    discount = off,
+                    total = subtotal - off,
+                    date = date,
+                    note = note.text.toString().trim()
+                )
+                invoicePdfLauncher.launch("proforma-$now.pdf")
+            }.show()
     }
 
     private fun addCustomerDialog() {

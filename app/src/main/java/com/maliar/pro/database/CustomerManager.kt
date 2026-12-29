@@ -103,6 +103,17 @@ class CustomerManager(context: Context) {
                 note = note,
                 linkedIncomeId = incomeId
             ))
+            val earnedPoints = com.maliar.pro.utils.CustomerLoyaltyCalculator.pointsForSale(income.amount)
+            if (earnedPoints > 0) {
+                dao.insertLoyaltyTransaction(CustomerLoyaltyTransaction(
+                    customerId = customerId,
+                    pointsDelta = earnedPoints,
+                    type = LoyaltyTransactionType.EARN,
+                    basisAmount = income.amount,
+                    saleIncomeId = incomeId,
+                    note = "امتیاز فروش شماره $incomeId"
+                ))
+            }
             touch(customerId)
             insertedEntryId
         }
@@ -151,6 +162,35 @@ class CustomerManager(context: Context) {
             id
         }
 
+    fun getLoyaltyTransactions(customerId: Long): Flow<List<CustomerLoyaltyTransaction>> =
+        dao.getLoyaltyTransactions(customerId)
+
+    suspend fun getLoyaltyPoints(customerId: Long): Int =
+        dao.getLoyaltyTransactionsList(customerId).sumOf { it.pointsDelta }.coerceAtLeast(0)
+
+    /** Redemption is an explicit, manager-approved event; points are never converted to cash automatically. */
+    suspend fun redeemLoyaltyPoints(
+        customerId: Long,
+        points: Int,
+        rewardDescription: String,
+        managerApproved: Boolean
+    ): Long = database.withTransaction {
+        require(managerApproved) { "Manager approval is required" }
+        require(points > 0) { "Points must be positive" }
+        val reward = rewardDescription.trim()
+        require(reward.isNotBlank()) { "A reward description is required" }
+        require(dao.getById(customerId) != null) { "Customer not found" }
+        val available = dao.getLoyaltyTransactionsList(customerId).sumOf { it.pointsDelta }
+        require(available >= points) { "Insufficient loyalty points" }
+        dao.insertLoyaltyTransaction(CustomerLoyaltyTransaction(
+            customerId = customerId,
+            pointsDelta = -points,
+            type = LoyaltyTransactionType.REDEEM,
+            basisAmount = 0.0,
+            note = "پاداش تأییدشده مدیر: $reward"
+        ))
+    }
+
     suspend fun deleteEntry(entry: CustomerLedgerEntry) {
         database.withTransaction {
             // Payments and adjustments are historical inputs to the FIFO allocation used
@@ -171,6 +211,17 @@ class CustomerManager(context: Context) {
             }
             when (entry.type) {
                 CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let { id ->
+                    val earned = dao.getLoyaltyEarnForSale(id)
+                    if (earned != null && earned.pointsDelta > 0) {
+                        dao.insertLoyaltyTransaction(CustomerLoyaltyTransaction(
+                            customerId = entry.customerId,
+                            pointsDelta = -earned.pointsDelta,
+                            type = LoyaltyTransactionType.SALE_VOID_REVERSAL,
+                            basisAmount = earned.basisAmount,
+                            saleIncomeId = id,
+                            note = "ابطال امتیاز فروش حذف‌شده شماره $id"
+                        ))
+                    }
                     accounting.getAllIncomesList().firstOrNull { it.id == id }?.let { accounting.deleteIncome(it) }
                 }
                 CustomerLedgerType.PAYMENT -> accounts.adjustAssetBalanceStrict(entry.accountId, -entry.amount)
