@@ -320,3 +320,12 @@
 - Verify GapGPT remains the primary configured provider and both shared-proxy and personal-key assistant paths use the same permission-aware context builder.
 - Verify assistant explanations never claim a database write unless the app's local action flow actually committed it.
 - Verify versionCode 40 upgrades the installed app without uninstalling or clearing app data.
+
+
+## Assistant business analytics completion (2.5.15)
+- Ask the assistant for top-selling and lowest-profit products; verify figures match the business dashboard and exclude returned quantities/revenue.
+- Ask which items are low/out of stock, slow-moving over 90 days, and due for reorder; verify suggested stock cover and reorder quantities are presented as estimates and only when the premium analytics entitlement is active.
+- Ask about manual inventory corrections by product/reason; verify recent adjustment history and dates match the audit ledger.
+- Ask for repeat customers (3+ purchases), at-risk customers (60+ days since last purchase with at least two purchases), and high-value customers; verify cash and credit sales are both counted and no phone/contact data is sent.
+- Turn off AI accounting access and verify business/customer/inventory analytics and matching ledger history are omitted from the model context.
+- Verify sales, profit and stock calculations account for returns and use the user's custom financial-period start.
