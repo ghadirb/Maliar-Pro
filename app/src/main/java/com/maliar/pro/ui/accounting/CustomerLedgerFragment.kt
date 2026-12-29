@@ -18,6 +18,7 @@ import com.maliar.pro.database.Asset
 import com.maliar.pro.database.Customer
 import com.maliar.pro.database.CustomerLedgerEntry
 import com.maliar.pro.database.CustomerLedgerType
+import com.maliar.pro.database.LoyaltyTransactionType
 import com.maliar.pro.database.CustomerManager
 import com.maliar.pro.database.Income
 import com.maliar.pro.database.ReminderEntity
@@ -29,6 +30,7 @@ import com.maliar.pro.utils.CustomerAnalytics
 import com.maliar.pro.utils.SubscriptionManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Compact customer list and ledger UI; no duplicate balance or cash ledger is maintained here. */
@@ -181,7 +183,7 @@ class CustomerLedgerFragment : Fragment() {
             val points = manager.getLoyaltyPoints(customer.id)
             val history = manager.getLoyaltyTransactions(customer.id).first()
             val panel = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 16, 32, 8) }
-            panel.addView(note("امتیاز قابل استفاده: $points\\nهر ۱۰۰٬۰۰۰ تومان خرید خالص ثبت‌شده: ۱ امتیاز\\nبرگشت کالا امتیاز همان خرید را اصلاح می‌کند.\\nفقط خریدهای متصل به پرونده این مشتری امتیاز می‌گیرند."))
+            panel.addView(note("امتیاز قابل استفاده: $points\nهر ۱۰۰٬۰۰۰ تومان خرید خالص ثبت‌شده: ۱ امتیاز\nبرگشت کالا امتیاز همان خرید را اصلاح می‌کند.\nفقط خریدهای متصل به پرونده این مشتری امتیاز می‌گیرند."))
             panel.addView(note("تاریخچه امتیازها"))
             val historyRows = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
             panel.addView(historyRows)
@@ -191,7 +193,7 @@ class CustomerLedgerFragment : Fragment() {
                     LoyaltyTransactionType.RETURN_REVERSAL -> "کسر بابت برگشت"
                     LoyaltyTransactionType.REDEEM -> "دریافت پاداش"
                 }
-                historyRows.addView(note("$label · ${if (item.pointsDelta > 0) "+" else ""}${item.pointsDelta} امتیاز\\n${item.note}"))
+                historyRows.addView(note("$label · ${if (item.pointsDelta > 0) "+" else ""}${item.pointsDelta} امتیاز\n${item.note}"))
             }
             if (history.isEmpty()) historyRows.addView(note("هنوز امتیازی ثبت نشده است."))
             val scroll = ScrollView(requireContext()).apply { addView(panel) }
