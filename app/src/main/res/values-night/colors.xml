@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="purple_200">#FFBB86FC</color>
+    <color name="purple_500">#FFBB86FC</color>
+    <color name="purple_700">#FF6200EE</color>
+    <color name="teal_200">#FF03DAC5</color>
+    <color name="teal_700">#FF03DAC5</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+
+    <!-- App Colors (dark variants) -->
+    <color name="primary">#BB86FC</color>
+    <color name="primary_dark">#3700B3</color>
+    <color name="accent">#03DAC5</color>
+    <color name="background">#121212</color>
+    <color name="surface">#1E1E1E</color>
+    <color name="card_background">#1E1E1E</color>
+    <color name="text_primary">#EDEDED</color>
+    <color name="text_secondary">#AAAAAA</color>
+    <color name="divider">#3A3A3A</color>
+
+    <color name="nav_item_color">@color/primary</color>
+
+    <!-- Status colors stay recognizable/legible on dark surfaces too - slightly desaturated
+         from the light-mode versions so they don't glare on a black background. -->
+    <color name="success">#66BB6A</color>
+    <color name="warning">#FFA726</color>
+    <color name="error">#EF5350</color>
+    <color name="info">#42A5F5</color>
+
+    <color name="priority_high">#FF8A80</color>
+    <color name="priority_medium">#FFE082</color>
+    <color name="priority_low">#A5D6A7</color>
+
+    <color name="alarm_background">#FF1A1A2E</color>
+    <color name="widget_background">#FF2D146B</color>
+
+    <!-- Modern dashboard hero card (design/modern-ui-phase1) - a touch lighter than
+         the light-mode version so it still reads as a distinct, lifted surface against
+         the dark page background instead of disappearing into it. -->
+    <color name="hero_card_background">#26243A</color>
+    <color name="hero_card_text_secondary">#B3FFFFFF</color>
+    <color name="hero_positive_accent">#7FE0B0</color>
+    <color name="hero_negative_accent">#F0A1A1</color>
+
+    <color name="ds_surface_variant">#2B2838</color>
+    <color name="ds_outline">#484354</color>
+    <color name="ds_income_container">#183F2A</color>
+    <color name="ds_expense_container">#4A2827</color>
+    <color name="ds_warning_container">#49391D</color>
+    <color name="ds_info_container">#1D3658</color>
+</resources>

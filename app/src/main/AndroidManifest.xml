@@ -1,20 +1,32 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Voice command recording; requested only when user taps the mic button -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Full-screen intent for alarm reminders. Android 14+ requires this explicit
+         declaration for USE_FULL_SCREEN_INTENT; the permission is only requested when
+         the user first creates a FULL_SCREEN or SMART reminder. Play Store policy
+         allows this for alarm/reminder apps. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Used only after an explicit opt-in in Settings; never started automatically. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Lets us show the system "ignore battery optimization" dialog so reminders and the
+         home-screen widget keep refreshing on phones (Xiaomi/Samsung/Huawei, etc.) that
+         otherwise freeze background apps and show a stale/blank widget. Only ever opens a
+         system dialog the person can accept or dismiss; nothing is granted automatically. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Filled by the selected store flavor at build time. -->
     <uses-permission android:name="${marketPermission}" />
@@ -33,22 +45,16 @@
         <intent>
             <action android:name="ir.cafebazaar.pardakht.InAppBillingService.BIND" />
         </intent>
+        <!-- Support screen (see com.maliar.pro.support.SupportConfig): needed on
+             Android 11+ so we can actually detect/target these apps directly by
+             package - without this, startActivity(...).setPackage(...) for an
+             installed-but-unqueried app silently fails to resolve and we'd always
+             fall back to the browser even when the app is present. -->
+        <package android:name="org.telegram.messenger" />
+        <package android:name="ir.eitaa.messenger" />
+        <package android:name="ir.resaneh1.iptv" />
     </queries>
 
-    <!-- Opt-in only (see PreferencesManager.isSmsReadingEnabled, off by default) - lets the
-         app recognize bank transaction SMS and auto-record them as accounting entries. -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.READ_SMS" />
-
-    <!-- Needed so the app can keep a foreground service (persistent notification)
-         alive to keep smart reminders / assistant features responsive in the background. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-
-    <!-- Lets a smart-reminder alarm launch its full-screen activity immediately when it
-         fires, even if the app is in the background - the same mechanism real alarm-clock
-         and incoming-call apps use to bypass the background-activity-start restriction. -->
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application
         android:name=".MaliarProApplication"
@@ -70,13 +76,14 @@
             </intent-filter>
         </activity>
 
-        <!-- Records a short voice command (e.g. "به علی زنگ بزن"), transcribes it, and
-             after a plain confirmation dialog places a real call to the matched contact.
-             Launched from the persistent background notification's action button. -->
+        <!-- First-launch intro shown once (MainActivity redirects here until
+             PreferencesManager.isOnboardingCompleted() is true) -->
         <activity
-            android:name=".ui.assistant.VoiceCommandActivity"
+            android:name=".ui.onboarding.OnboardingActivity"
             android:exported="false"
             android:theme="@style/Theme.MaliarPro" />
+
+        <activity android:name=".ui.tools.CalculatorActivity" android:exported="false" android:label="ماشین‌حساب" android:theme="@style/Theme.MaliarPro" />
 
         <!-- Subscription / premium upgrade screen -->
         <activity
@@ -94,6 +101,32 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.MaliarPro.Alarm" />
 
+        <!-- Voice command: record and transcribe a short command to create an expense,
+             a reminder, or make a call. Launched from the notification action or the
+             voice FAB in the assistant tab. -->
+        <activity
+            android:name=".ui.assistant.VoiceCommandActivity"
+            android:exported="false"
+            android:theme="@style/Theme.MaliarPro"
+            android:label="دستور صوتی" />
+
+        <!-- Exposes cache-dir files (currently: generated smart-reminder TTS audio) to the
+             system as content:// URIs, e.g. so a heads-up notification (posted while the
+             device is unlocked and the app is backgrounded, where Android intentionally
+             won't auto-launch FullScreenAlarmActivity - see ReminderReceiver) can still
+             play the spoken reminder as its notification sound instead of the plain alarm
+             tone. Nothing here is exported/world-readable; access is only ever granted
+             per-URI via FLAG_GRANT_READ_URI_PERMISSION. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.maliar.pro.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Reminder Receivers -->
         <receiver
             android:name=".receivers.ReminderReceiver"
@@ -110,47 +143,34 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
 
-        <!-- Opt-in (Settings toggle) bank-transaction SMS reader - see SmsReceiver.kt.
-             android:permission restricts who can even trigger this broadcast to the
-             platform itself, on top of the runtime-permission and Settings-toggle checks
-             already inside the receiver. -->
-        <receiver
-            android:name=".receivers.SmsReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter android:priority="500">
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Keeps the process alive in the background with a persistent, low-priority
-             notification so smart reminders / assistant features keep working reliably
-             even when the app UI isn't open. -->
+        <!-- Optional reliability mode. The user turns this on in Settings; it is not
+             started at install, launch, or device boot. -->
         <service
             android:name=".services.MaliarBackgroundService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps smart reminders and the assistant responsive in the background" />
+                android:value="Optional user-enabled reminder reliability mode" />
         </service>
 
-        <!-- Speaks a smart reminder aloud (TTS) the instant its alarm fires, and repeats
-             it until the person marks it done - see SmartReminderTtsService for details.
-             Uses "specialUse" (the same type MaliarBackgroundService above already uses
-             successfully) rather than "mediaPlayback", which has stricter and less
-             predictable enforcement across Android versions/OEMs. -->
-        <service
-            android:name=".receivers.SmartReminderTtsService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Speaks a smart reminder aloud and repeats it until dismissed" />
-        </service>
+        <!-- Home-screen widget: read-only balance + next reminder summary. Standard
+             AppWidgetProvider pattern, no new permissions, no background service. -->
+        <receiver
+            android:name=".widget.MaliarSummaryWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_maliar_summary_info" />
+        </receiver>
 
     </application>
 

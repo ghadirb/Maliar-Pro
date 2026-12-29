@@ -19,10 +19,12 @@ import kotlinx.coroutines.launch
 class SubscriptionActivity : AppCompatActivity() {
     private var storeChannel = StoreChannel.DIRECT
     private var storeReady = false
+    private var statusLoaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_subscription)
+        SubscriptionManager.trackEvent(this, "premium_screen_view")
 
         storeChannel = SubscriptionManager.detectStoreChannel(this)
         connectToStoreIfNeeded()
@@ -32,6 +34,7 @@ class SubscriptionActivity : AppCompatActivity() {
         findViewById<android.view.View>(R.id.yearlyPlanButton).setOnClickListener {
             startCheckout(SubscriptionManager.Plan.YEARLY)
         }
+        findViewById<android.view.View>(R.id.startTrialButton).setOnClickListener { startTrial() }
         findViewById<android.view.View>(R.id.refreshStatusButton).setOnClickListener {
             refreshStatus(showToast = true)
         }
@@ -62,24 +65,58 @@ class SubscriptionActivity : AppCompatActivity() {
 
     private fun refreshStatus(showToast: Boolean) {
         val statusView = findViewById<TextView>(R.id.statusText)
+        findViewById<android.view.View>(R.id.startTrialButton).isEnabled = false
         lifecycleScope.launch {
-            SubscriptionManager.refreshFromServer(this@SubscriptionActivity)
+            statusLoaded = SubscriptionManager.refreshFromServer(this@SubscriptionActivity)
             renderStatus(statusView)
             if (showToast) Toast.makeText(this@SubscriptionActivity, "وضعیت اشتراک به‌روزرسانی شد", Toast.LENGTH_SHORT).show()
         }
-        renderStatus(statusView)
     }
 
     private fun renderStatus(statusView: TextView) {
+        val prefs = com.maliar.pro.utils.PreferencesManager(this)
+        val trialButton = findViewById<android.view.View>(R.id.startTrialButton)
+        val trialStatus = findViewById<TextView>(R.id.trialStatusText)
+        val trialActive = prefs.getTrialUntil() > System.currentTimeMillis()
+        val alreadyPremium = prefs.getPremiumUntil() > System.currentTimeMillis()
+        val trialEligible = statusLoaded && !prefs.hasUsedTrial() && !trialActive && !alreadyPremium
+        trialButton.visibility = if (trialEligible) android.view.View.VISIBLE else android.view.View.GONE
+        trialButton.isEnabled = statusLoaded && !trialActive && !alreadyPremium
+        trialStatus.text = when {
+            !statusLoaded -> "برای بررسی شرایط دوره آزمایشی، اتصال اینترنت را برقرار و وضعیت را تازه‌سازی کنید."
+            trialActive -> "دوره آزمایشی شما فعال است؛ تا پایان آن به امکانات پرمیوم دسترسی دارید."
+            alreadyPremium -> "اشتراک پرمیوم شما فعال است."
+            prefs.hasUsedTrial() -> "دوره آزمایشی قبلاً استفاده شده است. می‌توانید اشتراک ماهانه یا سالانه تهیه کنید."
+            else -> "۷ روز استفاده رایگان از امکانات پرمیوم؛ بدون پرداخت در زمان شروع."
+        }
         statusView.text = SubscriptionManager.premiumExpiryLabel(this)
             ?: if (SubscriptionManager.hasPersonalKey(this)) {
-                "شما از کلید هوش مصنوعی شخصی خود استفاده می‌کنید و محدودیتی ندارید."
+                "کلید هوش مصنوعی شخصی فعال است. هزینه مصرف API طبق تعرفه ارائه‌دهنده، بر عهده شماست."
             } else {
-                "${SubscriptionManager.remainingFreeLifetime(this)} از ${SubscriptionManager.FREE_AI_LIFETIME_LIMIT} پیام رایگان اولیه باقی مانده است."
+                "${SubscriptionManager.remainingFreeLifetime(this)} از ${SubscriptionManager.FREE_AI_LIFETIME_LIMIT} پیام اولیه رایگان باقی مانده است."
             }
     }
 
+    private fun startTrial() {
+        SubscriptionManager.trackEvent(this, "trial_start_attempt")
+        val button = findViewById<android.view.View>(R.id.startTrialButton)
+        button.isEnabled = false
+        lifecycleScope.launch {
+            val started = SubscriptionManager.startFreeTrial(this@SubscriptionActivity)
+            statusLoaded = SubscriptionManager.refreshFromServer(this@SubscriptionActivity)
+            SubscriptionManager.trackEvent(this@SubscriptionActivity, if (started) "trial_start_success" else "trial_start_failed")
+            renderStatus(findViewById(R.id.statusText))
+            Toast.makeText(
+                this@SubscriptionActivity,
+                if (started) "دوره آزمایشی ۷ روزه فعال شد" else "شروع دوره آزمایشی ممکن نشد؛ اتصال اینترنت را بررسی و وضعیت را تازه‌سازی کنید.",
+                Toast.LENGTH_LONG
+            ).show()
+            button.isEnabled = true
+        }
+    }
+
     private fun startCheckout(plan: SubscriptionManager.Plan) {
+        SubscriptionManager.trackEvent(this, if (plan == SubscriptionManager.Plan.MONTHLY) "purchase_monthly_click" else "purchase_yearly_click")
         when (storeChannel) {
             StoreChannel.DIRECT -> startDirectCheckout(plan)
             StoreChannel.BAZAAR, StoreChannel.MYKET -> startStoreCheckout(plan)
@@ -123,6 +160,8 @@ class SubscriptionActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val verified = SubscriptionManager.verifyStorePurchase(this@SubscriptionActivity, storeChannel, plan, result.purchaseToken)
             if (verified) {
+                statusLoaded = true
+                SubscriptionManager.trackEvent(this@SubscriptionActivity, "purchase_verified")
                 when (storeChannel) {
                     StoreChannel.BAZAAR -> BazaarBillingHelper.consume(result.purchaseToken) { }
                     StoreChannel.MYKET -> MyketBillingHelper.consume(result.purchaseToken) { }

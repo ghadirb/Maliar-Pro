@@ -24,10 +24,22 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 } else {
     // CI build: load from environment variables (GitHub Secrets)
-    keystoreProperties.setProperty("storePassword", System.getenv("KEYSTORE_STORE_PASSWORD") ?: "MaliarPro123!")
-    keystoreProperties.setProperty("keyPassword", System.getenv("KEYSTORE_KEY_PASSWORD") ?: "MaliarPro123!")
-    keystoreProperties.setProperty("keyAlias", System.getenv("KEYSTORE_KEY_ALIAS") ?: "maliar_pro_key")
-    keystoreProperties.setProperty("storeFile", System.getenv("KEYSTORE_STORE_FILE") ?: "android_release_key.jks")
+    // Never use a built-in fallback for release signing credentials.
+    // Debug builds do not need a release keystore; release CI validates all
+    // required secrets before invoking Gradle.
+    keystoreProperties.setProperty("storePassword", System.getenv("KEYSTORE_STORE_PASSWORD").orEmpty())
+    keystoreProperties.setProperty("keyPassword", System.getenv("KEYSTORE_KEY_PASSWORD").orEmpty())
+    keystoreProperties.setProperty("keyAlias", System.getenv("KEYSTORE_KEY_ALIAS").orEmpty())
+    keystoreProperties.setProperty("storeFile", System.getenv("KEYSTORE_STORE_FILE").orEmpty())
+}
+
+// Dedicated Google Apps Script Web App for AI proxy requests (chat/STT/TTS). The real
+// GAPGPT_API_KEY/LIARA_API_KEY never ship in the APK - they live only in this script's
+// own Script Properties, server-side; the app only ever knows this URL, which is not a
+// secret (it's just an endpoint, same as any other API base URL). Payment URLs remain
+// separately configured in SubscriptionManager.kt.
+val aiBackendUrl = projectSetting("AI_BACKEND_URL").ifBlank {
+    "https://script.google.com/macros/s/AKfycbzh8tDg66U3vCSVbHJYjEwBbAktOMPxj7N4tspLPyw9bT5lBm-CS-d7R46qxfLRxwbW/exec"
 }
 
 android {
@@ -38,8 +50,9 @@ android {
         applicationId = "com.maliar.pro"
         minSdk = 24
         targetSdk = 34
-        versionCode = 15
-        versionName = "1.0.15"
+        versionCode = 40
+        versionName = "2.5.14"
+        buildConfigField("String", "AI_BACKEND_URL", buildConfigString(aiBackendUrl))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -123,9 +136,11 @@ dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
+    implementation("androidx.viewpager2:viewpager2:1.0.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-ktx:1.8.2")
+    implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.6.2")
     
     // Coroutines
@@ -154,10 +169,16 @@ dependencies {
     
     // OkHttp for network requests
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     // The official Myket client is configured per product flavor for both Myket and
     // Cafe Bazaar, as documented by Myket. Each store receives its own signed APK/AAB.
     implementation("com.github.myketstore:myket-billing-client:1.19")
+
+    // Charting for the professional financial reports screen (income/expense trend line).
+    // Hosted on jitpack, which settings.gradle.kts already lists as a repository for the
+    // Myket billing client above - no new repo needed.
+    implementation("com.github.PhilJay:MPAndroidChart:v3.1.0")
     
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

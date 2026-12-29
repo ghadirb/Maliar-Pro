@@ -4,6 +4,7 @@
 // database calls (Postgres, MongoDB, etc.) without touching the routes below.
 
 const express = require('express');
+const { startTrial } = require('./subscription-trial');
 const fs = require('fs');
 const path = require('path');
 
@@ -74,6 +75,23 @@ function getPremiumUntil(deviceId) {
   return (db.devices[deviceId] && db.devices[deviceId].premiumUntil) || 0;
 }
 
+app.get('/subscription/trial', async (req, res) => {
+  const deviceId = String(req.query.deviceId || '').trim();
+  if (!deviceId || deviceId.length > 128) return res.status(400).json({ started: false, error: 'deviceId is required' });
+  const result = await withPaymentMutation(() => {
+    const db = loadDb();
+    db.devices = db.devices || {};
+    const record = db.devices[deviceId] || { premiumUntil: 0 };
+    const result = startTrial(record, Date.now());
+    if (result.started) {
+      db.devices[deviceId] = record;
+      saveDb(db);
+    }
+    return result;
+  });
+  res.json(result);
+});
+
 /** Extends (never shortens) the device's premium expiry by `days` from whichever is
  *  later: now, or their current expiry - so buying more time while already premium
  *  stacks on top instead of wasting the remaining days. */
@@ -82,7 +100,7 @@ function grantPremiumDays(deviceId, days) {
   const current = (db.devices[deviceId] && db.devices[deviceId].premiumUntil) || 0;
   const base = Math.max(current, Date.now());
   const premiumUntil = base + days * 24 * 60 * 60 * 1000;
-  db.devices[deviceId] = { premiumUntil };
+  db.devices[deviceId] = { ...(db.devices[deviceId] || {}), premiumUntil };
   saveDb(db);
   return premiumUntil;
 }
@@ -146,11 +164,42 @@ async function verifyMyketPurchase(sku, purchaseToken) {
 
 app.get('/', (req, res) => res.send('Maliar Pro billing backend is running.'));
 
+const FUNNEL_EVENT_NAMES = new Set([
+  'premium_screen_view', 'trial_start_attempt', 'trial_start_success', 'trial_start_failed',
+  'premium_gate_insights', 'premium_gate_export', 'premium_gate_forecast', 'premium_gate_customer_analytics', 'purchase_monthly_click',
+  'purchase_yearly_click', 'purchase_verified'
+]);
+
+app.get('/analytics/event', async (req, res) => {
+  const name = String(req.query.name || '');
+  if (!FUNNEL_EVENT_NAMES.has(name)) return res.status(400).json({ ok: false, error: 'invalid_event' });
+  const result = await withPaymentMutation(() => {
+    const db = loadDb();
+    db.analytics = db.analytics || {};
+    db.analytics[name] = (db.analytics[name] || 0) + 1;
+    saveDb(db);
+    return { ok: true };
+  });
+  res.json(result);
+});
+
+app.get('/analytics/metrics', (req, res) => {
+  const expected = process.env.FUNNEL_METRICS_TOKEN || '';
+  if (!expected || String(req.query.token || '') !== expected) return res.status(401).json({ error: 'unauthorized' });
+  const db = loadDb();
+  const counts = {};
+  for (const name of FUNNEL_EVENT_NAMES) counts[name] = (db.analytics && db.analytics[name]) || 0;
+  res.json({ counts, note: 'Aggregated event counts; not unique users.' });
+});
+
 app.get('/subscription/status', (req, res) => {
   const deviceId = String(req.query.deviceId || '');
   if (!deviceId) return res.status(400).json({ error: 'deviceId is required' });
-  const premiumUntil = getPremiumUntil(deviceId);
-  res.json({ isPremium: premiumUntil > Date.now(), premiumUntil });
+  const db = loadDb();
+  const record = (db.devices && db.devices[deviceId]) || {};
+  const premiumUntil = record.premiumUntil || 0;
+  const trialUntil = record.trialUntil || 0;
+  res.json({ isPremium: premiumUntil > Date.now() || trialUntil > Date.now(), premiumUntil, trialUntil, trialUsed: !!record.trialStartedAt });
 });
 
 app.get('/payment/request', async (req, res) => {
@@ -241,7 +290,7 @@ app.post('/payment/verify-store', async (req, res) => {
       latestDb.devices = latestDb.devices || {};
       const currentUntil = (latestDb.devices[deviceId] && latestDb.devices[deviceId].premiumUntil) || 0;
       const premiumUntil = Math.max(currentUntil, Date.now()) + planConfig.days * 24 * 60 * 60 * 1000;
-      latestDb.devices[deviceId] = { premiumUntil };
+      latestDb.devices[deviceId] = { ...(latestDb.devices[deviceId] || {}), premiumUntil };
       latestDb.storePurchases[purchaseKey] = { deviceId, plan, channel, createdAt: Date.now() };
       // Persist the receipt and entitlement together so a retry cannot grant twice
       // if the process stops immediately after the database write.
@@ -319,7 +368,7 @@ app.get('/payment/callback', async (req, res) => {
         const currentUntil = (latestDb.devices[latestOrder.deviceId] &&
           latestDb.devices[latestOrder.deviceId].premiumUntil) || 0;
         const premiumUntil = Math.max(currentUntil, Date.now()) + latestPlan.days * 24 * 60 * 60 * 1000;
-        latestDb.devices[latestOrder.deviceId] = { premiumUntil };
+        latestDb.devices[latestOrder.deviceId] = { ...(latestDb.devices[latestOrder.deviceId] || {}), premiumUntil };
         saveDb(latestDb);
         return true;
       });

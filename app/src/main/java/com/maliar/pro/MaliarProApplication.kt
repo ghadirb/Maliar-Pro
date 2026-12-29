@@ -40,9 +40,13 @@ class MaliarProApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.maliar.pro.utils.PreferencesManager.applyThemeMode(
+            com.maliar.pro.utils.PreferencesManager(this).getThemeMode()
+        )
         createNotificationChannels()
         initializeDatabase()
-        startBackgroundService()
+        scheduleFinancialInsights()
+        scheduleDueDateReminders()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) { startedActivityCount.incrementAndGet() }
             override fun onActivityStopped(activity: Activity) { startedActivityCount.decrementAndGet() }
@@ -114,42 +118,30 @@ class MaliarProApplication : Application() {
             }
         }
         
-        // Initialize API Keys
+        // Shared/free AI access goes through AIBackendClient's server-side proxy now, not
+        // a locally-downloaded key - see AutoProvisioningManager for why. Nothing to do
+        // here at startup anymore; kept as a no-op call only so this stays the one place
+        // that would need to change if that ever changes back.
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-            try {
-                Log.d("MaliarProApplication", "🔄 Auto-provisioning API keys...")
-                val result = com.maliar.pro.utils.AutoProvisioningManager.autoProvision(this@MaliarProApplication)
-                if (result.isSuccess) {
-                    val keys = result.getOrNull() ?: emptyList()
-                    Log.d("MaliarProApplication", "✅ ${keys.size} API keys auto-provisioned and activated")
-                } else {
-                    Log.w("MaliarProApplication", "⚠️ Auto-provisioning failed: ${result.exceptionOrNull()?.message}")
-                }
-            } catch (e: Exception) {
-                Log.e("MaliarProApplication", "❌ Error in auto-provisioning", e)
-            }
+            com.maliar.pro.utils.AutoProvisioningManager.autoProvision(this@MaliarProApplication)
         }
     }
 
-    /**
-     * Starts the background keep-alive foreground service so smart reminders and the
-     * assistant stay responsive even when the app UI isn't in the foreground - unless the
-     * person has explicitly turned this off in Settings, in which case its persistent
-     * notification never appears at all. Wrapped in try/catch because starting a
-     * foreground service from Application.onCreate can throw on some OEM/Android versions
-     * if background-start restrictions apply; in that case the app still works, it just
-     * loses some background reliability instead of crashing.
-     */
-    private fun startBackgroundService() {
-        val enabled = com.maliar.pro.utils.PreferencesManager(this).isBackgroundServiceEnabled()
-        if (!enabled) {
-            Log.d("MaliarProApplication", "Background service disabled in Settings, not starting it")
-            return
+    /** Schedules the daily "پیشنهادهای هوشمند مالی" worker (on by default, see
+     *  PreferencesManager.isFinancialInsightsEnabled) - the worker itself re-checks the
+     *  preference each run and no-ops if it's been turned off since. */
+    private fun scheduleFinancialInsights() {
+        if (com.maliar.pro.utils.PreferencesManager(this).isFinancialInsightsEnabled()) {
+            com.maliar.pro.utils.FinancialInsightWorker.schedule(this)
         }
-        try {
-            com.maliar.pro.services.MaliarBackgroundService.start(this)
-        } catch (e: Exception) {
-            Log.w("MaliarProApplication", "⚠️ Could not start background service: ${e.message}")
+    }
+
+    /** Schedules the daily "یادآوری خودکار سررسیدها" worker (on by default, see
+     *  PreferencesManager.isAutoDueRemindersEnabled) - same re-check-every-run pattern as
+     *  scheduleFinancialInsights() above. */
+    private fun scheduleDueDateReminders() {
+        if (com.maliar.pro.utils.PreferencesManager(this).isAutoDueRemindersEnabled()) {
+            com.maliar.pro.utils.DueDateReminderWorker.schedule(this)
         }
     }
 }
