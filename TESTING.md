@@ -290,7 +290,7 @@
 
 - Upgrade a database created on schema 30 and confirm migration to 31 preserves customers, ledger entries, incomes, returns, and account balances.
 - Register a customer-linked credit product sale of 250,000 toman: exactly 2 loyalty points are earned in the same transaction as the income and receivable entry.
-- Return 100,000 toman of that sale: one point is reversed; return another 50,000 toman: the remaining point is reversed. Repeating the same return request must not duplicate reversals.
+- Return 100,000 toman of that sale: one point is reversed; return another 100,000 toman: the remaining point is reversed. After only 150,000 toman returned, the remaining net sale is still 100,000 toman and one point remains. Repeating the same return request must not duplicate reversals.
 - A sale created before the loyalty feature must not create a negative loyalty entry when it is returned.
 - Redeem points with an explicit manager confirmation; reject blank reward descriptions, zero/negative points, and redemption above the available balance. Confirm every redemption appears in the immutable history.
 - Create a pro-forma PDF and verify it does not create an income, receivable, stock movement, or account balance change.
