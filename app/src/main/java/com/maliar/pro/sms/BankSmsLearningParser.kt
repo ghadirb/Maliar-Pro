@@ -38,7 +38,7 @@ object BankSmsLearningParser {
         if (amount <= 0L) return null
 
         val multiplier = if (rule.amountUnit.equals("TOMAN", ignoreCase = true)) 10L else 1L
-        val amountRial = amount.toLongOrNull()?.let { safeMultiply(it, multiplier) } ?: return null
+        val amountRial = safeMultiply(amount, multiplier) ?: return null
         val balance = rule.balanceMarker.takeIf { it.isNotBlank() }
             ?.let { numberAfterMarker(normalized, it) }
             ?.let { safeMultiply(it, multiplier) }
