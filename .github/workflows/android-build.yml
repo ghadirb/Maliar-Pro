@@ -101,7 +101,7 @@ jobs:
         with:
           name: maliar-${{ matrix.store }}-release-apk
           path: app/build/outputs/apk/${{ matrix.store }}/release/*.apk
-          retention-days: 1
+          retention-days: 14
 
       - name: Upload release AAB
         if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
@@ -109,7 +109,7 @@ jobs:
         with:
           name: maliar-${{ matrix.store }}-release-aab
           path: app/build/outputs/bundle/${{ matrix.store }}Release/*.aab
-          retention-days: 1
+          retention-days: 14
 
       - name: Build debug APK
         if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'debug') }}
@@ -128,7 +128,7 @@ jobs:
         with:
           name: maliar-${{ matrix.store }}-debug-apk
           path: app/build/outputs/apk/${{ matrix.store }}/debug/*.apk
-          retention-days: 1
+          retention-days: 14
 
 
   backend-validation:
