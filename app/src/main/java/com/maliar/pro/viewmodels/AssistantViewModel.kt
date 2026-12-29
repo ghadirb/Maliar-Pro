@@ -2281,8 +2281,33 @@ class AssistantViewModel(
         // bounded summaries, never direct database access or mutation tools.
         val customerManager = com.maliar.pro.database.CustomerManager(appContext)
         val customerBalances = customerManager.getBalancesList()
-        val inventoryItems = com.maliar.pro.database.BusinessManager(appContext).getInventory().first()
-        val businessTransactions = com.maliar.pro.database.BusinessManager(appContext).getTransactions().first()
+        val customerLedgerEntries = customerManager.getAllEntriesList()
+        val customerAnalyticsSummary = com.maliar.pro.utils.CustomerAnalytics.analyze(
+            customerBalances,
+            customerLedgerEntries.groupBy { it.customerId },
+            System.currentTimeMillis()
+        )
+        val businessManager = com.maliar.pro.database.BusinessManager(appContext)
+        val inventoryItems = businessManager.getInventory().first()
+        val businessTransactions = businessManager.getTransactions().first()
+        val inventoryAdjustments = businessManager.getRecentInventoryAdjustments(30)
+        val businessReturns = accountingManager.getAllProductReturns().first()
+        val businessIncomes = accountingManager.getAllIncomesList()
+        val businessTodayStart = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val businessSummary = com.maliar.pro.utils.BusinessDashboardCalculator.calculate(
+            incomes = businessIncomes,
+            inventory = inventoryItems,
+            transactions = businessTransactions,
+            periodStart = accountingManager.getFinancialPeriodStartMillis(),
+            todayStart = businessTodayStart,
+            returns = businessReturns
+        )
+        val hasPremiumBusinessInsights = com.maliar.pro.utils.SubscriptionManager.isPremium(appContext)
         val allAssets = financialManager.getAllAssetsList()
         val allDebts = financialManager.getAllDebtsList()
         val fixedIncomes = financialManager.getAllFixedIncomesList()
@@ -2323,6 +2348,25 @@ class AssistantViewModel(
         val customerSection = if (allowAccountingContext) topCustomerBalances.joinToString("\n") {
             "- ${it.customer.name}: مانده طلب ${money(it.balance)}؛ کل فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}؛ امتیاز وفاداری ${customerLoyaltyPoints[it.customer.id] ?: 0}؛ آخرین فعالیت ${it.lastTransactionAt?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "ندارد"}"
         }.ifBlank { "مشتری ثبت نشده است." } else "دسترسی دستیار به اطلاعات حسابداری و مشتریان در تنظیمات خاموش است."
+        val customerAnalyticsSection = if (!allowAccountingContext) {
+            "دسترسی دستیار به تحلیل مشتریان در تنظیمات خاموش است."
+        } else {
+            buildString {
+                append("مشتریان تکراری (حداقل ۳ خرید):\\n")
+                append(customerAnalyticsSummary.repeatCustomers.take(12).joinToString("\\n") {
+                    "- ${it.customerName}: ${it.purchaseCount} خرید؛ فروش ${money(it.salesTotal)}؛ مانده طلب ${money(it.outstandingBalance)}"
+                }.ifBlank { "موردی شناسایی نشد." })
+                append("\\nمشتریان در معرض ریزش (حداقل ۶۰ روز بدون خرید):\\n")
+                append(customerAnalyticsSummary.atRiskCustomers.take(12).joinToString("\\n") {
+                    "- ${it.customerName}: ${it.daysSinceLastPurchase ?: 0} روز بدون خرید؛ ${it.purchaseCount} خرید؛ فروش ${money(it.salesTotal)}"
+                }.ifBlank { "موردی شناسایی نشد." })
+                append("\\nمشتریان باارزش برتر (۲۰٪ بالای فروش):\\n")
+                append(customerAnalyticsSummary.highValueCustomers.take(12).joinToString("\\n") {
+                    "- ${it.customerName}: فروش ${money(it.salesTotal)}؛ ${it.purchaseCount} خرید"
+                }.ifBlank { "موردی شناسایی نشد." })
+            }
+        }
+
         val inventorySection = if (allowAccountingContext) inventoryItems.sortedByDescending { it.quantity * it.averageUnitCost }.take(40).joinToString("\n") {
             "- ${it.name}: موجودی ${it.quantity}؛ میانگین بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}؛ حداقل موجودی ${it.minimumStock}"
         }.ifBlank { "کالایی ثبت نشده است." } else "دسترسی دستیار به موجودی در تنظیمات خاموش است."
@@ -2357,6 +2401,39 @@ class AssistantViewModel(
             val services = carServices.filter { it.carId == car.id }
             "- ${car.name} ${car.brand} ${car.model}: کیلومتر ${car.currentOdometerKm}؛ سرویس‌های قابل پیگیری: ${services.joinToString("، ") { it.name }}"
         }.ifBlank { "خودرویی ثبت نشده است." }
+        val businessAnalyticsSection = if (!allowAccountingContext) {
+            "دسترسی دستیار به تحلیل کسب‌وکار و موجودی در تنظیمات خاموش است."
+        } else {
+            buildString {
+                append("فروش خالص کالای امروز: ${money(businessSummary.todayProductSales)}\\n")
+                append("فروش خالص کالا در دوره مالی جاری: ${money(businessSummary.periodProductSales)}\\n")
+                append("سود ناخالص قابل محاسبه: ${money(businessSummary.periodGrossProfit)}\\n")
+                append("درآمد خدمات: ${money(businessSummary.serviceRevenue)}\\n")
+                append("مازاد عملیاتی پیش از هزینه‌ها: ${money(businessSummary.operatingSurplusBeforeExpenses)}\\n")
+                append("تعداد فروش کالا: ${businessSummary.periodSaleCount}؛ فروش با بهای نامشخص: ${businessSummary.uncostedProductSaleCount}\\n")
+                append("ارزش بهای تمام‌شده موجودی: ${money(businessSummary.inventoryCostValue)}؛ کالای ناموجود: ${businessSummary.outOfStockCount}\\n")
+                businessSummary.bestSellingProduct?.let { append("پرفروش‌ترین کالا: ${it.name}، فروش ${money(it.sales)}\\n") }
+                businessSummary.lowestProfitProduct?.let { append("کم‌سودترین کالای دارای بهای مشخص: ${it.name}، سود ${money(it.profit)}\\n") }
+                if (businessSummary.lowStockProducts.isNotEmpty()) {
+                    append("کالاهای زیر حداقل موجودی: ")
+                    append(businessSummary.lowStockProducts.joinToString("، ") { "${it.name} (موجودی ${it.quantity}، حداقل ${it.minimumStock})" })
+                    append("\\n")
+                }
+                if (hasPremiumBusinessInsights) {
+                    append("کالاهای کم‌گردش ۹۰روزه: ")
+                    append(businessSummary.slowMovingProducts.take(12).joinToString("؛ ") {
+                        "${it.name} (فروش ۹۰روزه ${it.soldQuantityLast90Days}، ${it.daysSinceLastSale?.let { days -> "$days روز از آخرین فروش" } ?: "بدون سابقه فروش"})"
+                    }.ifBlank { "موردی شناسایی نشد." })
+                    append("\\nپیشنهاد خرید مجدد: ")
+                    append(businessSummary.reorderRecommendations.take(12).joinToString("؛ ") {
+                        "${it.name}: پیشنهاد ${it.suggestedReorderQuantity} واحد، پوشش موجودی ${"%.1f".format(java.util.Locale.US, it.stockCoverDays)} روز، هزینه تقریبی ${it.estimatedReorderCost?.let(money) ?: "نامشخص"}"
+                    }.ifBlank { "داده کافی برای پیشنهاد خرید مجدد وجود ندارد." })
+                }
+            }
+        }
+        val inventoryAdjustmentSection = if (allowAccountingContext) inventoryAdjustments.take(30).joinToString("\\n") {
+            "- ${it.productName}: تغییر موجودی ${if (it.quantityDelta > 0) "+" else ""}${it.quantityDelta}؛ علت: ${it.reason}؛ تاریخ ${dateFormatter.format(java.util.Date(it.createdAt))}"
+        }.ifBlank { "اصلاح دستی موجودی ثبت نشده است." } else "دسترسی دستیار به تاریخچه موجودی در تنظیمات خاموش است."
         val accountSection = if (allowAssetContext) allAssets.filter {
             it.type == com.maliar.pro.database.AssetType.CASH ||
                 it.type == com.maliar.pro.database.AssetType.BANK_ACCOUNT ||
@@ -2489,6 +2566,11 @@ class AssistantViewModel(
             }
             loyaltyLines.joinToString("\n").ifBlank { "برای مشتریان منطبق، گردش امتیاز وفاداری ثبت نشده است." }
         }
+        val matchedInventoryAdjustments = if (allowAccountingContext) inventoryAdjustments.filter {
+            relevant(it.productName) || relevant(it.reason)
+        }.take(12).joinToString("\\n") {
+            "- ${it.productName}: تغییر ${if (it.quantityDelta > 0) "+" else ""}${it.quantityDelta}؛ علت ${it.reason}؛ ${dateFormatter.format(java.util.Date(it.createdAt))}"
+        }.ifBlank { "اصلاح موجودی منطبق پیدا نشد." } else "دسترسی دستیار به تاریخچه موجودی در تنظیمات خاموش است."
         val matchedInventory = if (allowAccountingContext) inventoryItems.filter { relevant(it.name) }.take(12)
             .joinToString("\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." } else "دسترسی دستیار به موجودی در تنظیمات خاموش است."
@@ -2557,12 +2639,16 @@ class AssistantViewModel(
             داده‌های بازیابی‌شده به‌صورت هدفمند برای پرسش فعلی:
             مشتریان:
             $matchedCustomers
+            تحلیل بخش‌بندی مشتریان:
+            $customerAnalyticsSection
             گردش دفتر مشتریان منطبق با نام‌های سؤال (بدون شماره تلفن یا اطلاعات تماس):
             $matchedCustomerLedger
             امتیاز وفاداری و سوابق پاداش مشتریان منطبق:
             $matchedCustomerLoyalty
             کالاها:
             $matchedInventory
+            تاریخچه اصلاح موجودی منطبق:
+            $matchedInventoryAdjustments
             دارایی‌ها:
             $matchedAssets
             بدهی‌ها:
@@ -2677,6 +2763,12 @@ class AssistantViewModel(
             $reminderSection
             - گردش‌های کسب‌وکار (حداکثر ۲۰ مورد اخیر):
             $businessSection
+            - تحلیل عملکرد کسب‌وکار، کمبود/کم‌گردشی و پیشنهاد خرید مجدد:
+            $businessAnalyticsSection
+            - تاریخچه اصلاح دستی موجودی:
+            $inventoryAdjustmentSection
+            - تحلیل مشتریان تکراری، در معرض ریزش و باارزش:
+            $customerAnalyticsSection
             - بدهکاران و طلبکاران:
             $debtorSection
             - خودروها و برنامه سرویس:
