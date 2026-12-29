@@ -13,12 +13,17 @@ data class ParsedBankSms(
     val direction: Direction,
     val timestamp: Long,
     /** Last four account digits, when the SMS contains an account number. */
-    val accountLastDigits: String? = null
+    val accountLastDigits: String? = null,
+    /** Current account balance stated by the bank, in Rials, when present. */
+    val balanceRial: Long? = null
 ) {
     enum class Direction { INCOME, EXPENSE }
 
     val amountToman: Double
         get() = amount.toDouble() / 10.0
+
+    val balanceToman: Double?
+        get() = balanceRial?.toDouble()?.div(10.0)
 }
 
 object BankSmsParser {
@@ -29,7 +34,7 @@ object BankSmsParser {
     // Some bank SMS gateways put a signed amount on its own line and the balance
     // on another line (for example the tested Vipaad message).
     private val signedAmountPattern = Regex("""(?m)^\s*([+-])\s*([0-9][0-9,٬،.]*)\s*$""")
-    private val balancePattern = Regex("""مانده\s*[:：]?\s*[0-9][0-9,٬،.]*""")
+    private val balancePattern = Regex("""مانده\s*[:：]?\s*([0-9][0-9,٬،.]*)""")
     private val accountPattern = Regex("""حساب\s*[:：]?\s*([0-9]{4,18})""")
 
     // Explicit deny-list for telecom, recharge, billing, and non-bank service senders.
@@ -125,13 +130,17 @@ object BankSmsParser {
         val amount = amountText.filter { it.isDigit() }.toLongOrNull() ?: return null
         if (amount <= 0L) return null
         val lastFour = accountPattern.find(lower)?.groupValues?.getOrNull(1)?.takeLast(4)
+        val balance = balancePattern.find(lower)?.groupValues?.getOrNull(1)
+            ?.filter { it.isDigit() }
+            ?.toLongOrNull()
 
         return ParsedBankSms(
             sender = senderText,
             amount = amount,
             direction = direction,
             timestamp = timestamp,
-            accountLastDigits = lastFour
+            accountLastDigits = lastFour,
+            balanceRial = balance
         )
     }
 
