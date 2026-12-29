@@ -3,7 +3,6 @@ package com.maliar.pro.ui.search
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,7 +23,7 @@ import kotlinx.coroutines.withContext
 /** Read-only search across existing customer, accounting and inventory records. */
 class GlobalSearchFragment : Fragment() {
     private data class SearchRecord(val category: String, val title: String, val detail: String) {
-        val searchable: String get() = normalize("$category $title $detail")
+        val searchable: String get() = normalizeSearchText("$category $title $detail")
     }
 
     private lateinit var queryInput: EditText
@@ -46,7 +45,7 @@ class GlobalSearchFragment : Fragment() {
         })
         queryInput = EditText(context).apply {
             hint = "نام مشتری، کالا، شرح درآمد یا هزینه..."
-            singleLine = true
+            setSingleLine(true)
             setPadding(16, 12, 16, 12)
         }
         root.addView(queryInput, LinearLayout.LayoutParams(
@@ -117,7 +116,7 @@ class GlobalSearchFragment : Fragment() {
 
     private fun render(rawQuery: String) {
         if (!::resultContainer.isInitialized) return
-        val query = normalize(rawQuery)
+        val query = normalizeSearchText(rawQuery)
         resultContainer.removeAllViews()
         if (query.isBlank()) {
             statusText.text = "برای شروع، نام یا بخشی از شرح موردنظر را بنویسید."
@@ -160,3 +159,7 @@ class GlobalSearchFragment : Fragment() {
         .replace('ي', 'ی').replace('ك', 'ک').replace("‌", " ")
         .replace(Regex("\\s+"), " ")
 }
+
+private fun normalizeSearchText(value: String): String = value.trim().lowercase()
+    .replace('ي', 'ی').replace('ك', 'ک').replace("‌", " ")
+    .replace(Regex("\\s+"), " ")
