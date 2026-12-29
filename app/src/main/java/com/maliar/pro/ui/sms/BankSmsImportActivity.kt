@@ -123,7 +123,6 @@ class BankSmsImportActivity : AppCompatActivity() {
             minLines = 3
             maxLines = 7
             gravity = Gravity.TOP or Gravity.RIGHT
-            setTextIsSelectable(true)
         }
         content.addView(pastedMessageInput)
         content.addView(Button(this).apply {
