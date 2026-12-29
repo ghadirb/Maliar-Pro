@@ -272,3 +272,15 @@
 - Ask a broad question with no matching name and verify the assistant does not invent a specific record or claim that the model can query the live database.
 - Verify long analytical answers are not prematurely cut off by the Liara response token limit.
 - Confirm analysis questions never trigger a write preview; all supported write operations still require the app's explicit confirmation flow.
+
+ 
+## جست‌وجوی سراسری — نسخه 2.5.11
+- از میانبر «جست‌وجوی سراسری در اطلاعات» در خانه وارد شوید.
+- نام کامل و بخشی از نام مشتری را جست‌وجو کنید؛ نام و شماره تماس/توضیحات همان مشتری باید در نتایج دیده شود.
+- نام یا بخشی از نام کالا را جست‌وجو کنید؛ موجودی و میانگین بهای خرید همان کالا نمایش داده شود.
+- شرح و دسته‌بندی درآمد و هزینه را جست‌وجو کنید؛ نتایج هر دو نوع تراکنش با برچسب جدا نمایش داده شوند.
+- نام تأمین‌کننده یا شرح تراکنش کسب‌وکار را جست‌وجو کنید.
+- شکل‌های عربی «ي/ك» و فارسی «ی/ک» باید در جست‌وجو معادل در نظر گرفته شوند.
+- جست‌وجو فقط خواندنی است؛ تعداد رکوردهای مالی، مانده حساب‌ها، موجودی کالا و سوابق مشتری پس از جست‌وجو نباید تغییر کند.
+- با عبارت بدون نتیجه، پیام «موردی پیدا نشد» نمایش داده شود و برنامه متوقف نشود.
+- مسیر ارائه‌دهنده اصلی دستیار و کلید GapGPT را قبل و بعد از این نسخه بررسی کنید؛ باید بدون تغییر و همچنان انتخاب اصلی باقی بماند.
