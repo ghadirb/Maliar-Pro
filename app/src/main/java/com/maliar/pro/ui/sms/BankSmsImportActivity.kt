@@ -374,8 +374,13 @@ class BankSmsImportActivity : AppCompatActivity() {
                         markerInput.error = "برای آموزش پیامک‌های بعدی، یک عبارت ثابت قبل از مبلغ وارد کنید."
                         return@setOnClickListener
                     }
-                    if (BankSmsLearningParser.extractNumberAfterMarker(currentBody, marker) == null) {
+                    val amountFromMarker = BankSmsLearningParser.extractNumberAfterMarker(currentBody, marker)
+                    if (amountFromMarker == null) {
                         markerInput.error = "این عبارت در نمونه انتخابی به مبلغ نمی‌رسد؛ عبارت دقیق‌تری وارد کنید."
+                        return@setOnClickListener
+                    }
+                    if (amountFromMarker != amount) {
+                        markerInput.error = "مبلغی که از این عبارت استخراج می‌شود با مبلغ واردشده برابر نیست. عبارت یا مبلغ را اصلاح کنید."
                         return@setOnClickListener
                     }
                     saveLearningRule(rule)
