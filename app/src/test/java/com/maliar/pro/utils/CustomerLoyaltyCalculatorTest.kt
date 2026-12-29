@@ -18,7 +18,7 @@ class CustomerLoyaltyCalculatorTest {
         ))
         assertEquals(1, CustomerLoyaltyCalculator.pointsToReverse(
             saleAmount = 250_000.0, previouslyReturnedRevenue = 100_000.0,
-            currentReturnedRevenue = 50_000.0, originallyEarnedPoints = 2,
+            currentReturnedRevenue = 100_000.0, originallyEarnedPoints = 2,
             alreadyReversedPoints = 1
         ))
     }
