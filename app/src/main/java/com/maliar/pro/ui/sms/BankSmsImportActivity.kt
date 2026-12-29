@@ -174,7 +174,7 @@ class BankSmsImportActivity : AppCompatActivity() {
             }
             matches.forEach { addCandidateCard(it) }
             importButton = Button(this@BankSmsImportActivity).apply {
-                text = "ثبت موارد انتخاب‌شده در حسابداری"
+                text = "تأیید ثبت و همگام‌سازی انتخاب‌ها"
                 setOnClickListener { confirmImport() }
             }
             content.addView(importButton)
@@ -311,7 +311,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         }
         val syncBalance = CheckBox(this).apply {
             text = if (balanceText != null) {
-                "پس از ثبت، مانده اعلام‌شده بانک ($balanceText تومان) جایگزین مانده حساب بانکی شود."
+                "مانده اعلام‌شده بانک ($balanceText تومان) جایگزین موجودی فعلی این حساب بانکی شود؛ فقط در صورت اطمینان از درستی شماره حساب و تاریخ پیامک."
             } else {
                 "این پیامک مانده حساب بانکی را اعلام نمی‌کند."
             }
