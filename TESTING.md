@@ -297,3 +297,14 @@
 - Export a PDF invoice from a customer-linked sale and verify the customer, date, sale number, item, quantity, discount, and final amount.
 - Confirm Persian text is rendered right-to-left and the PDF can be saved using Android's document picker.
 - Confirm GapGPT remains the primary assistant provider and its endpoint/key configuration is unchanged; Liara settings remain independent.
+
+
+## Customer cash sales and loyalty (2.5.13)
+- Record a cash sale for an existing customer and verify it creates one income, reduces stock when a product is selected, increases the selected cash/bank account, and earns loyalty points in one transaction.
+- Verify a cash sale appears in customer sales history but does not increase the customer's receivable balance.
+- Record a credit sale and a cash sale for the same customer; customer balance must include only the credit sale minus payments/returns, while total sales shows both.
+- Return a cash sale: the return must be treated as a cash refund, not as a reduction of customer receivables; require a refund account when cash is due.
+- Delete a cash sale without returns: linked income/account/stock effects are reversed and earned loyalty points are reversed exactly once.
+- A cash sale with a recorded return must not be deletable; its return audit trail and balances remain intact.
+- Verify existing CREDIT_SALE, PAYMENT, ADJUSTMENT and RETURN records retain their prior balances and behavior.
+- Verify GapGPT remains the primary assistant provider and no provider/key setting is changed.
