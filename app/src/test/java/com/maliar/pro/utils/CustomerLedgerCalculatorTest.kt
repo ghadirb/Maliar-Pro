@@ -17,6 +17,27 @@ class CustomerLedgerCalculatorTest {
         assertEquals(1_800_000.0, totals.balance, 0.0)
     }
 
+    @Test fun cashSalesAreIncludedInSalesButDoNotIncreaseReceivables() {
+        val totals = CustomerLedgerCalculator.totals(listOf(
+            CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 2_000.0, linkedIncomeId = 41),
+            CustomerLedgerEntry(id = 2, customerId = 1, type = CustomerLedgerType.CASH_SALE, amount = 3_000.0, linkedIncomeId = 42),
+            CustomerLedgerEntry(id = 3, customerId = 1, type = CustomerLedgerType.PAYMENT, amount = 500.0)
+        ))
+        assertEquals(5_000.0, totals.sales, 0.0)
+        assertEquals(2_000.0, totals.creditSales, 0.0)
+        assertEquals(1_500.0, totals.balance, 0.0)
+    }
+
+    @Test fun cashSaleAllocationIsFullyPaidAndHasNoReceivable() {
+        val entries = listOf(CustomerLedgerEntry(
+            id = 1, customerId = 1, type = CustomerLedgerType.CASH_SALE,
+            amount = 1_000.0, date = 10, linkedIncomeId = 77
+        ))
+        val allocation = CustomerLedgerCalculator.allocationForSale(entries, 77)
+        assertEquals(0.0, allocation.outstandingReceivable, 0.0)
+        assertEquals(1_000.0, allocation.paidAmount, 0.0)
+    }
+
     @Test fun returnedCreditSaleReducesCustomerBalance() {
         val totals = CustomerLedgerCalculator.totals(listOf(
             CustomerLedgerEntry(id = 1, customerId = 1, type = CustomerLedgerType.CREDIT_SALE, amount = 2_000.0, linkedIncomeId = 41),
