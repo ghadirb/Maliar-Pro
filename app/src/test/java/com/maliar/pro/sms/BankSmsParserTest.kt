@@ -97,3 +97,5 @@ class BankSmsParserTest {
         ))
     }
 }
+
+// Focused CI trigger for the explicit bank-fee debit regression cases.
