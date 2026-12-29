@@ -51,7 +51,8 @@ import java.util.Locale
 class BankSmsImportActivity : AppCompatActivity() {
     private data class Candidate(
         val fingerprint: String,
-        val transaction: ParsedBankSms
+        val transaction: ParsedBankSms,
+        val alreadyImported: Boolean = false
     )
 
     private data class CandidateControls(
@@ -166,7 +167,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                     .filter { it.type == AssetType.BANK_ACCOUNT || it.type == AssetType.CASH }
             }
             val matches = result.first.sortedByDescending { it.transaction.timestamp }
-            status.text = "تراکنش‌های بانکی جدید شناسایی‌شده در ۹۰ روز اخیر: ${matches.size}\nموارد از قبل ثبت‌شده نمایش داده نمی‌شوند."
+            status.text = "پیامک‌های بانکی قابل بررسی در ۹۰ روز اخیر: ${matches.size}\nموارد قبلاً ثبت‌شده فقط برای همگام‌سازی مانده نشان داده می‌شوند و دوباره وارد حسابداری نمی‌شوند."
             if (matches.isEmpty()) {
                 addResultText("پیامک بانکی جدیدی برای ثبت پیدا نشد. اگر قالب بانک دیگری پشتیبانی نشود، نام فرستنده و متن نمونه را می‌توان برای افزودن الگوی آن بررسی کرد.")
                 return@launch
@@ -214,9 +215,14 @@ class BankSmsImportActivity : AppCompatActivity() {
                     val body = it.getString(bodyIndex).orEmpty()
                     val timestamp = it.getLong(dateIndex)
                     val fingerprint = fingerprint(sender, body, timestamp)
-                    if (fingerprint in processed || !seen.add(fingerprint)) continue
+                    if (!seen.add(fingerprint)) continue
                     val parsed = BankSmsParser.parse(sender, body, timestamp) ?: continue
-                    matches += Candidate(fingerprint, parsed)
+                    val alreadyImported = fingerprint in processed
+                    // Previously imported rows are retained only when they carry an exact
+                    // bank balance snapshot, so the user can reconcile balances later
+                    // without creating a duplicate income/expense.
+                    if (alreadyImported && parsed.balanceToman == null) continue
+                    matches += Candidate(fingerprint, parsed, alreadyImported)
                 }
             }
             return matches to null
@@ -251,9 +257,11 @@ class BankSmsImportActivity : AppCompatActivity() {
         val accountSuffix = item.accountLastDigits?.let { " | حساب: ****$it" }.orEmpty()
 
         val include = CheckBox(this).apply {
-            text = "$direction | $toman تومان\nمبلغ پیامک: $rial ریال\n${item.sender}  $date$accountSuffix"
+            text = (if (candidate.alreadyImported) "قبلاً ثبت شده | " else "") +
+                "$direction | $toman تومان\nمبلغ پیامک: $rial ریال\n${item.sender}  $date$accountSuffix"
             textSize = 14f
-            isChecked = true
+            isChecked = !candidate.alreadyImported
+            isEnabled = !candidate.alreadyImported
             gravity = Gravity.RIGHT
         }
         panel.addView(include)
@@ -345,18 +353,28 @@ class BankSmsImportActivity : AppCompatActivity() {
     }
 
     private fun confirmImport() {
-        val selected = controls.filter { it.include.isChecked }
+        val selected = controls.filter { it.include.isChecked || it.syncBalance.isChecked }
         if (selected.isEmpty()) {
-            Toast.makeText(this, "هیچ تراکنشی انتخاب نشده است.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "هیچ تراکنش یا همگام‌سازی مانده‌ای انتخاب نشده است.", Toast.LENGTH_SHORT).show()
             return
         }
-        val total = selected.sumOf { it.candidate.transaction.amountToman }
+        val newTransactions = selected.filter {
+            it.include.isChecked && !it.candidate.alreadyImported
+        }
+        val balanceRows = selected.filter { it.syncBalance.isChecked }
+        val total = newTransactions.sumOf { it.candidate.transaction.amountToman }
         val totalText = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(total)
         AlertDialog.Builder(this)
-            .setTitle("تأیید ثبت در حسابداری")
-            .setMessage("تعداد موارد انتخاب‌شده: ${selected.size}\nجمع مبالغ: $totalText تومان\n\nواریزها در درآمد و برداشت‌ها در هزینه ثبت می‌شوند و با انتخاب حساب، اثر تراکنش روی مانده اعمال می‌شود. همگام‌سازی مانده فقط برای پیامک دارای مانده و با تیک جداگانه انجام می‌شود؛ جدیدترین مانده صریح بانک جایگزین مانده حساب خواهد شد. اتصال‌های ذخیره‌شده فقط روی همین گوشی می‌مانند.")
+            .setTitle("تأیید ثبت و همگام‌سازی حساب")
+            .setMessage(
+                "تراکنش جدید برای ثبت: ${newTransactions.size}\n" +
+                    "جمع مبالغ تراکنش‌های جدید: $totalText تومان\n" +
+                    "مانده حساب برای به‌روزرسانی: ${balanceRows.size}\n\n" +
+                    "تراکنش‌های قبلاً ثبت‌شده دوباره وارد حسابداری نمی‌شوند. " +
+                    "مانده انتخاب‌شده از پیامک فقط پس از تأیید شما جایگزین مانده فعلی حساب بانکی می‌شود."
+            )
             .setNegativeButton("بازبینی", null)
-            .setPositiveButton("تأیید و ثبت") { _, _ -> importSelected(selected) }
+            .setPositiveButton("تأیید") { _, _ -> importSelected(selected) }
             .show()
     }
 
@@ -371,16 +389,23 @@ class BankSmsImportActivity : AppCompatActivity() {
             val manager = AccountingManager(applicationContext)
             // Keep only the newest explicitly accepted bank balance for each linked account.
             val balanceUpdates = linkedMapOf<Long, Pair<Long, Double>>()
+            val handledRows = mutableListOf<CandidateControls>()
 
             selected.forEach { row ->
                 val item = row.candidate.transaction
+                val shouldImport = row.include.isChecked && !row.candidate.alreadyImported
+                val shouldSyncBalance = row.syncBalance.isChecked
+                if (!shouldImport && !shouldSyncBalance) return@forEach
+
                 val amountToman = item.amountToman
-                if (amountToman <= 0.0) {
+                if (shouldImport && amountToman <= 0.0) {
                     failed++
                     return@forEach
                 }
                 val category = row.category.text?.toString()?.trim().orEmpty()
-                    .ifBlank { if (item.direction == ParsedBankSms.Direction.INCOME) "واریز بانکی" else "برداشت بانکی" }
+                    .ifBlank {
+                        if (item.direction == ParsedBankSms.Direction.INCOME) "واریز بانکی" else "برداشت بانکی"
+                    }
                 val accountId = if (row.account.selectedItemPosition > 0) {
                     accounts.getOrNull(row.account.selectedItemPosition - 1)?.id
                 } else null
@@ -390,45 +415,48 @@ class BankSmsImportActivity : AppCompatActivity() {
                     item.accountLastDigits?.let { append(" - حساب ****$it") }
                     append(" (ورود از پیامک بانکی)")
                 }
+
                 try {
-                    withContext(Dispatchers.IO) {
-                        when (item.direction) {
-                            ParsedBankSms.Direction.INCOME -> manager.addIncome(
-                                Income(
-                                    amount = amountToman,
-                                    description = description,
-                                    date = item.timestamp,
-                                    category = category,
-                                    accountId = accountId
+                    if (shouldImport) {
+                        withContext(Dispatchers.IO) {
+                            when (item.direction) {
+                                ParsedBankSms.Direction.INCOME -> manager.addIncome(
+                                    Income(
+                                        amount = amountToman,
+                                        description = description,
+                                        date = item.timestamp,
+                                        category = category,
+                                        accountId = accountId
+                                    )
                                 )
-                            )
-                            ParsedBankSms.Direction.EXPENSE -> manager.addExpense(
-                                Expense(
-                                    amount = amountToman,
-                                    description = description,
-                                    date = item.timestamp,
-                                    category = category,
-                                    accountId = accountId
-                                ),
-                                useDefaultAccount = false
-                            )
+                                ParsedBankSms.Direction.EXPENSE -> manager.addExpense(
+                                    Expense(
+                                        amount = amountToman,
+                                        description = description,
+                                        date = item.timestamp,
+                                        category = category,
+                                        accountId = accountId
+                                    ),
+                                    useDefaultAccount = false
+                                )
+                            }
                         }
+                        processed += row.candidate.fingerprint
+                        preferences.edit().putStringSet(PROCESSED_HASHES_KEY, processed.toSet()).apply()
+                        imported++
                     }
+
                     if (accountId != null && row.rememberConnection.isChecked) {
                         preferences.edit().putLong(connectionKey(item), accountId).apply()
                     }
                     val snapshot = item.balanceToman
-                    if (accountId != null && row.syncBalance.isChecked && snapshot != null) {
+                    if (accountId != null && shouldSyncBalance && snapshot != null) {
                         val previous = balanceUpdates[accountId]
                         if (previous == null || item.timestamp > previous.first) {
                             balanceUpdates[accountId] = item.timestamp to snapshot
                         }
                     }
-                    processed += row.candidate.fingerprint
-                    preferences.edit().putStringSet(PROCESSED_HASHES_KEY, processed.toSet()).apply()
-                    imported++
-                    content.removeView(row.card)
-                    controls.remove(row)
+                    handledRows += row
                 } catch (_: Exception) {
                     failed++
                 }
@@ -443,12 +471,19 @@ class BankSmsImportActivity : AppCompatActivity() {
                 if (updated) balancesUpdated++
             }
 
-            status.text = "ثبت انجام شد: $imported مورد موفق" +
-                (if (failed > 0) " | ناموفق: $failed مورد (موارد موفق برای جلوگیری از ثبت تکراری علامت‌گذاری شدند)." else " | موارد انتخاب‌نشده ثبت نشدند.") +
-                (if (balancesUpdated > 0) " | مانده دقیق $balancesUpdated حساب بانکی از جدیدترین پیامک انتخاب‌شده به‌روزرسانی شد." else "")
+            handledRows.forEach { content.removeView(it.card) }
+            controls.removeAll(handledRows.toSet())
+
+            status.text = "ثبت انجام شد: $imported تراکنش جدید" +
+                (if (balancesUpdated > 0) " | مانده دقیق $balancesUpdated حساب بانکی از جدیدترین پیامک انتخاب‌شده به‌روزرسانی شد." else "") +
+                (if (failed > 0) " | ناموفق: $failed مورد." else "")
             importButton.isEnabled = controls.isNotEmpty()
             if (controls.isEmpty()) importButton.visibility = View.GONE
-            Toast.makeText(this@BankSmsImportActivity, "تعداد تراکنش‌های ثبت‌شده: $imported", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this@BankSmsImportActivity,
+                "تراکنش ثبت‌شده: $imported | مانده به‌روزشده: $balancesUpdated",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
