@@ -102,7 +102,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
     private fun readAndPreview() {
         status.text = "در حال بررسی محلی پیامک‌ها..."
-        content.removeViews(3, (content.childCount - 3).coerceAtLeast(0))
+        content.removeViews(4, (content.childCount - 4).coerceAtLeast(0))
         val cutoff = System.currentTimeMillis() - 90L * 24L * 60L * 60L * 1000L
         val matches = mutableListOf<ParsedBankSms>()
         try {
