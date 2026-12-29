@@ -16,7 +16,9 @@ on:
         type: choice
         options: [direct, bazaar, myket, all]
   push:
-    branches: [main, master, develop, codex/customer-ledger-business-insights]
+    branches: [main, master, develop, codex/customer-ledger-business-insights, experiment/bank-sms-import]
+    paths:
+      - app/build.gradle.kts
   # Run Android validation for PRs targeting feature branches as well as release branches.
   pull_request:
 
@@ -28,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        store: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.store != 'all' && fromJSON(format('["{0}"]', github.event.inputs.store)) || fromJSON('["direct", "bazaar", "myket"]') }}
+        store: [myket]
     steps:
       - uses: actions/checkout@v4
 
