@@ -2348,8 +2348,14 @@ class AssistantViewModel(
         val customerSection = if (allowAccountingContext) topCustomerBalances.joinToString("\n") {
             "- ${it.customer.name}: مانده طلب ${money(it.balance)}؛ کل فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}؛ امتیاز وفاداری ${customerLoyaltyPoints[it.customer.id] ?: 0}؛ آخرین فعالیت ${it.lastTransactionAt?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "ندارد"}"
         }.ifBlank { "مشتری ثبت نشده است." } else "دسترسی دستیار به اطلاعات حسابداری و مشتریان در تنظیمات خاموش است."
+        // Advanced customer segmentation is a Premium feature in both the customer
+        // screen and the assistant. Keep ordinary customer balances available to free
+        // users, but never include loyalty/churn/high-value analytics in the model prompt
+        // unless the subscription entitlement is active.
         val customerAnalyticsSection = if (!allowAccountingContext) {
             "دسترسی دستیار به تحلیل مشتریان در تنظیمات خاموش است."
+        } else if (!hasPremiumBusinessInsights) {
+            "تحلیل پیشرفته مشتریان (مشتریان تکراری، در معرض ریزش و باارزش) از امکانات پرمیوم است. برای استفاده، اشتراک پرمیوم را فعال کنید."
         } else {
             buildString {
                 append("مشتریان تکراری (حداقل ۳ خرید):\n")
