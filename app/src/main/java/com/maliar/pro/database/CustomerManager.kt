@@ -41,6 +41,8 @@ class CustomerManager(context: Context) {
         }
 
     suspend fun getEntriesList(customerId: Long): List<CustomerLedgerEntry> = dao.getEntriesList(customerId)
+    /** Read-only complete ledger snapshot for local customer analytics; no contact data is exposed. */
+    suspend fun getAllEntriesList(): List<CustomerLedgerEntry> = dao.getAllEntriesList()
 
     suspend fun getBalancesList(): List<CustomerBalance> {
         val customers = getAll().first()
