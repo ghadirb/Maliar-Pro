@@ -263,3 +263,12 @@
 - در ثبت خرید، تعداد خالی به‌صورت پیش‌فرض ۱ در نظر گرفته شود؛ تعداد صفر، منفی یا غیرعددی باید رد شود و نباید خرید ثبت کند.
 - پس از هر ورودی نامعتبر، تعداد خریدها، قیمت‌های بازار و موجودی را بررسی کنید؛ نباید تغییری کرده باشند.
 - لغو ثبت قیمت یا خرید باید بدون نوشتن اطلاعات پایان یابد.
+
+
+## Assistant provider context parity (2.5.10)
+- Configure a Liara personal key and ask a question that names one existing customer. Verify the answer uses that customer's actual balance and matching ledger movements, not another customer's data.
+- Ask a question naming a product and verify the response uses matching inventory details when available.
+- Repeat the same customer/product questions through the shared proxy and GapGPT paths; the retrieved local context should be equivalent across providers.
+- Ask a broad question with no matching name and verify the assistant does not invent a specific record or claim that the model can query the live database.
+- Verify long analytical answers are not prematurely cut off by the Liara response token limit.
+- Confirm analysis questions never trigger a write preview; all supported write operations still require the app's explicit confirmation flow.
