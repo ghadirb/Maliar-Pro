@@ -20,6 +20,45 @@
             android:textStyle="bold"
             android:layout_marginBottom="16dp" />
 
+        <!-- EXPERIMENT ONLY: bank SMS import entry point; isolated on its own branch. -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🧪 آزمایش ورود پیامک بانکی"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="نمونه آزمایشی؛ فقط با درخواست شما پیامک‌های موجود را روی گوشی بررسی می‌کند. هیچ پیامکی در پس‌زمینه خوانده یا به اینترنت ارسال نمی‌شود."
+                    android:textSize="12sp"
+                    android:textColor="#757575" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/bankSmsImportButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="باز کردن آزمایش پیامک بانکی" />
+
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
