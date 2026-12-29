@@ -504,11 +504,9 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
-        // Play-Safe test build (test-07-clean-sms): the bank_accounts / processed_sms
-        // tables and their migration were removed along with the rest of SMS Banking.
-        // fallbackToDestructiveMigration() below is enough to take any existing installed
-        // copy of the app (schema versions 1-4, with or without those two tables) to this
-        // build's version-4 schema.
+        // Every published schema version (1-31) has an explicit additive migration path.
+        // SMS tables from schema v4 are left untouched as unused extra tables; they are not
+        // part of the current Room entity model and no user data is deleted during upgrade.
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
