@@ -308,3 +308,15 @@
 - A cash sale with a recorded return must not be deletable; its return audit trail and balances remain intact.
 - Verify existing CREDIT_SALE, PAYMENT, ADJUSTMENT and RETURN records retain their prior balances and behavior.
 - Verify GapGPT remains the primary assistant provider and no provider/key setting is changed.
+
+
+## Finalization and upgrade safety (2.5.14)
+- Upgrade a real v4 database to v31 using the explicit migration chain; verify contacts, incomes, expenses, assets, debts, goals, checks, installments and reminders are unchanged.
+- Also exercise migration paths v1->31, v2->31 and v3->31 using representative fixtures; confirm no destructive fallback is configured and all existing rows remain.
+- Confirm legacy v4 bank_accounts / processed_sms tables are left untouched as unused extra tables; no SMS permission or receiver is enabled in the Play-Safe build.
+- Verify Room creates the new cars, meal plans, food prices, budgets, periodic payments, market, gold, inventory, customer, returns and loyalty tables through their individual migrations.
+- Ask the assistant about current Jalali-month budgets, recurring payments, account balances, gold holdings, food prices, meal plan costs, customer loyalty points/history, inventory, business transactions, assets, debts, goals, installments, checks and car services.
+- Repeat assistant questions with AI accounting access disabled, assets disabled, goals disabled and meal suggestions disabled; confirm corresponding private sections are not sent in the prompt.
+- Verify GapGPT remains the primary configured provider and both shared-proxy and personal-key assistant paths use the same permission-aware context builder.
+- Verify assistant explanations never claim a database write unless the app's local action flow actually committed it.
+- Verify versionCode 40 upgrades the installed app without uninstalling or clearing app data.
