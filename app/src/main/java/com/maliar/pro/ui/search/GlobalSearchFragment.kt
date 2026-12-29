@@ -155,9 +155,6 @@ class GlobalSearchFragment : Fragment() {
         }
     }
 
-    private fun normalize(value: String): String = value.trim().lowercase()
-        .replace('ي', 'ی').replace('ك', 'ک').replace("‌", " ")
-        .replace(Regex("\\s+"), " ")
 }
 
 private fun normalizeSearchText(value: String): String = value.trim().lowercase()
