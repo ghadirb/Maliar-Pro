@@ -222,6 +222,7 @@ class CustomerLedgerFragment : Fragment() {
                 val label = when (item.type) {
                     LoyaltyTransactionType.EARN -> "کسب امتیاز"
                     LoyaltyTransactionType.RETURN_REVERSAL -> "کسر بابت برگشت"
+                    LoyaltyTransactionType.SALE_VOID_REVERSAL -> "ابطال امتیاز فروش حذف‌شده"
                     LoyaltyTransactionType.REDEEM -> "دریافت پاداش"
                 }
                 historyRows.addView(note("$label · ${if (item.pointsDelta > 0) "+" else ""}${item.pointsDelta} امتیاز\n${item.note}"))
