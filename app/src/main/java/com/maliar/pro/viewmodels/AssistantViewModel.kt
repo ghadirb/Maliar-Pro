@@ -2352,16 +2352,16 @@ class AssistantViewModel(
             "دسترسی دستیار به تحلیل مشتریان در تنظیمات خاموش است."
         } else {
             buildString {
-                append("مشتریان تکراری (حداقل ۳ خرید):\\n")
-                append(customerAnalyticsSummary.repeatCustomers.take(12).joinToString("\\n") {
+                append("مشتریان تکراری (حداقل ۳ خرید):\n")
+                append(customerAnalyticsSummary.repeatCustomers.take(12).joinToString("\n") {
                     "- ${it.customerName}: ${it.purchaseCount} خرید؛ فروش ${money(it.salesTotal)}؛ مانده طلب ${money(it.outstandingBalance)}"
                 }.ifBlank { "موردی شناسایی نشد." })
-                append("\\nمشتریان در معرض ریزش (حداقل ۶۰ روز بدون خرید):\\n")
-                append(customerAnalyticsSummary.atRiskCustomers.take(12).joinToString("\\n") {
+                append("\nمشتریان در معرض ریزش (حداقل ۶۰ روز بدون خرید):\n")
+                append(customerAnalyticsSummary.atRiskCustomers.take(12).joinToString("\n") {
                     "- ${it.customerName}: ${it.daysSinceLastPurchase ?: 0} روز بدون خرید؛ ${it.purchaseCount} خرید؛ فروش ${money(it.salesTotal)}"
                 }.ifBlank { "موردی شناسایی نشد." })
-                append("\\nمشتریان باارزش برتر (۲۰٪ بالای فروش):\\n")
-                append(customerAnalyticsSummary.highValueCustomers.take(12).joinToString("\\n") {
+                append("\nمشتریان باارزش برتر (۲۰٪ بالای فروش):\n")
+                append(customerAnalyticsSummary.highValueCustomers.take(12).joinToString("\n") {
                     "- ${it.customerName}: فروش ${money(it.salesTotal)}؛ ${it.purchaseCount} خرید"
                 }.ifBlank { "موردی شناسایی نشد." })
             }
@@ -2405,33 +2405,33 @@ class AssistantViewModel(
             "دسترسی دستیار به تحلیل کسب‌وکار و موجودی در تنظیمات خاموش است."
         } else {
             buildString {
-                append("فروش خالص کالای امروز: ${money(businessSummary.todayProductSales)}\\n")
-                append("فروش خالص کالا در دوره مالی جاری: ${money(businessSummary.periodProductSales)}\\n")
-                append("سود ناخالص قابل محاسبه: ${money(businessSummary.periodGrossProfit)}\\n")
-                append("درآمد خدمات: ${money(businessSummary.serviceRevenue)}\\n")
-                append("مازاد عملیاتی پیش از هزینه‌ها: ${money(businessSummary.operatingSurplusBeforeExpenses)}\\n")
-                append("تعداد فروش کالا: ${businessSummary.periodSaleCount}؛ فروش با بهای نامشخص: ${businessSummary.uncostedProductSaleCount}\\n")
-                append("ارزش بهای تمام‌شده موجودی: ${money(businessSummary.inventoryCostValue)}؛ کالای ناموجود: ${businessSummary.outOfStockCount}\\n")
-                businessSummary.bestSellingProduct?.let { append("پرفروش‌ترین کالا: ${it.name}، فروش ${money(it.sales)}\\n") }
-                businessSummary.lowestProfitProduct?.let { append("کم‌سودترین کالای دارای بهای مشخص: ${it.name}، سود ${money(it.profit)}\\n") }
+                append("فروش خالص کالای امروز: ${money(businessSummary.todayProductSales)}\n")
+                append("فروش خالص کالا در دوره مالی جاری: ${money(businessSummary.periodProductSales)}\n")
+                append("سود ناخالص قابل محاسبه: ${money(businessSummary.periodGrossProfit)}\n")
+                append("درآمد خدمات: ${money(businessSummary.serviceRevenue)}\n")
+                append("مازاد عملیاتی پیش از هزینه‌ها: ${money(businessSummary.operatingSurplusBeforeExpenses)}\n")
+                append("تعداد فروش کالا: ${businessSummary.periodSaleCount}؛ فروش با بهای نامشخص: ${businessSummary.uncostedProductSaleCount}\n")
+                append("ارزش بهای تمام‌شده موجودی: ${money(businessSummary.inventoryCostValue)}؛ کالای ناموجود: ${businessSummary.outOfStockCount}\n")
+                businessSummary.bestSellingProduct?.let { append("پرفروش‌ترین کالا: ${it.name}، فروش ${money(it.sales)}\n") }
+                businessSummary.lowestProfitProduct?.let { append("کم‌سودترین کالای دارای بهای مشخص: ${it.name}، سود ${money(it.profit)}\n") }
                 if (businessSummary.lowStockProducts.isNotEmpty()) {
                     append("کالاهای زیر حداقل موجودی: ")
                     append(businessSummary.lowStockProducts.joinToString("، ") { "${it.name} (موجودی ${it.quantity}، حداقل ${it.minimumStock})" })
-                    append("\\n")
+                    append("\n")
                 }
                 if (hasPremiumBusinessInsights) {
                     append("کالاهای کم‌گردش ۹۰روزه: ")
                     append(businessSummary.slowMovingProducts.take(12).joinToString("؛ ") {
                         "${it.name} (فروش ۹۰روزه ${it.soldQuantityLast90Days}، ${it.daysSinceLastSale?.let { days -> "$days روز از آخرین فروش" } ?: "بدون سابقه فروش"})"
                     }.ifBlank { "موردی شناسایی نشد." })
-                    append("\\nپیشنهاد خرید مجدد: ")
+                    append("\nپیشنهاد خرید مجدد: ")
                     append(businessSummary.reorderRecommendations.take(12).joinToString("؛ ") {
                         "${it.name}: پیشنهاد ${it.suggestedReorderQuantity} واحد، پوشش موجودی ${"%.1f".format(java.util.Locale.US, it.stockCoverDays)} روز، هزینه تقریبی ${it.estimatedReorderCost?.let(money) ?: "نامشخص"}"
                     }.ifBlank { "داده کافی برای پیشنهاد خرید مجدد وجود ندارد." })
                 }
             }
         }
-        val inventoryAdjustmentSection = if (allowAccountingContext) inventoryAdjustments.take(30).joinToString("\\n") {
+        val inventoryAdjustmentSection = if (allowAccountingContext) inventoryAdjustments.take(30).joinToString("\n") {
             "- ${it.productName}: تغییر موجودی ${if (it.quantityDelta > 0) "+" else ""}${it.quantityDelta}؛ علت: ${it.reason}؛ تاریخ ${dateFormatter.format(java.util.Date(it.createdAt))}"
         }.ifBlank { "اصلاح دستی موجودی ثبت نشده است." } else "دسترسی دستیار به تاریخچه موجودی در تنظیمات خاموش است."
         val accountSection = if (allowAssetContext) allAssets.filter {
@@ -2568,7 +2568,7 @@ class AssistantViewModel(
         }
         val matchedInventoryAdjustments = if (allowAccountingContext) inventoryAdjustments.filter {
             relevant(it.productName) || relevant(it.reason)
-        }.take(12).joinToString("\\n") {
+        }.take(12).joinToString("\n") {
             "- ${it.productName}: تغییر ${if (it.quantityDelta > 0) "+" else ""}${it.quantityDelta}؛ علت ${it.reason}؛ ${dateFormatter.format(java.util.Date(it.createdAt))}"
         }.ifBlank { "اصلاح موجودی منطبق پیدا نشد." } else "دسترسی دستیار به تاریخچه موجودی در تنظیمات خاموش است."
         val matchedInventory = if (allowAccountingContext) inventoryItems.filter { relevant(it.name) }.take(12)
