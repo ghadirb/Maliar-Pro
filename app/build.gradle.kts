@@ -50,8 +50,8 @@ android {
         applicationId = "com.maliar.pro"
         minSdk = 24
         targetSdk = 34
-        versionCode = 46
-        versionName = "2.5.20" // reviewed SMS import with explicit account selection
+        versionCode = 47
+        versionName = "2.5.21" // Android 10 SMS inbox query fix
         buildConfigField("String", "AI_BACKEND_URL", buildConfigString(aiBackendUrl))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
