@@ -16,8 +16,8 @@ data class ParsedBankSms(
 
 object BankSmsParser {
     private val amountPatterns = listOf(
-        Regex("""مبلغ\\s*[:：]?\\s*([0-9][0-9,٬،.]*)"""),
-        Regex("""(?:واریز|برداشت|خرید|انتقال\\s*وجه)[^0-9]{0,24}([0-9][0-9,٬،.]*)""")
+        Regex("""مبلغ\s*[:：]?\s*([0-9][0-9,٬،.]*)"""),
+        Regex("""(?:واریز|برداشت|خرید|انتقال\s*وجه)[^0-9]{0,24}([0-9][0-9,٬،.]*)""")
     )
 
     // These are telecom, billing, recharge, or service senders—not bank senders.
@@ -46,7 +46,7 @@ object BankSmsParser {
         val senderKey = senderText.lowercase()
             .replace('_', ' ')
             .replace('-', ' ')
-            .replace(Regex("""\\s+"""), " ")
+            .replace(Regex("""\s+"""), " ")
         if (excludedSenderTokens.any { senderKey.contains(it) }) return null
 
         // Require a numeric SMS short code/number. Arbitrary named service senders
