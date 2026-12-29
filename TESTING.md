@@ -329,3 +329,13 @@
 - Ask for repeat customers (3+ purchases), at-risk customers (60+ days since last purchase with at least two purchases), and high-value customers; verify cash and credit sales are both counted and no phone/contact data is sent.
 - Turn off AI accounting access and verify business/customer/inventory analytics and matching ledger history are omitted from the model context.
 - Verify sales, profit and stock calculations account for returns and use the user's custom financial-period start.
+
+
+## Premium entitlement consistency (2.5.16)
+- With no active subscription and no personal AI key, ask the assistant for loyal/repeat customers, customers at risk of churn, and highest-value customers. The assistant must explain that advanced customer analytics requires Premium and must not receive or reveal the segmentation results.
+- In the same free account, verify ordinary customer balances, sales totals, payments, receivables, and loyalty point balances remain available when AI accounting access is enabled.
+- Activate Premium and repeat the three analytics questions; verify the assistant can answer using the same read-only customer ledger snapshot as the customer screen.
+- Disable AI accounting access and verify both ordinary customer context and advanced customer analytics are omitted, regardless of Premium status.
+- Confirm customer screen and assistant apply the same Premium entitlement; no customer, sale, ledger, or loyalty data is modified by these checks.
+- Confirm GapGPT remains the primary provider and AI endpoint/key settings are unchanged.
+- Verify versionCode 42 / versionName 2.5.16 upgrades 2.5.15 without uninstalling or clearing app data.
