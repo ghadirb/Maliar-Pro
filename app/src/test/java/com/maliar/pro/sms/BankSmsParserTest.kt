@@ -29,6 +29,8 @@ class BankSmsParserTest {
         assertEquals(100_000L, result?.amount)
         assertEquals(ParsedBankSms.Direction.INCOME, result?.direction)
         assertEquals(10_000.0, result!!.amountToman, 0.001)
+        assertEquals(23_339_906L, result.balanceRial)
+        assertEquals(2_333_990.6, result.balanceToman!!, 0.001)
     }
 
     @Test fun parsesBankMellatNamedSenderAndCompactLabels() {
@@ -43,6 +45,8 @@ class BankSmsParserTest {
         assertEquals(ParsedBankSms.Direction.EXPENSE, result?.direction)
         assertEquals("9091", result?.accountLastDigits)
         assertEquals(120_000.0, result!!.amountToman, 0.001)
+        assertEquals(115_263_714L, result.balanceRial)
+        assertEquals(11_526_371.4, result.balanceToman!!, 0.001)
     }
 
     @Test fun acceptsPersianBankMellatSenderName() {
