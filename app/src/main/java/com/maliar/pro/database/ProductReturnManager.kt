@@ -85,6 +85,30 @@ class ProductReturnManager(context: Context) {
             )
 
             if (customerEntry != null) {
+                val loyaltyEarn = customerDao.getLoyaltyEarnForSale(saleIncomeId)
+                if (loyaltyEarn != null) {
+                    val alreadyReversedPoints = customerDao.getLoyaltyReturnReversalsForSale(saleIncomeId)
+                        .sumOf { -it.pointsDelta }
+                    val earnedPoints = loyaltyEarn.pointsDelta.coerceAtLeast(0)
+                    val netSaleAfterThisReturn = (sale.amount -
+                        previousReturns.sumOf { it.revenueReversed } -
+                        calculation.revenueReversed).coerceAtLeast(0.0)
+                    val pointsThatShouldRemain = kotlin.math.floor(netSaleAfterThisReturn / 100_000.0)
+                        .toInt().coerceIn(0, earnedPoints)
+                    val pointsToReverse = (earnedPoints - pointsThatShouldRemain - alreadyReversedPoints)
+                        .coerceAtLeast(0)
+                    if (pointsToReverse > 0) {
+                        customerDao.insertLoyaltyTransaction(CustomerLoyaltyTransaction(
+                            customerId = customerEntry.customerId,
+                            pointsDelta = -pointsToReverse,
+                            type = LoyaltyTransactionType.RETURN_REVERSAL,
+                            basisAmount = calculation.revenueReversed,
+                            saleIncomeId = saleIncomeId,
+                            productReturnId = returnId,
+                            note = "کسر امتیاز بابت برگشت فروش شماره $saleIncomeId"
+                        ))
+                    }
+                }
                 customerDao.insertEntry(
                     CustomerLedgerEntry(
                         customerId = customerEntry.customerId,
