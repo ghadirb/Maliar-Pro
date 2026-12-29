@@ -2426,7 +2426,7 @@ class AssistantViewModel(
             val nameTokens = normalizedName.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
             return nameTokens.any { it in queryTokens }
         }
-        val matchedCustomerBalances = customerBalances.filter { relevant(it.customer.name) }.take(12)
+        val matchedCustomerBalances = if (allowAccountingContext) customerBalances.filter { relevant(it.customer.name) }.take(12) else emptyList()
         for (row in matchedCustomerBalances) {
             if (!customerLoyaltyPoints.containsKey(row.customer.id)) {
                 customerLoyaltyPoints[row.customer.id] = customerManager.getLoyaltyPoints(row.customer.id)
@@ -2482,32 +2482,32 @@ class AssistantViewModel(
                 }
             }.ifBlank { "برای مشتریان منطبق، گردش امتیاز وفاداری ثبت نشده است." }
         }
-        val matchedInventory = inventoryItems.filter { relevant(it.name) }.take(12)
+        val matchedInventory = if (allowAccountingContext) inventoryItems.filter { relevant(it.name) }.take(12)
             .joinToString("\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
-            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedAssets = allAssets.filter { relevant(it.title) }.take(12)
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." } else "دسترسی دستیار به موجودی در تنظیمات خاموش است."
+        val matchedAssets = if (allowAssetContext) allAssets.filter { relevant(it.title) }.take(12)
             .joinToString("\n") { "- دارایی ${it.title}: ${money(it.value)}؛ نوع ${it.type}" }
-            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedDebts = allDebts.filter { relevant(it.title) }.take(12)
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." } else "دسترسی دستیار به دارایی‌ها در تنظیمات خاموش است."
+        val matchedDebts = if (allowAssetContext) allDebts.filter { relevant(it.title) }.take(12)
             .joinToString("\n") { "- بدهی ${it.title}: ${money(it.amount)}؛ ${if (it.isPaid) "پرداخت‌شده" else "پرداخت‌نشده"}" }
-            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedGoals = allGoals.filter { relevant(it.title) }.take(12)
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." } else "دسترسی دستیار به بدهی‌ها در تنظیمات خاموش است."
+        val matchedGoals = if (allowGoalContext) allGoals.filter { relevant(it.title) }.take(12)
             .joinToString("\n") { "- هدف ${it.title}: هدف ${money(it.targetAmount)}؛ پیشرفت ${money(it.currentProgress)}" }
-            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." } else "دسترسی دستیار به اهداف مالی در تنظیمات خاموش است."
         val matchedReminders = allReminders.filter { relevant(it.title) }.take(12)
             .joinToString("\n") { row ->
                 "- یادآوری ${row.title}: ${dateFormatter.format(java.util.Date(row.triggerTime))}؛ وضعیت: ${if (row.isCompleted) "انجام‌شده" else "فعال"}"
             }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedBusinessRows = businessTransactions.filter {
+        val matchedBusinessRows = if (allowAccountingContext) businessTransactions.filter {
             relevant(it.description) || relevant(it.productName)
         }.take(12).joinToString("\n") {
             "- ${it.type}: ${it.description.ifBlank { it.productName }}؛ مبلغ ${money(it.amount)}؛ تاریخ ${dateFormatter.format(java.util.Date(it.date))}"
-        }.ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedFixedIncomes = fixedIncomes.filter { relevant(it.title) }.take(12)
+        }.ifBlank { "مورد منطبق مشخصی پیدا نشد." } else "دسترسی دستیار به تراکنش‌های کسب‌وکار در تنظیمات خاموش است."
+        val matchedFixedIncomes = if (allowAccountingContext) fixedIncomes.filter { relevant(it.title) }.take(12)
             .joinToString("\n") { "- ${it.title}: ${money(it.amount)}؛ نوع ${it.type}" }
-            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedDebtorRowsList = debtors.filter { relevant(it.name) }.take(10)
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." } else "دسترسی دستیار به درآمدهای ثابت در تنظیمات خاموش است."
+        val matchedDebtorRowsList = if (allowAccountingContext) debtors.filter { relevant(it.name) }.take(10) else emptyList()
         val matchedDebtorRows = if (matchedDebtorRowsList.isEmpty()) {
             "مورد منطبق مشخصی پیدا نشد."
         } else {
@@ -2523,16 +2523,16 @@ class AssistantViewModel(
             }
             lines.joinToString("\n")
         }
-        val matchedInstallments = allInstallments.filter { relevant(it.title) }.take(12)
+        val matchedInstallments = if (allowAccountingContext) allInstallments.filter { relevant(it.title) }.take(12)
             .joinToString("\n") { row ->
                 "- ${row.title}: هر قسط ${money(row.installmentAmount)}؛ پرداخت‌شده ${row.paidInstallments} از ${row.totalInstallments}؛ وضعیت: ${if (row.paidInstallments >= row.totalInstallments) "تکمیل‌شده" else "فعال"}"
             }
-            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
-        val matchedChecks = allChecks.filter { relevant(it.issuer) || relevant(it.recipient) }.take(12)
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." } else "دسترسی دستیار به اقساط در تنظیمات خاموش است."
+        val matchedChecks = if (allowAccountingContext) allChecks.filter { relevant(it.issuer) || relevant(it.recipient) }.take(12)
             .joinToString("\n") { row ->
                 "- صادرکننده ${row.issuer}؛ ذی‌نفع ${row.recipient}؛ مبلغ ${money(row.amount)}؛ سررسید ${dateFormatter.format(java.util.Date(row.dueDate))}؛ وضعیت: ${if (row.isCashed) "وصول‌شده" else "وصول‌نشده"}"
             }
-            .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
+            .ifBlank { "مورد منطبق مشخصی پیدا نشد." } else "دسترسی دستیار به چک‌ها در تنظیمات خاموش است."
         val matchedCars = cars.filter { car ->
             relevant(car.name) || relevant(car.brand) || relevant(car.model) ||
                 carServices.any { it.carId == car.id && relevant(it.name) }
@@ -2582,8 +2582,8 @@ class AssistantViewModel(
         // only headline totals. This is a read-only snapshot; the model cannot query
         // Room directly or access customer/contact records.
         val periodStart = accountingManager.getFinancialPeriodStartMillis()
-        val periodExpenses = accountingManager.getAllExpensesList().filter { it.date >= periodStart }
-        val periodIncomes = accountingManager.getAllIncomesList().filter { it.date >= periodStart }
+        val periodExpenses = if (allowAccountingContext) accountingManager.getAllExpensesList().filter { it.date >= periodStart } else emptyList()
+        val periodIncomes = if (allowAccountingContext) accountingManager.getAllIncomesList().filter { it.date >= periodStart } else emptyList()
         val expenseBreakdown = periodExpenses
             .groupBy { it.category.trim().ifBlank { "عمومی" } }
             .mapValues { (_, rows) -> rows.sumOf { it.amount } }
@@ -2607,18 +2607,18 @@ class AssistantViewModel(
 
         // Retrieve matching transactions from the full local history (not only the
         // latest-period overview) when a question mentions a category or description.
-        val matchedHistoricalExpenses = accountingManager.getAllExpensesList()
+        val matchedHistoricalExpenses = if (allowAccountingContext) accountingManager.getAllExpensesList()
             .filter { relevant(it.category) || relevant(it.description) }
             .sortedByDescending { it.date }.take(25)
             .joinToString("\n") { row ->
                 "- هزینه: ${row.category.ifBlank { "عمومی" }}؛ ${row.description.ifBlank { "بدون شرح" }}؛ ${money(row.amount)}؛ ${dateFormatter.format(java.util.Date(row.date))}"
-            }.ifBlank { "هزینه منطبقی در سوابق پیدا نشد." }
-        val matchedHistoricalIncomes = accountingManager.getAllIncomesList()
+            }.ifBlank { "هزینه منطبقی در سوابق پیدا نشد." } else "دسترسی دستیار به سوابق هزینه در تنظیمات خاموش است."
+        val matchedHistoricalIncomes = if (allowAccountingContext) accountingManager.getAllIncomesList()
             .filter { relevant(it.category) || relevant(it.description) || relevant(it.productName) }
             .sortedByDescending { it.date }.take(25)
             .joinToString("\n") { row ->
                 "- درآمد: ${row.category.ifBlank { "عمومی" }}؛ ${row.description.ifBlank { row.productName.ifBlank { "بدون شرح" } }}؛ ${money(row.amount)}؛ ${dateFormatter.format(java.util.Date(row.date))}"
-            }.ifBlank { "درآمد منطبقی در سوابق پیدا نشد." }
+            }.ifBlank { "درآمد منطبقی در سوابق پیدا نشد." } else "دسترسی دستیار به سوابق درآمد در تنظیمات خاموش است."
         val historicalFocusedContext = if (queryTokens.isEmpty()) "" else """
             تراکنش‌های تاریخی منطبق با عبارت‌های سؤال (حداکثر ۲۵ مورد از هر نوع، جدیدترین ابتدا):
             هزینه‌ها:
