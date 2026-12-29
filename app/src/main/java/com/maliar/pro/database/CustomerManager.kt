@@ -211,6 +211,17 @@ class CustomerManager(context: Context) {
             }
             when (entry.type) {
                 CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let { id ->
+                    val earned = dao.getLoyaltyEarnForSale(id)
+                    if (earned != null && earned.pointsDelta > 0) {
+                        dao.insertLoyaltyTransaction(CustomerLoyaltyTransaction(
+                            customerId = entry.customerId,
+                            pointsDelta = -earned.pointsDelta,
+                            type = LoyaltyTransactionType.SALE_VOID_REVERSAL,
+                            basisAmount = earned.basisAmount,
+                            saleIncomeId = id,
+                            note = "ابطال امتیاز فروش حذف‌شده شماره $id"
+                        ))
+                    }
                     accounting.getAllIncomesList().firstOrNull { it.id == id }?.let { accounting.deleteIncome(it) }
                 }
                 CustomerLedgerType.PAYMENT -> accounts.adjustAssetBalanceStrict(entry.accountId, -entry.amount)
