@@ -22,6 +22,6 @@ class BankSmsParserTest {
     }
 
     @Test fun ignoresNonBankMessage() {
-        assertNull(BankSmsParser.parse("Friend", "واریز مبلغ 100000 به حساب شما", 789L))
+        assertNull(BankSmsParser.parse("Friend", "دوستت پرداخت مبلغ 100000 را انجام داد", 789L))
     }
 }
