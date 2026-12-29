@@ -123,6 +123,30 @@ class CustomerManager(context: Context) {
         return entryId
     }
 
+    /** Records a fully paid customer sale with linked income, stock and loyalty effects. */
+    suspend fun addCashSale(customerId: Long, income: Income, note: String): Long {
+        val entryId = database.withTransaction {
+            require(dao.getById(customerId) != null) { "Customer not found" }
+            require(income.amount.isFinite() && income.amount > 0.0) { "Sale amount must be positive" }
+            require(income.accountId != null) { "A cash/bank account is required for a cash sale" }
+            val incomeId = accounting.addIncome(income)
+            val insertedEntryId = dao.insertEntry(CustomerLedgerEntry(
+                customerId = customerId, type = CustomerLedgerType.CASH_SALE,
+                amount = income.amount, note = note.trim(), linkedIncomeId = incomeId
+            ))
+            val earnedPoints = com.maliar.pro.utils.CustomerLoyaltyCalculator.pointsForSale(income.amount)
+            if (earnedPoints > 0) dao.insertLoyaltyTransaction(CustomerLoyaltyTransaction(
+                customerId = customerId, pointsDelta = earnedPoints, type = LoyaltyTransactionType.EARN,
+                basisAmount = income.amount, saleIncomeId = incomeId,
+                note = "امتیاز فروش نقدی شماره $incomeId"
+            ))
+            touch(customerId)
+            insertedEntryId
+        }
+        com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
+        return entryId
+    }
+
     suspend fun receivePayment(customerId: Long, amount: Double, accountId: Long?, note: String): Long {
         val id = database.withTransaction {
             val customer = dao.getById(customerId) ?: error("Customer not found")
@@ -199,6 +223,7 @@ class CustomerManager(context: Context) {
             // the immutable return record. Lock only entries dated on/before an affected
             // return; later activity cannot alter the allocation at the return event time.
             if (entry.type == CustomerLedgerType.CREDIT_SALE ||
+                entry.type == CustomerLedgerType.CASH_SALE ||
                 entry.type == CustomerLedgerType.PAYMENT ||
                 entry.type == CustomerLedgerType.ADJUSTMENT
             ) {
@@ -210,7 +235,7 @@ class CustomerManager(context: Context) {
                 }
             }
             when (entry.type) {
-                CustomerLedgerType.CREDIT_SALE -> entry.linkedIncomeId?.let { id ->
+                CustomerLedgerType.CREDIT_SALE, CustomerLedgerType.CASH_SALE -> entry.linkedIncomeId?.let { id ->
                     val earned = dao.getLoyaltyEarnForSale(id)
                     if (earned != null && earned.pointsDelta > 0) {
                         dao.insertLoyaltyTransaction(CustomerLoyaltyTransaction(
