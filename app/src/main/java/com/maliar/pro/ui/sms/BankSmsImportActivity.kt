@@ -666,10 +666,11 @@ class BankSmsImportActivity : AppCompatActivity() {
                         .putLong(connectionKey(item), accountId).apply()
                 }
 
-                if (shouldSync && accountId != null && item.balanceToman != null) {
+                val balanceToman = item.balanceToman
+                if (shouldSync && accountId != null && balanceToman != null) {
                     balanceUpdated = withContext(Dispatchers.IO) {
                         FinancialStatusManager(applicationContext)
-                            .setBankAccountBalanceFromSms(accountId, item.balanceToman)
+                            .setBankAccountBalanceFromSms(accountId, balanceToman)
                     }
                 }
 
