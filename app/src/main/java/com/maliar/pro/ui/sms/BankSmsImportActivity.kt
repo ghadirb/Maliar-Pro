@@ -150,7 +150,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                     .filter { it.type == AssetType.BANK_ACCOUNT || it.type == AssetType.CASH }
             }
             val matches = result.first.sortedByDescending { it.transaction.timestamp }
-            status.text = "تراکنش‌های بانکی جدید شناسایی‌شده در ۹۰ روز اخیر: \${matches.size}\nموارد از قبل ثبت‌شده نمایش داده نمی‌شوند."
+            status.text = "تراکنش‌های بانکی جدید شناسایی‌شده در ۹۰ روز اخیر: ${matches.size}\nموارد از قبل ثبت‌شده نمایش داده نمی‌شوند."
             if (matches.isEmpty()) {
                 addResultText("پیامک بانکی جدیدی برای ثبت پیدا نشد. اگر قالب بانک دیگری پشتیبانی نشود، نام فرستنده و متن نمونه را می‌توان برای افزودن الگوی آن بررسی کرد.")
                 return@launch
@@ -172,18 +172,27 @@ class BankSmsImportActivity : AppCompatActivity() {
         val seen = HashSet<String>()
         val matches = mutableListOf<Candidate>()
         try {
-            val projection = arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
+            // Keep the projection and query shape compatible with the original working
+            // implementation used on Android 10 devices. Do not request optional columns.
+            val projection = arrayOf(
+                Telephony.Sms.ADDRESS,
+                Telephony.Sms.BODY,
+                Telephony.Sms.DATE
+            )
             val cursor: Cursor? = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 projection,
-                "\${Telephony.Sms.DATE} >= ?",
+                "${Telephony.Sms.DATE} >= ?",
                 arrayOf(cutoff.toString()),
-                "\${Telephony.Sms.DATE} DESC"
+                "${Telephony.Sms.DATE} DESC"
             )
             cursor?.use {
-                val addressIndex = it.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
-                val bodyIndex = it.getColumnIndexOrThrow(Telephony.Sms.BODY)
-                val dateIndex = it.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                val addressIndex = it.getColumnIndex(Telephony.Sms.ADDRESS)
+                val bodyIndex = it.getColumnIndex(Telephony.Sms.BODY)
+                val dateIndex = it.getColumnIndex(Telephony.Sms.DATE)
+                if (addressIndex < 0 || bodyIndex < 0 || dateIndex < 0) {
+                    throw IllegalStateException("SMS provider did not return the requested columns")
+                }
                 while (it.moveToNext()) {
                     val sender = it.getString(addressIndex).orEmpty()
                     val body = it.getString(bodyIndex).orEmpty()
@@ -226,7 +235,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         val accountSuffix = item.accountLastDigits?.let { " | حساب: ****$it" }.orEmpty()
 
         val include = CheckBox(this).apply {
-            text = "$direction | $toman تومان\nمبلغ پیامک: $rial ریال\n\${item.sender}  $date$accountSuffix"
+            text = "$direction | $toman تومان\nمبلغ پیامک: $rial ریال\n${item.sender}  $date$accountSuffix"
             textSize = 14f
             isChecked = true
             gravity = Gravity.RIGHT
@@ -280,7 +289,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         val totalText = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(total)
         AlertDialog.Builder(this)
             .setTitle("تأیید ثبت در حسابداری")
-            .setMessage("تعداد موارد انتخاب‌شده: \${selected.size}\nجمع مبالغ: $totalText تومان\n\nواریزها در درآمد و برداشت‌ها در هزینه ثبت می‌شوند. در صورت انتخاب حساب، مانده آن نیز به‌روزرسانی می‌شود. ثبت پس از تأیید قابل مشاهده و ویرایش در سوابق مالی خواهد بود.")
+            .setMessage("تعداد موارد انتخاب‌شده: ${selected.size}\nجمع مبالغ: $totalText تومان\n\nواریزها در درآمد و برداشت‌ها در هزینه ثبت می‌شوند. در صورت انتخاب حساب، مانده آن نیز به‌روزرسانی می‌شود. ثبت پس از تأیید قابل مشاهده و ویرایش در سوابق مالی خواهد بود.")
             .setNegativeButton("بازبینی", null)
             .setPositiveButton("تأیید و ثبت") { _, _ -> importSelected(selected) }
             .show()
