@@ -52,6 +52,19 @@ class BankSmsParserTest {
         assertEquals(50_000.0, result!!.amountToman, 0.001)
     }
 
+    @Test fun ignoresMellatPackageActivationFeeNotice() {
+        val body = "مشتری گرامی، بسته پیامک با آبونمان و بسته پیامک زیر 300 هزار ریال برای همه حساب های شما با کارمزد 600000 ریال به ازای هر حساب فعال گردید."
+        assertNull(BankSmsParser.parse("Bank Mellat", body, 765L))
+    }
+
+    @Test fun parsesBankFeeOnlyWhenDebitIsExplicit() {
+        val body = "حساب9570689091 کارمزد600,000 از حساب شما کسر شد مانده115,263,714"
+        val result = BankSmsParser.parse("Bank Mellat", body, 766L)
+        assertEquals(600_000L, result?.amount)
+        assertEquals(ParsedBankSms.Direction.EXPENSE, result?.direction)
+        assertEquals(60_000.0, result!!.amountToman, 0.001)
+    }
+
     @Test fun ignoresOneTimePassword() {
         assertNull(BankSmsParser.parse("50001", "رمز پویا خرید شما ۱۲۳۴۵۶", 789L))
     }
