@@ -34,13 +34,13 @@ object BankSmsLearningParser {
         if (normalizeSender(senderText) != rule.senderKey) return null
 
         val normalized = normalizeDigits(raw).replace('ي', 'ی').replace('ك', 'ک')
-        val amount = numberAfterMarker(normalized, rule.amountMarker) ?: return null
+        val amount = extractNumberAfterMarker(normalized, rule.amountMarker) ?: return null
         if (amount <= 0L) return null
 
         val multiplier = if (rule.amountUnit.equals("TOMAN", ignoreCase = true)) 10L else 1L
         val amountRial = safeMultiply(amount, multiplier) ?: return null
         val balance = rule.balanceMarker.takeIf { it.isNotBlank() }
-            ?.let { numberAfterMarker(normalized, it) }
+            ?.let { extractNumberAfterMarker(normalized, it) }
             ?.let { safeMultiply(it, multiplier) }
         val direction = when (rule.direction.uppercase()) {
             "INCOME" -> ParsedBankSms.Direction.INCOME
@@ -59,11 +59,13 @@ object BankSmsLearningParser {
         )
     }
 
-    private fun numberAfterMarker(body: String, marker: String): Long? {
+    fun extractNumberAfterMarker(body: String, marker: String): Long? {
+        if (marker.isBlank()) return null
+        val normalizedBody = normalizeDigits(body).replace('ي', 'ی').replace('ك', 'ک')
         val normalizedMarker = normalizeDigits(marker).replace('ي', 'ی').replace('ك', 'ک')
-        val start = body.indexOf(normalizedMarker, ignoreCase = true)
+        val start = normalizedBody.indexOf(normalizedMarker, ignoreCase = true)
         if (start < 0) return null
-        val afterMarker = body.substring(start + normalizedMarker.length)
+        val afterMarker = normalizedBody.substring(start + normalizedMarker.length)
         val match = numberPattern.find(afterMarker) ?: return null
         return match.value.filter { it.isDigit() }.toLongOrNull()
     }
