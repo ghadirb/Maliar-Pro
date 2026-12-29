@@ -142,8 +142,12 @@ class CustomerLedgerFragment : Fragment() {
         val reminder = android.widget.Button(requireContext()).apply { text = "یادآوری پیگیری بدهی"; setOnClickListener { reminderDialog(customer) } }
         val edit = android.widget.Button(requireContext()).apply { text = "ویرایش اطلاعات مشتری"; setOnClickListener { editCustomerDialog(customer) } }
         val delete = android.widget.Button(requireContext()).apply { text = "حذف مشتری"; setOnClickListener { confirmDeleteCustomer(customer) } }
+        val loyalty = android.widget.Button(requireContext()).apply {
+            text = "امتیاز وفاداری و پاداش"
+            setOnClickListener { showLoyaltyDialog(customer) }
+        }
         content.addView(sale); content.addView(payment); content.addView(adjustment); content.addView(reminder)
-        content.addView(edit); content.addView(delete)
+        content.addView(loyalty); content.addView(edit); content.addView(delete)
         content.addView(title("گردش حساب").apply { textSize = 16f; setPadding(0, 16, 0, 4) })
         val rows = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
         content.addView(rows)
@@ -170,6 +174,66 @@ class CustomerLedgerFragment : Fragment() {
                 }
             }
         }
+    }
+
+    private fun showLoyaltyDialog(customer: Customer) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val points = manager.getLoyaltyPoints(customer.id)
+            val history = manager.getLoyaltyTransactions(customer.id).first()
+            val panel = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 16, 32, 8) }
+            panel.addView(note("امتیاز قابل استفاده: $points\\nهر ۱۰۰٬۰۰۰ تومان خرید خالص ثبت‌شده: ۱ امتیاز\\nبرگشت کالا امتیاز همان خرید را اصلاح می‌کند.\\nفقط خریدهای متصل به پرونده این مشتری امتیاز می‌گیرند."))
+            panel.addView(note("تاریخچه امتیازها"))
+            val historyRows = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
+            panel.addView(historyRows)
+            history.take(30).forEach { item ->
+                val label = when (item.type) {
+                    LoyaltyTransactionType.EARN -> "کسب امتیاز"
+                    LoyaltyTransactionType.RETURN_REVERSAL -> "کسر بابت برگشت"
+                    LoyaltyTransactionType.REDEEM -> "دریافت پاداش"
+                }
+                historyRows.addView(note("$label · ${if (item.pointsDelta > 0) "+" else ""}${item.pointsDelta} امتیاز\\n${item.note}"))
+            }
+            if (history.isEmpty()) historyRows.addView(note("هنوز امتیازی ثبت نشده است."))
+            val scroll = ScrollView(requireContext()).apply { addView(panel) }
+            AlertDialog.Builder(requireContext())
+                .setTitle("باشگاه مشتریان · ${customer.name}")
+                .setView(scroll)
+                .setNeutralButton("ثبت پاداش") { _, _ -> redeemLoyaltyDialog(customer, points) }
+                .setPositiveButton("بستن", null)
+                .show()
+        }
+    }
+
+    private fun redeemLoyaltyDialog(customer: Customer, availablePoints: Int) {
+        if (availablePoints <= 0) {
+            android.widget.Toast.makeText(requireContext(), "امتیاز قابل استفاده‌ای وجود ندارد.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val box = formBox()
+        val points = field("تعداد امتیاز مصرفی (حداکثر $availablePoints)").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        val reward = field("شرح پاداش یا تخفیف")
+        box.addView(points); box.addView(reward)
+        AlertDialog.Builder(requireContext())
+            .setTitle("ثبت پاداش با تأیید مدیر")
+            .setMessage("امتیاز به‌صورت خودکار معادل پول نیست؛ نوع و ارزش پاداش را مدیر تعیین می‌کند.")
+            .setView(box)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("تأیید مدیر و ثبت") { _, _ ->
+                val count = points.text.toString().toIntOrNull() ?: 0
+                val description = reward.text.toString().trim()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching { manager.redeemLoyaltyPoints(customer.id, count, description, managerApproved = true) }
+                        .onSuccess {
+                            android.widget.Toast.makeText(requireContext(), "پاداش ثبت شد.", android.widget.Toast.LENGTH_SHORT).show()
+                            showLoyaltyDialog(customer)
+                        }
+                        .onFailure {
+                            android.widget.Toast.makeText(requireContext(), it.message ?: "ثبت پاداش انجام نشد.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                }
+            }.show()
     }
 
     private fun addCustomerDialog() {
