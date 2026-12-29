@@ -34,7 +34,7 @@ object CustomerAnalytics {
     ): Summary {
         val signals = balances.mapNotNull { balance ->
             val sales = entriesByCustomer[balance.customer.id].orEmpty()
-                .filter { it.type == CustomerLedgerType.CREDIT_SALE && it.amount > 0.0 }
+                .filter { (it.type == CustomerLedgerType.CREDIT_SALE || it.type == CustomerLedgerType.CASH_SALE) && it.amount > 0.0 }
             if (sales.isEmpty()) return@mapNotNull null
             val lastPurchase = sales.maxOfOrNull { it.date }
             val days = lastPurchase?.let { ((now - it).coerceAtLeast(0L) / DAY_MS) }
