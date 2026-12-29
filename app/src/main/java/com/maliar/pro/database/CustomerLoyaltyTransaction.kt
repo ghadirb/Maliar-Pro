@@ -4,7 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-enum class LoyaltyTransactionType { EARN, RETURN_REVERSAL, REDEEM }
+enum class LoyaltyTransactionType { EARN, RETURN_REVERSAL, SALE_VOID_REVERSAL, REDEEM }
 
 /** Immutable audit trail. Positive pointsDelta earn points; negative values reverse or redeem them. */
 @Entity(
