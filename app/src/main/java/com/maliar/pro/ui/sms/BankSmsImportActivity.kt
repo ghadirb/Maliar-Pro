@@ -349,7 +349,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
             status.text = "ثبت انجام شد: $imported مورد موفق" +
                 if (failed > 0) " | ناموفق: $failed مورد (برای جلوگیری از ثبت تکراری، موارد موفق علامت‌گذاری شدند)." else " | موارد انتخاب‌نشده ثبت نشدند."
-            importButton.isEnabled = controls.any { it.include.isChecked }
+            importButton.isEnabled = controls.isNotEmpty()
             if (controls.isEmpty()) importButton.visibility = View.GONE
             Toast.makeText(this@BankSmsImportActivity, "تعداد تراکنش‌های ثبت‌شده: $imported", Toast.LENGTH_LONG).show()
         }
