@@ -10,9 +10,10 @@ object CustomerLedgerCalculator {
         val sales: Double,
         val payments: Double,
         val adjustments: Double,
-        val returns: Double
+        val returns: Double,
+        val creditSales: Double = sales
     ) {
-        val balance: Double get() = sales + adjustments - payments - returns
+        val balance: Double get() = creditSales + adjustments - payments - returns
     }
 
     data class SaleAllocation(val outstandingReceivable: Double, val paidAmount: Double)
@@ -37,16 +38,17 @@ object CustomerLedgerCalculator {
         // A return is a reversal of a specific credit sale, never a free-standing
         // adjustment. Ignore legacy or malformed RETURN rows without a matching sale link.
         val linkedSaleIds = entries
-            .filter { it.type == CustomerLedgerType.CREDIT_SALE }
+            .filter { it.type == CustomerLedgerType.CREDIT_SALE || it.type == CustomerLedgerType.CASH_SALE }
             .mapNotNull { it.linkedIncomeId }
             .toSet()
         return Totals(
-            sales = entries.filter { it.type == CustomerLedgerType.CREDIT_SALE }.sumOf { it.amount },
+            sales = entries.filter { it.type == CustomerLedgerType.CREDIT_SALE || it.type == CustomerLedgerType.CASH_SALE }.sumOf { it.amount },
             payments = entries.filter { it.type == CustomerLedgerType.PAYMENT }.sumOf { it.amount },
             adjustments = entries.filter { it.type == CustomerLedgerType.ADJUSTMENT }.sumOf { it.amount },
             returns = entries
                 .filter { it.type == CustomerLedgerType.RETURN && it.linkedIncomeId in linkedSaleIds }
-                .sumOf { it.amount }
+                .sumOf { it.amount },
+            creditSales = entries.filter { it.type == CustomerLedgerType.CREDIT_SALE }.sumOf { it.amount }
         )
     }
 
@@ -77,7 +79,7 @@ object CustomerLedgerCalculator {
                 add(
                     Event(
                         date = entry.date,
-                        priority = if (entry.type == CustomerLedgerType.CREDIT_SALE) 0 else 1,
+                        priority = if (entry.type == CustomerLedgerType.CREDIT_SALE || entry.type == CustomerLedgerType.CASH_SALE) 0 else 1,
                         order = entry.id,
                         entry = entry
                     )
@@ -108,6 +110,10 @@ object CustomerLedgerCalculator {
                     }
                     unappliedCredits.removeAll { it.amount <= 0.0 }
                     openLots += SaleBalance(entry.linkedIncomeId, remainingSale, paidAmount)
+                }
+                entry?.type == CustomerLedgerType.CASH_SALE -> {
+                    // Fully settled at sale time: never create a receivable or consume prepayments.
+                    openLots += SaleBalance(entry.linkedIncomeId, 0.0, entry.amount.coerceAtLeast(0.0))
                 }
                 entry?.type == CustomerLedgerType.PAYMENT -> {
                     var remainingPayment = entry.amount.coerceAtLeast(0.0)

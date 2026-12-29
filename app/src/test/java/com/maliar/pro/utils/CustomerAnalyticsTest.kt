@@ -29,6 +29,18 @@ class CustomerAnalyticsTest {
         assertEquals(3L, result.highValueCustomers.first().customerId)
     }
 
+    @Test fun cashSalesCountAsCustomerPurchasesForLoyaltySegmentation() {
+        val customerBalance = balance(9, "مشتری نقدی", 300.0, 0.0)
+        val entries = mapOf(9L to listOf(
+            CustomerLedgerEntry(id = 1, customerId = 9, type = CustomerLedgerType.CASH_SALE, amount = 100.0, date = DAY),
+            CustomerLedgerEntry(id = 2, customerId = 9, type = CustomerLedgerType.CASH_SALE, amount = 100.0, date = 2L * DAY),
+            CustomerLedgerEntry(id = 3, customerId = 9, type = CustomerLedgerType.CASH_SALE, amount = 100.0, date = 3L * DAY)
+        ))
+        val result = CustomerAnalytics.analyze(listOf(customerBalance), entries, 4L * DAY)
+        assertEquals(listOf(9L), result.repeatCustomers.map { it.customerId })
+        assertEquals(3, result.repeatCustomers.single().purchaseCount)
+    }
+
     @Test fun excludesCustomersWithoutPurchasesAndDoesNotTreatPaymentsAsPurchases() {
         val balances = listOf(balance(1, "بدون خرید", 0.0, 0.0))
         val entries = mapOf(1L to listOf(

@@ -28,7 +28,7 @@ object CustomerLedgerInsights {
             compareBy<CustomerLedgerEntry> { it.date }
                 .thenBy { entry ->
                     when (entry.type) {
-                        CustomerLedgerType.CREDIT_SALE -> 0
+                        CustomerLedgerType.CREDIT_SALE, CustomerLedgerType.CASH_SALE -> 0
                         CustomerLedgerType.PAYMENT, CustomerLedgerType.ADJUSTMENT -> 1
                         CustomerLedgerType.RETURN -> 2
                     }
@@ -42,6 +42,7 @@ object CustomerLedgerInsights {
                     val remainingSale = entry.amount - appliedCredit
                     if (remainingSale > 0.0) open += OpenAmount(remainingSale, entry.dueDate, entry.linkedIncomeId)
                 }
+                CustomerLedgerType.CASH_SALE -> Unit // Cash sales never create an open receivable.
                 CustomerLedgerType.PAYMENT -> unappliedCredit += reduceOldest(open, entry.amount)
                 CustomerLedgerType.ADJUSTMENT -> {
                     if (entry.amount > 0.0) open += OpenAmount(entry.amount, null, null)

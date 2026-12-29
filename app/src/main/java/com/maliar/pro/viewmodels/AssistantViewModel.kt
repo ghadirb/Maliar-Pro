@@ -2296,7 +2296,7 @@ class AssistantViewModel(
         val dateFormatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
         val money: (Double) -> String = { com.maliar.pro.utils.CurrencyFormatter.format(it, "") + " تومان" }
         val customerSection = customerBalances.sortedByDescending { it.balance }.take(30).joinToString("\n") {
-            "- ${it.customer.name}: مانده طلب ${money(it.balance)}؛ فروش نسیه ${money(it.sales)}؛ دریافتی ${money(it.payments)}؛ آخرین فعالیت ${it.lastTransactionAt?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "ندارد"}"
+            "- ${it.customer.name}: مانده طلب ${money(it.balance)}؛ کل فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}؛ آخرین فعالیت ${it.lastTransactionAt?.let { ts -> dateFormatter.format(java.util.Date(ts)) } ?: "ندارد"}"
         }.ifBlank { "مشتری ثبت نشده است." }
         val inventorySection = inventoryItems.sortedByDescending { it.quantity * it.averageUnitCost }.take(40).joinToString("\n") {
             "- ${it.name}: موجودی ${it.quantity}؛ میانگین بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}؛ حداقل موجودی ${it.minimumStock}"
@@ -2348,7 +2348,7 @@ class AssistantViewModel(
         }
         val matchedCustomerBalances = customerBalances.filter { relevant(it.customer.name) }.take(12)
         val matchedCustomers = matchedCustomerBalances
-            .joinToString("\n") { "- مشتری ${it.customer.name}: مانده ${money(it.balance)}؛ فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}" }
+            .joinToString("\n") { "- مشتری ${it.customer.name}: مانده ${money(it.balance)}؛ کل فروش ${money(it.sales)}؛ دریافتی ${money(it.payments)}" }
             .ifBlank { "مورد منطبق مشخصی پیدا نشد." }
         // Retrieve ledger movements only for customers matched by the current question.
         // Names and transaction details are useful; phone numbers and contact details are excluded.
@@ -2363,6 +2363,7 @@ class AssistantViewModel(
                 .joinToString("\n") { entry ->
                 val typeLabel = when (entry.type) {
                     com.maliar.pro.database.CustomerLedgerType.CREDIT_SALE -> "فروش نسیه"
+                    com.maliar.pro.database.CustomerLedgerType.CASH_SALE -> "فروش نقدی"
                     com.maliar.pro.database.CustomerLedgerType.PAYMENT -> "دریافت وجه"
                     com.maliar.pro.database.CustomerLedgerType.ADJUSTMENT -> "اصلاح حساب"
                     com.maliar.pro.database.CustomerLedgerType.RETURN -> "مرجوعی"
@@ -2573,7 +2574,7 @@ class AssistantViewModel(
             نکته‌ی بسیار مهم: شما توانایی فنی نوشتن یا ذخیره کردن هیچ‌چیزی در دیتابیس برنامه را ندارید (نه یادآوری، نه هزینه/درآمد، نه دارایی/بدهی/هدف). اگر همین پیام کاربر به این مکالمه رسیده، یعنی سیستم داخلی برنامه آن را به‌عنوان یک دستور اجرایی (ثبت یادآوری/هزینه/درآمد/دارایی/بدهی/هدف) تشخیص نداده است. پس هرگز عباراتی مثل «ثبت شد»، «یادآوری تنظیم شد»، «ذخیره کردم» را به‌کار نبرید، چون واقعاً چیزی ذخیره نشده و کاربر را گمراه می‌کند. در عوض، اگر پیام کاربر به‌نظر یک درخواست ثبت/یادآوری است، از او بخواهید دقیق‌تر و ساده‌تر بنویسد (مثلاً «یادآوری کن فردا ساعت ۵ ...» یا «۵۰ هزار تومان هزینه»)، تا سیستم داخلی بتواند آن را تشخیص دهد.
             در گفت‌وگوی چندمرحله‌ای، پیام‌های اخیر را به‌عنوان زمینه مکالمه در نظر بگیر. اگر کاربر گفت «همان مورد»، «ادامه بده» یا به پاسخ قبلی ارجاع داد، از تاریخچه مکالمه استفاده کن؛ اگر مرجع مبهم بود فقط یک سؤال روشن‌کننده بپرس.
             در تحلیل‌ها، ابتدا دوره زمانی و تعریف شاخص را روشن کن؛ سود فروش را با جریان نقدی یا مانده حساب یکی نگیر. اعداد محاسبه‌شده از داده‌های محلی را از برآوردها جدا کن و فرمول یا مبنای مقایسه را کوتاه توضیح بده. اگر داده ناکافی است، محدودیت را صریح اعلام کن.
-            در تحلیل دفتر مشتریان، فروش نسیه قبلاً در درآمد فروش ثبت شده است؛ دریافت وجه مشتری فقط وصول طلب و افزایش موجودی حساب است و نباید دوباره به درآمد اضافه شود. مرجوعی کالا نیز باید مطابق ردیف مرجوعی در محاسبه فروش و مانده مشتری لحاظ شود.
+            در تحلیل دفتر مشتریان، فروش نسیه و فروش نقدی هر دو در درآمد فروش ثبت شده‌اند؛ فروش نقدی در لحظه ثبت تسویه شده و نباید به طلب مشتری اضافه شود. دریافت وجه مشتری فقط وصول طلب فروش نسیه و افزایش موجودی حساب است و نباید دوباره به درآمد اضافه شود. مرجوعی کالا نیز باید مطابق ردیف مرجوعی در محاسبه فروش و مانده مشتری لحاظ شود.
             لطفاً به زبان فارسی پاسخ دهید.
         """.trimIndent()
     }

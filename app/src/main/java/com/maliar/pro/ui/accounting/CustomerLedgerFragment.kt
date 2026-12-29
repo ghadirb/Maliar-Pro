@@ -163,6 +163,7 @@ class CustomerLedgerFragment : Fragment() {
         val summary = TextView(requireContext()).apply { setTextColor(color(R.color.text_primary)); setPadding(0, 8, 0, 12) }
         content.addView(summary)
         val sale = android.widget.Button(requireContext()).apply { text = "ثبت فروش نسیه"; setOnClickListener { creditSaleDialog(customer) } }
+        val cashSale = android.widget.Button(requireContext()).apply { text = "ثبت فروش نقدی"; setOnClickListener { cashSaleDialog(customer) } }
         val payment = android.widget.Button(requireContext()).apply { text = "دریافت وجه"; setOnClickListener { paymentDialog(customer) } }
         val adjustment = android.widget.Button(requireContext()).apply { text = "اصلاح حساب"; setOnClickListener { adjustmentDialog(customer) } }
         val reminder = android.widget.Button(requireContext()).apply { text = "یادآوری پیگیری بدهی"; setOnClickListener { reminderDialog(customer) } }
@@ -176,14 +177,14 @@ class CustomerLedgerFragment : Fragment() {
             text = "تهیه پیش‌فاکتور PDF"
             setOnClickListener { preInvoiceDialog(customer) }
         }
-        content.addView(sale); content.addView(payment); content.addView(adjustment); content.addView(reminder)
+        content.addView(sale); content.addView(cashSale); content.addView(payment); content.addView(adjustment); content.addView(reminder)
         content.addView(loyalty); content.addView(proForma); content.addView(edit); content.addView(delete)
         content.addView(title("گردش حساب").apply { textSize = 16f; setPadding(0, 16, 0, 4) })
         val rows = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
         content.addView(rows)
         observer = viewLifecycleOwner.lifecycleScope.launch {
             manager.getBalance(customer.id).collectLatest { balance ->
-                if (balance != null) summary.text = "مانده فعلی: ${CurrencyFormatter.format(balance.balance)}\nفروش نسیه: ${CurrencyFormatter.format(balance.sales)} · دریافت: ${CurrencyFormatter.format(balance.payments)} · برگشت: ${CurrencyFormatter.format(balance.returns)}"
+                if (balance != null) summary.text = "مانده فعلی: ${CurrencyFormatter.format(balance.balance)}\nکل فروش: ${CurrencyFormatter.format(balance.sales)} · دریافت: ${CurrencyFormatter.format(balance.payments)} · برگشت: ${CurrencyFormatter.format(balance.returns)}"
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
@@ -205,7 +206,7 @@ class CustomerLedgerFragment : Fragment() {
                             true
                         }
                     })
-                    if (entry.type == CustomerLedgerType.CREDIT_SALE && entry.linkedIncomeId != null) {
+                    if ((entry.type == CustomerLedgerType.CREDIT_SALE || entry.type == CustomerLedgerType.CASH_SALE) && entry.linkedIncomeId != null) {
                         itemRow.addView(android.widget.Button(requireContext()).apply {
                             text = "دریافت فاکتور PDF"
                             setOnClickListener { exportSaleInvoice(customer, entry.linkedIncomeId) }
@@ -438,6 +439,38 @@ class CustomerLedgerFragment : Fragment() {
             }.show()
     }
 
+    private fun cashSaleDialog(customer: Customer) {
+        val box = formBox()
+        val amount = field("مبلغ فروش نقدی")
+        val product = field("نام کالا (اختیاری؛ برای کسر موجودی)")
+        val cost = field("بهای تمام‌شده (اختیاری)")
+        val note = field("یادداشت")
+        val spinner = Spinner(requireContext())
+        var accounts: List<Asset> = emptyList()
+        AccountSpinnerHelper.populate(requireContext(), spinner) { accounts = it }
+        box.addView(amount); box.addView(product); box.addView(cost); box.addView(spinner); box.addView(note)
+        AlertDialog.Builder(requireContext()).setTitle("فروش نقدی به ${customer.name}").setView(box)
+            .setNegativeButton("لغو", null).setPositiveButton("ثبت") { _, _ ->
+                val value = amount.text.toString().toDoubleOrNull() ?: 0.0
+                val accountId = AccountSpinnerHelper.selectedAccountId(spinner, accounts)
+                if (value <= 0.0 || accountId == null) {
+                    android.widget.Toast.makeText(requireContext(), "مبلغ معتبر و حساب دریافت وجه را انتخاب کنید.", android.widget.Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching { manager.addCashSale(customer.id, Income(
+                        amount = value,
+                        description = note.text.toString().trim().ifBlank { "فروش نقدی به ${customer.name}" },
+                        date = System.currentTimeMillis(), category = "فروش نقدی", accountId = accountId,
+                        isProductSale = product.text.toString().trim().isNotBlank(),
+                        productName = product.text.toString().trim(),
+                        costOfGoods = cost.text.toString().toDoubleOrNull() ?: 0.0
+                    ), note.text.toString().trim()) }
+                        .onFailure { android.widget.Toast.makeText(requireContext(), it.message ?: "ثبت فروش نقدی انجام نشد.", android.widget.Toast.LENGTH_LONG).show() }
+                }
+            }.show()
+    }
+
     private fun paymentDialog(customer: Customer) {
         val box = formBox()
         val amount = field("مبلغ دریافت")
@@ -507,7 +540,7 @@ class CustomerLedgerFragment : Fragment() {
             }.show()
     }
 
-    private fun entryLabel(type: CustomerLedgerType) = when (type) { CustomerLedgerType.CREDIT_SALE -> "فروش نسیه"; CustomerLedgerType.PAYMENT -> "دریافت وجه"; CustomerLedgerType.ADJUSTMENT -> "اصلاح حساب"; CustomerLedgerType.RETURN -> "برگشت کالا" }
+    private fun entryLabel(type: CustomerLedgerType) = when (type) { CustomerLedgerType.CREDIT_SALE -> "فروش نسیه"; CustomerLedgerType.CASH_SALE -> "فروش نقدی"; CustomerLedgerType.PAYMENT -> "دریافت وجه"; CustomerLedgerType.ADJUSTMENT -> "اصلاح حساب"; CustomerLedgerType.RETURN -> "برگشت کالا" }
     private fun title(value: String) = TextView(requireContext()).apply { text = value; textSize = 20f; setTypeface(null, 1); setTextColor(color(R.color.text_primary)) }
     private fun note(value: String) = TextView(requireContext()).apply { text = value; setTextColor(color(R.color.text_secondary)); setPadding(16, 16, 16, 16) }
     private fun formBox() = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 12, 36, 12) }
