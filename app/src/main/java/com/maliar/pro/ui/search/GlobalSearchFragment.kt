@@ -76,12 +76,13 @@ class GlobalSearchFragment : Fragment() {
             }
             override fun afterTextChanged(s: Editable?) = Unit
         })
+        val appContext = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 records = withContext(Dispatchers.IO) {
-                    val accounting = AccountingManager(requireContext().applicationContext)
-                    val customers = CustomerManager(requireContext().applicationContext)
-                    val business = BusinessManager(requireContext().applicationContext)
+                    val accounting = AccountingManager(appContext)
+                    val customers = CustomerManager(appContext)
+                    val business = BusinessManager(appContext)
                     buildList {
                         customers.getAll().first().forEach { customer ->
                             add(SearchRecord("مشتری", customer.name,
