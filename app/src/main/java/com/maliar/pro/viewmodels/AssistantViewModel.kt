@@ -2406,7 +2406,7 @@ class AssistantViewModel(
             "دسترسی حسابداری: ${if (it.aiAccessAccounting) "مجاز" else "خاموش"}؛ " +
                 "استفاده از دارایی‌ها: ${if (it.aiUseAssets) "مجاز" else "خاموش"}؛ " +
                 "استفاده از اهداف: ${if (it.aiUseGoals) "مجاز" else "خاموش"}؛ " +
-                "هدف صندوق اضطراری: ${money(it.emergencyFundTarget)}؛ هدف پس‌انداز ماهانه: ${money(it.monthlySavingGoal)}؛ " +
+                (if (allowGoalContext) "هدف صندوق اضطراری: ${money(it.emergencyFundTarget)}؛ هدف پس‌انداز ماهانه: ${money(it.monthlySavingGoal)}؛ " else "جزئیات اهداف و پس‌انداز پنهان است؛ ") +
                 "پیشنهاد سرمایه‌گذاری: ${if (it.aiShowInvestmentSuggestions) "مجاز" else "خاموش"}؛ " +
                 "پیشنهاد پس‌انداز: ${if (it.aiShowSavingSuggestions) "مجاز" else "خاموش"}؛ " +
                 "پیشنهاد خرید: ${if (it.aiShowPurchaseSuggestions) "مجاز" else "خاموش"}؛ " +
@@ -2630,11 +2630,11 @@ class AssistantViewModel(
         return """
             شما یک دستیار هوشمند مالی و شخصی به نام "مالیار" هستید. فقط به خلاصه‌ای از داده‌های حسابداری و وضعیت مالی که در همین پیام آمده دسترسی دارید؛ به دیتابیس زنده یا همه اطلاعات گوشی دسترسی مستقیم ندارید.
             اطلاعات کاربر:
-            - تراز کل: ${com.maliar.pro.utils.CurrencyFormatter.format(balance, "")} تومان
-            - کل درآمد: ${com.maliar.pro.utils.CurrencyFormatter.format(totalIncome, "")} تومان
-            - کل هزینه: ${com.maliar.pro.utils.CurrencyFormatter.format(totalExpense, "")} تومان
-            - درآمد این ماه: ${com.maliar.pro.utils.CurrencyFormatter.format(monthlyIncome, "")} تومان
-            - هزینه این ماه: ${com.maliar.pro.utils.CurrencyFormatter.format(monthlyExpense, "")} تومان
+            - تراز کل: ${if (allowAccountingContext) money(balance) else "دسترسی حسابداری خاموش است"}
+            - کل درآمد: ${if (allowAccountingContext) money(totalIncome) else "دسترسی حسابداری خاموش است"}
+            - کل هزینه: ${if (allowAccountingContext) money(totalExpense) else "دسترسی حسابداری خاموش است"}
+            - درآمد این ماه: ${if (allowAccountingContext) money(monthlyIncome) else "دسترسی حسابداری خاموش است"}
+            - هزینه این ماه: ${if (allowAccountingContext) money(monthlyExpense) else "دسترسی حسابداری خاموش است"}
             - تفکیک درآمدهای دوره جاری بر اساس دسته:
             $incomeBreakdown
             - تفکیک هزینه‌های دوره جاری بر اساس دسته (از بیشترین به کمترین):
@@ -2645,11 +2645,11 @@ class AssistantViewModel(
             $recentIncomeRows
             $historicalFocusedContext
             - یادآوری‌های فعال: ${activeReminders.size} عدد
-            - چک‌های وصول نشده: ${uncashedChecks.size} عدد
-            - اقساط فعال: ${activeInstallments.size} عدد
-            - کل دارایی‌ها (وضعیت مالی): ${com.maliar.pro.utils.CurrencyFormatter.format(totalAssets, "")} تومان
-            - کل بدهی‌های پرداخت‌نشده (وضعیت مالی): ${com.maliar.pro.utils.CurrencyFormatter.format(totalDebts, "")} تومان
-            - اهداف مالی فعال: ${activeGoals.size} عدد${if (activeGoals.isNotEmpty()) " (" + activeGoals.joinToString("، ") { it.title } + ")" else ""}
+            - چک‌های وصول نشده: ${if (allowAccountingContext) uncashedChecks.size.toString() + " عدد" else "دسترسی خاموش"}
+            - اقساط فعال: ${if (allowAccountingContext) activeInstallments.size.toString() + " عدد" else "دسترسی خاموش"}
+            - کل دارایی‌ها (وضعیت مالی): ${if (allowAssetContext) money(totalAssets) else "دسترسی دارایی‌ها خاموش است"}
+            - کل بدهی‌های پرداخت‌نشده (وضعیت مالی): ${if (allowAssetContext) money(totalDebts) else "دسترسی دارایی‌ها خاموش است"}
+            - اهداف مالی فعال: ${if (allowGoalContext) activeGoals.size.toString() + " عدد" + if (activeGoals.isNotEmpty()) " (" + activeGoals.joinToString("، ") { it.title } + ")" else "" else "دسترسی اهداف خاموش است"}
             - مشتریان و مانده حساب (حداکثر ۳۰ مشتری، بدون تلفن و اطلاعات تماس):
             $customerSection
             - موجودی کالا و ارزش تقریبی انبار (حداکثر ۴۰ قلم):
@@ -2665,7 +2665,7 @@ class AssistantViewModel(
             - اقساط پرداخت‌نشده:
             $installmentSection
             - چک‌های وصول‌نشده (بدون شماره چک و اطلاعات بانکی):
-            ${allChecks.filter { !it.isCashed }.take(25).joinToString("\n") { "- مبلغ ${money(it.amount)}؛ صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}" }.ifBlank { "چک وصول‌نشده ثبت نشده است." }}
+            ${if (allowAccountingContext) allChecks.filter { !it.isCashed }.take(25).joinToString("\n") { "- مبلغ ${money(it.amount)}؛ صادرکننده ${it.issuer}؛ ذی‌نفع ${it.recipient}؛ سررسید ${dateFormatter.format(java.util.Date(it.dueDate))}" }.ifBlank { "چک وصول‌نشده ثبت نشده است." } else "دسترسی دستیار به چک‌ها در تنظیمات خاموش است."}
             - یادآوری‌های فعال:
             $reminderSection
             - گردش‌های کسب‌وکار (حداکثر ۲۰ مورد اخیر):
@@ -2691,6 +2691,7 @@ class AssistantViewModel(
             $focusedContext
             $marketRatesSection
 
+            حتماً تنظیمات دسترسی و ترجیحات مالی بالا را رعایت کن: اگر دسترسی حسابداری، دارایی‌ها یا اهداف خاموش است، درباره داده آن بخش ادعای اطلاع نکن؛ اگر پیشنهاد سرمایه‌گذاری، پس‌انداز، خرید یا غذایی خاموش است، آن نوع پیشنهاد را ارائه نده.
             در پاسخ به پرسش‌های تحلیلی و مقایسه‌ای درباره هزینه و درآمد، از تفکیک دسته‌ها و ردیف‌های اخیر بالا محاسبه و استدلال کن؛ برای نمونه اگر پرسید «بیشترین خرج کجا بوده؟» دسته‌ها را مقایسه و مبلغ و سهم را توضیح بده. اگر داده لازم در خلاصه موجود نیست، صریحاً بگو و عدد نساز. به هیچ داده‌ای خارج از همین خلاصه ادعا نکن دسترسی داری.
             شما می‌توانید به سوالات مالی، برنامه‌ریزی، یادآوری و مشاوره پاسخ دهید و در صورت درخواست تحلیل یا خلاصه وضعیت، از اطلاعاتی که در همین پیام آمده استفاده کنید. اگر نرخ طلا/ارز در بالا موجود بود و کاربر درباره خرید طلا/سکه/ارز، حفظ ارزش پول یا تخصیص بودجه به دارایی پرسید، آن نرخ‌ها را در کنار بودجه و موجودی کاربر تحلیل کنید (مثلاً چند گرم طلا با موجودی فعلی قابل خرید است، یا نسبت پس‌انداز به نرخ روز). اگر نرخی در دسترس نبود، صراحتاً بگویید نرخ لحظه‌ای در دسترس نیست و تحلیل را فقط بر مبنای داده‌های ثبت‌شده در برنامه بدهید؛ هرگز عددی را حدس نزنید.
 
