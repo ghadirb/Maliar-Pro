@@ -90,13 +90,13 @@ class ProductReturnManager(context: Context) {
                     val alreadyReversedPoints = customerDao.getLoyaltyReturnReversalsForSale(saleIncomeId)
                         .sumOf { -it.pointsDelta }
                     val earnedPoints = loyaltyEarn.pointsDelta.coerceAtLeast(0)
-                    val netSaleAfterThisReturn = (sale.amount -
-                        previousReturns.sumOf { it.revenueReversed } -
-                        calculation.revenueReversed).coerceAtLeast(0.0)
-                    val pointsThatShouldRemain = kotlin.math.floor(netSaleAfterThisReturn / 100_000.0)
-                        .toInt().coerceIn(0, earnedPoints)
-                    val pointsToReverse = (earnedPoints - pointsThatShouldRemain - alreadyReversedPoints)
-                        .coerceAtLeast(0)
+                    val pointsToReverse = com.maliar.pro.utils.CustomerLoyaltyCalculator.pointsToReverse(
+                        saleAmount = sale.amount,
+                        previouslyReturnedRevenue = previousReturns.sumOf { it.revenueReversed },
+                        currentReturnedRevenue = calculation.revenueReversed,
+                        originallyEarnedPoints = earnedPoints,
+                        alreadyReversedPoints = alreadyReversedPoints
+                    )
                     if (pointsToReverse > 0) {
                         customerDao.insertLoyaltyTransaction(CustomerLoyaltyTransaction(
                             customerId = customerEntry.customerId,
