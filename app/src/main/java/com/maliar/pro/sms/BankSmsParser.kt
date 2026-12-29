@@ -1,73 +1,107 @@
 package com.maliar.pro.sms
 
 /**
- * Conservative local-only parser for an explicitly requested bank SMS preview.
- * It never persists or transmits message contents. False negatives are preferred
- * over importing billing, telecom, and marketing messages as bank transactions.
+ * Conservative, local-only parser for explicitly requested bank SMS imports.
+ * Amounts from Iranian bank messages are expressed in Rials; accounting values
+ * in Maliar are in Tomans, so [ParsedBankSms.amountToman] performs that conversion.
+ * Unknown named senders and telecom/service senders are rejected.
  */
 data class ParsedBankSms(
     val sender: String,
+    /** Original amount from the bank SMS, in Rials. */
     val amount: Long,
     val direction: Direction,
-    val timestamp: Long
+    val timestamp: Long,
+    /** Last four account digits, when the SMS contains an account number. */
+    val accountLastDigits: String? = null
 ) {
     enum class Direction { INCOME, EXPENSE }
+
+    val amountToman: Double
+        get() = amount.toDouble() / 10.0
 }
 
 object BankSmsParser {
     private val amountPatterns = listOf(
         Regex("""مبلغ\s*[:：]?\s*([0-9][0-9,٬،.]*)"""),
-        Regex("""(?:واریز|برداشت|خرید|انتقال\s*وجه)[^0-9]{0,24}([0-9][0-9,٬،.]*)""")
+        Regex("""(?:واریز|برداشت|خرید|پرداخت|کارمزد|کسر|انتقال\s*وجه)\s*[:：]?\s*([0-9][0-9,٬،.]*)""")
     )
-    // Some bank SMS gateways (including the tested Vipaad format) put a signed
-    // amount on its own line and the post-transaction balance on another line.
+    // Some bank SMS gateways put a signed amount on its own line and the balance
+    // on another line (for example the tested Vipaad message).
     private val signedAmountPattern = Regex("""(?m)^\s*([+-])\s*([0-9][0-9,٬،.]*)\s*$""")
+    private val balancePattern = Regex("""مانده\s*[:：]?\s*[0-9][0-9,٬،.]*""")
+    private val accountPattern = Regex("""حساب\s*[:：]?\s*([0-9]{4,18})""")
 
-    // These are telecom, billing, recharge, or service senders—not bank senders.
-    private val excludedSenderTokens = listOf(
-        "sorat hesab", "sorathesab", "farasood", "mci shop", "hamrah aval",
-        "mokhaberat", "mci simcart", "e-charge", "985000310404",
-        "bairancell", "irancelle to", "irancell"
+    // Explicit deny-list for telecom, recharge, billing, and non-bank service senders.
+    private val excludedSenderTokens = setOf(
+        "sorathesab", "farasood", "mcishop", "hamrahaval", "mokhaberat",
+        "mcisimcart", "echarge", "985000310404", "bairancell", "irancelleto", "irancell"
+    )
+
+    // Exact normalized names only. This admits known banks with a named sender while
+    // still rejecting arbitrary commercial/service sender names.
+    private val knownNamedBankSenders = setOf(
+        "bankmellat", "بانکملت",
+        "bankmelli", "بانکملی",
+        "banksaderat", "بانکصادرات",
+        "banktejarat", "بانکتجارت",
+        "banksepah", "بانکسپه",
+        "bankrefah", "بانکرفاه",
+        "bankmaskan", "بانکمسکن",
+        "bankkeshavarzi", "بانککشاورزی",
+        "bankpasargad", "بانکپاسارگاد",
+        "bankparsian", "بانکپارسیان",
+        "banksaman", "بانکسامان",
+        "bankshahr", "بانکشهر",
+        "bankayandeh", "بانکآینده",
+        "bankday", "بانکدی",
+        "banksina", "بانکسینا",
+        "bankeghtesadnovin", "بانکاقتصادنوین",
+        "bankgardeshgari", "بانکگردشگری",
+        "bankkarafarin", "بانککارآفرین",
+        "bankiran zamin".replace(" ", ""), "بانکایرانزمین",
+        "postbank", "پستبانک",
+        "bankmehriran", "بانکمهرايران", "بانکمهرايران",
+        "bankresalat", "بانکرسالت",
+        "bankhekmatiran", "بانکحکمتایرانیان",
+        "bankmelal", "بانکملل"
     )
 
     private val otpWords = listOf("رمز پویا", "رمز یکبار", "کد تایید", "کد تأیید", "رمز دوم")
-    private val incomeWords = listOf("واریز", "دریافت", "وصول")
-    private val expenseWords = listOf("برداشت", "خرید", "کسر")
+    private val incomeWords = listOf("واریز", "دریافت", "وصول", "بستانکار")
+    private val expenseWords = listOf("برداشت", "خرید", "کسر", "پرداخت", "کارمزد", "بدهکار")
     private val bankContextWords = listOf(
-        "به حساب", "به کارت", "از حساب", "از کارت", "کارت به کارت",
-        "شماره کارت", "خرید کارت", "مانده حساب", "موجودی", "تراکنش", "شبا", "انتقال وجه"
+        "حساب", "کارت", "مانده", "موجودی", "تراکنش", "شبا", "انتقال وجه"
     )
 
     fun parse(sender: String?, body: String?, timestamp: Long): ParsedBankSms? {
         val raw = body?.trim().orEmpty()
         if (raw.isEmpty()) return null
         val normalized = normalizeDigits(raw)
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
         val lower = normalized.lowercase()
         if (otpWords.any { lower.contains(it) }) return null
 
         val senderText = sender.orEmpty().trim()
-        val senderKey = senderText.lowercase()
-            .replace('_', ' ')
-            .replace('-', ' ')
-            .replace(Regex("""\s+"""), " ")
-        if (excludedSenderTokens.any { senderKey.contains(it) }) return null
+        val senderCanonical = senderText.lowercase()
+            .replace(Regex("""[^\p{L}\p{N}]"""), "")
+        if (senderCanonical.isEmpty()) return null
+        if (excludedSenderTokens.any { senderCanonical.contains(it) }) return null
 
-        // Require a numeric SMS short code/number. Arbitrary named service senders
-        // are deliberately not accepted as banks.
         val senderDigits = normalizeDigits(senderText).filter { it.isDigit() }
-        if (senderDigits.length !in 3..12 || senderText.any { it.isLetter() }) return null
+        val numericShortCode = senderDigits.length in 3..12 && senderText.none { it.isLetter() }
+        val recognizedBankName = senderCanonical in knownNamedBankSenders
+        if (!numericShortCode && !recognizedBankName) return null
 
         val hasIncome = incomeWords.any { lower.contains(it) }
         val hasExpense = expenseWords.any { lower.contains(it) }
         val signedAmount = signedAmountPattern.find(lower)
-        val signedFormatHasBalance = signedAmount != null &&
-            Regex("""مانده\s*[:：]?""").containsMatchIn(lower)
+        val signedFormatHasBalance = signedAmount != null && balancePattern.containsMatchIn(lower)
 
         val amountText: String
         val direction: ParsedBankSms.Direction
         if (signedFormatHasBalance) {
-            // Accept the signed-line format only alongside a balance field;
-            // this avoids interpreting arbitrary signed numbers as transactions.
             amountText = signedAmount!!.groupValues[2]
             direction = when (signedAmount.groupValues[1]) {
                 "+" -> ParsedBankSms.Direction.INCOME
@@ -76,20 +110,29 @@ object BankSmsParser {
             }
         } else {
             if (!hasIncome && !hasExpense) return null
+            if (hasIncome == hasExpense) return null
             if (bankContextWords.none { lower.contains(it) }) return null
             amountText = amountPatterns.firstNotNullOfOrNull { pattern ->
                 pattern.find(lower)?.groupValues?.getOrNull(1)
             } ?: return null
-            direction = when {
-                hasIncome && !hasExpense -> ParsedBankSms.Direction.INCOME
-                hasExpense && !hasIncome -> ParsedBankSms.Direction.EXPENSE
-                // Ambiguous messages containing both directions are not imported.
-                else -> return null
+            direction = if (hasIncome) {
+                ParsedBankSms.Direction.INCOME
+            } else {
+                ParsedBankSms.Direction.EXPENSE
             }
         }
+
         val amount = amountText.filter { it.isDigit() }.toLongOrNull() ?: return null
         if (amount <= 0L) return null
-        return ParsedBankSms(senderText, amount, direction, timestamp)
+        val lastFour = accountPattern.find(lower)?.groupValues?.getOrNull(1)?.takeLast(4)
+
+        return ParsedBankSms(
+            sender = senderText,
+            amount = amount,
+            direction = direction,
+            timestamp = timestamp,
+            accountLastDigits = lastFour
+        )
     }
 
     private fun normalizeDigits(value: String): String = buildString(value.length) {
