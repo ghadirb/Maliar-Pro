@@ -9,6 +9,7 @@ class BankSmsParserTest {
         val result = BankSmsParser.parse("50001", "واریز به حساب مبلغ ۱,۲۵۰,۰۰۰ ریال مانده ۳,۰۰۰,۰۰۰", 123L)
         assertEquals(1_250_000L, result?.amount)
         assertEquals(ParsedBankSms.Direction.INCOME, result?.direction)
+        assertEquals(125_000.0, result!!.amountToman, 0.001)
     }
 
     @Test fun parsesArabicDigitPurchaseAsExpense() {
@@ -27,6 +28,28 @@ class BankSmsParserTest {
         val result = BankSmsParser.parse("5000114", body, 789L)
         assertEquals(100_000L, result?.amount)
         assertEquals(ParsedBankSms.Direction.INCOME, result?.direction)
+        assertEquals(10_000.0, result!!.amountToman, 0.001)
+    }
+
+    @Test fun parsesBankMellatNamedSenderAndCompactLabels() {
+        val body = """
+            حساب9570689091
+            برداشت1,200,000
+            مانده115,263,714
+            05/10/08-20:47
+        """.trimIndent()
+        val result = BankSmsParser.parse("Bank Mellat", body, 1234L)
+        assertEquals(1_200_000L, result?.amount)
+        assertEquals(ParsedBankSms.Direction.EXPENSE, result?.direction)
+        assertEquals("9091", result?.accountLastDigits)
+        assertEquals(120_000.0, result!!.amountToman, 0.001)
+    }
+
+    @Test fun acceptsPersianBankMellatSenderName() {
+        val body = "حساب1234567890 برداشت500,000 مانده9,000,000"
+        val result = BankSmsParser.parse("بانک ملت", body, 1234L)
+        assertEquals(ParsedBankSms.Direction.EXPENSE, result?.direction)
+        assertEquals(50_000.0, result!!.amountToman, 0.001)
     }
 
     @Test fun ignoresOneTimePassword() {
@@ -49,9 +72,9 @@ class BankSmsParserTest {
         }
     }
 
-    @Test fun ignoresNamedSenderEvenWhenBodyLooksFinancial() {
+    @Test fun ignoresUnknownNamedSenderEvenWhenBodyLooksFinancial() {
         assertNull(BankSmsParser.parse(
-            "ServiceCenter", "واریز به حساب مبلغ ۱۰۰۰۰۰ ریال", 789L
+            "ServiceCenter", "واریز به حساب مبلغ ۱۰۰۰۰۰ ریال مانده ۵۰۰۰۰۰", 789L
         ))
     }
 
