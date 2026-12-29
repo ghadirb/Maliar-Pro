@@ -354,7 +354,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         val totalText = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(total)
         AlertDialog.Builder(this)
             .setTitle("تأیید ثبت در حسابداری")
-            .setMessage("تعداد موارد انتخاب‌شده: ${selected.size}\nجمع مبالغ: $totalText تومان\n\nواریزها در درآمد و برداشت‌ها در هزینه ثبت می‌شوند. در صورت انتخاب حساب، مانده آن نیز به‌روزرسانی می‌شود. ثبت پس از تأیید قابل مشاهده و ویرایش در سوابق مالی خواهد بود.")
+            .setMessage("تعداد موارد انتخاب‌شده: ${selected.size}\nجمع مبالغ: $totalText تومان\n\nواریزها در درآمد و برداشت‌ها در هزینه ثبت می‌شوند. در صورت انتخاب حساب، مانده آن با اثر تراکنش تغییر می‌کند. اگر گزینه همگام‌سازی مانده را تیک بزنید، جدیدترین مانده صریح بانک جایگزین مانده حساب می‌شود. اتصال ذخیره‌شده فقط روی همین گوشی می‌ماند.")
             .setNegativeButton("بازبینی", null)
             .setPositiveButton("تأیید و ثبت") { _, _ -> importSelected(selected) }
             .show()
