@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.fragment.findNavController
 import com.maliar.pro.R
 import com.maliar.pro.databinding.FragmentSettingsBinding
+import com.maliar.pro.ui.sms.BankSmsImportActivity
 import com.maliar.pro.utils.AutoBackupWorker
 import com.maliar.pro.utils.BackupManager
 import com.maliar.pro.utils.FinancialInsightWorker
@@ -72,6 +73,9 @@ class SettingsFragment : Fragment() {
         setupBackupSettings()
         setupBiometricLock()
         setupMarketRates()
+        binding.bankSmsImportButton.setOnClickListener {
+            startActivity(Intent(requireContext(), BankSmsImportActivity::class.java))
+        }
 
         binding.supportCard.setOnClickListener {
             findNavController().navigate(R.id.action_profileFragment_to_supportFragment)
