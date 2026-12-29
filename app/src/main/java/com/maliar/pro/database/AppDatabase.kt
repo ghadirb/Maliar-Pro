@@ -40,6 +40,130 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun customerDao(): CustomerDao
     
     companion object {
+        /** Version 1 had no advanced_reminders table. Create the exact version-2 shape
+         *  additively so the original contacts/accounting/reminder rows remain intact. */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS "advanced_reminders" (
+                        "id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        "title" TEXT NOT NULL,
+                        "description" TEXT NOT NULL,
+                        "reminderType" TEXT NOT NULL,
+                        "priority" TEXT NOT NULL,
+                        "alertType" TEXT NOT NULL,
+                        "triggerTime" INTEGER NOT NULL,
+                        "repeatPattern" TEXT NOT NULL,
+                        "customRepeatDays" TEXT NOT NULL,
+                        "locationLat" REAL,
+                        "locationLng" REAL,
+                        "locationRadius" INTEGER NOT NULL,
+                        "locationName" TEXT NOT NULL,
+                        "isCompleted" INTEGER NOT NULL,
+                        "completedAt" INTEGER,
+                        "createdAt" INTEGER NOT NULL,
+                        "tags" TEXT NOT NULL,
+                        "relatedPerson" TEXT NOT NULL,
+                        "snoozeCount" INTEGER NOT NULL,
+                        "lastSnoozed" INTEGER,
+                        "notes" TEXT NOT NULL,
+                        "category" TEXT NOT NULL,
+                        "linkedCheckId" INTEGER,
+                        "linkedInstallmentId" INTEGER
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+        /** Version 3 added optional call-contact details to existing reminders. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Rebuild instead of ALTER ADD DEFAULT so the resulting Room schema has
+                // the same nullable/default metadata as the v3 entity definition.
+                database.execSQL(
+                    """
+                    CREATE TABLE "advanced_reminders_new" (
+                        "id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        "title" TEXT NOT NULL,
+                        "description" TEXT NOT NULL,
+                        "reminderType" TEXT NOT NULL,
+                        "priority" TEXT NOT NULL,
+                        "alertType" TEXT NOT NULL,
+                        "triggerTime" INTEGER NOT NULL,
+                        "repeatPattern" TEXT NOT NULL,
+                        "customRepeatDays" TEXT NOT NULL,
+                        "locationLat" REAL,
+                        "locationLng" REAL,
+                        "locationRadius" INTEGER NOT NULL,
+                        "locationName" TEXT NOT NULL,
+                        "isCompleted" INTEGER NOT NULL,
+                        "completedAt" INTEGER,
+                        "createdAt" INTEGER NOT NULL,
+                        "tags" TEXT NOT NULL,
+                        "relatedPerson" TEXT NOT NULL,
+                        "snoozeCount" INTEGER NOT NULL,
+                        "lastSnoozed" INTEGER,
+                        "notes" TEXT NOT NULL,
+                        "category" TEXT NOT NULL,
+                        "linkedCheckId" INTEGER,
+                        "linkedInstallmentId" INTEGER,
+                        "contactName" TEXT NOT NULL,
+                        "contactPhoneNumber" TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    INSERT INTO "advanced_reminders_new" (
+                        "id", "title", "description", "reminderType", "priority", "alertType",
+                        "triggerTime", "repeatPattern", "customRepeatDays", "locationLat", "locationLng",
+                        "locationRadius", "locationName", "isCompleted", "completedAt", "createdAt",
+                        "tags", "relatedPerson", "snoozeCount", "lastSnoozed", "notes", "category",
+                        "linkedCheckId", "linkedInstallmentId", "contactName", "contactPhoneNumber"
+                    )
+                    SELECT
+                        "id", "title", "description", "reminderType", "priority", "alertType",
+                        "triggerTime", "repeatPattern", "customRepeatDays", "locationLat", "locationLng",
+                        "locationRadius", "locationName", "isCompleted", "completedAt", "createdAt",
+                        "tags", "relatedPerson", "snoozeCount", "lastSnoozed", "notes", "category",
+                        "linkedCheckId", "linkedInstallmentId", '', ''
+                    FROM "advanced_reminders"
+                    """.trimIndent()
+                )
+                database.execSQL("DROP TABLE " + "\"advanced_reminders\"")
+                database.execSQL("ALTER TABLE " + "\"advanced_reminders_new\" RENAME TO \"advanced_reminders\"")
+            }
+        }
+        /** The old v4 build added opt-in SMS tables. Keep their rows/tables during upgrade;
+         *  this Play-Safe build no longer reads SMS, but Room can safely leave extra tables. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS "bank_accounts" (
+                        "id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        "bankName" TEXT NOT NULL,
+                        "lastDigits" TEXT NOT NULL DEFAULT '',
+                        "balance" REAL NOT NULL DEFAULT 0.0,
+                        "updatedAt" INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS "processed_sms" (
+                        "id" TEXT PRIMARY KEY NOT NULL,
+                        "processedAt" INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+        /** v4 -> v5 changed no Room columns; it was a release-only schema version bump. */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) = Unit
+        }
         private val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE advanced_reminders ADD COLUMN soundUri TEXT NOT NULL DEFAULT 'DEFAULT_ALARM'")
@@ -380,19 +504,18 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
-        // Play-Safe test build (test-07-clean-sms): the bank_accounts / processed_sms
-        // tables and their migration were removed along with the rest of SMS Banking.
-        // fallbackToDestructiveMigration() below is enough to take any existing installed
-        // copy of the app (schema versions 1-4, with or without those two tables) to this
-        // build's version-4 schema.
+        // Every published schema version (1-31) has an explicit additive migration path.
+        // SMS tables from schema v4 are left untouched as unused extra tables; they are not
+        // part of the current Room entity model and no user data is deleted during upgrade.
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "maliar_pro_database"
-                ).addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31)
-                 .fallbackToDestructiveMigration()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31)
+                 // Never silently erase financial history when an unknown schema is encountered.
+                 // Known installed schemas 1 through 31 have an explicit path above.
                  .build()
                 INSTANCE = instance
                 instance
