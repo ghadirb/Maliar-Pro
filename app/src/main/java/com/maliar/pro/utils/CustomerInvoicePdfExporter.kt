@@ -8,6 +8,7 @@ import android.net.Uri
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
+import android.text.TextPaint
 import java.util.Locale
 
 /** Creates a Persian RTL invoice/pro-forma PDF without writing or changing accounting records. */
@@ -33,7 +34,7 @@ object CustomerInvoicePdfExporter {
             val height = 842
             val margin = 42f
             val textWidth = width - margin.toInt() * 2
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.BLACK
                 textSize = 15f
                 typeface = Typeface.create("sans-serif", Typeface.NORMAL)
