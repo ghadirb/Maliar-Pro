@@ -2683,10 +2683,11 @@ class AssistantViewModel(
             connection.connectTimeout = 30000
             connection.readTimeout = 30000
 
-            // Same shared prompt builder as the GAPGPT and proxy paths, so Liara answers are
-            // equally aware of accounting, reminders, and financial-status data instead of
-            // falling back to a context-free generic prompt.
-            val systemPrompt = buildAssistantSystemPrompt()
+            // Keep Liara retrieval aligned with the shared-proxy and GapGPT paths.
+            // Passing the current question is essential: the prompt builder uses it to
+            // attach matching customer, product, asset, debt, reminder, and ledger rows.
+            // Without it, Liara only received broad summaries and could miss exact records.
+            val systemPrompt = buildAssistantSystemPrompt(message)
 
             val requestBody = JSONObject().apply {
                 put("model", "openai/gpt-4o-mini")
@@ -2702,7 +2703,7 @@ class AssistantViewModel(
                         })
                     }
                 })
-                put("max_tokens", 500)
+                put("max_tokens", 1500)
                 put("temperature", 0.7)
             }
 
