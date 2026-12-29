@@ -373,7 +373,7 @@ class BankSmsImportActivity : AppCompatActivity() {
     }
 
     private fun findLikelyAmountMarker(body: String): String {
-        val candidates = listOf("واریز مبلغ", "برداشت", "خرید", "مبلغ", "پرداخت", "کسر")
+        val candidates = listOf("واریز مبلغ", "مبلغ", "برداشت", "خرید", "پرداخت", "کسر")
         return candidates.firstOrNull { body.contains(it) }.orEmpty()
     }
 
@@ -426,6 +426,23 @@ class BankSmsImportActivity : AppCompatActivity() {
             gravity = Gravity.RIGHT
         }
         panel.addView(include)
+        panel.addView(TextView(this).apply {
+            text = "متن پیامک دریافت‌شده (فقط نمایش موقت):"
+            textSize = 12f
+            setPadding(0, dp(8), 0, dp(3))
+        })
+        panel.addView(TextView(this).apply {
+            text = currentBody
+            textSize = 12f
+            setTextIsSelectable(true)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setBackgroundColor(0x11000000)
+        })
+        panel.addView(TextView(this).apply {
+            text = "زمان ثبت در مالیار، زمان اشتراک‌گذاری پیام است؛ برای پیامک‌های قدیمی، تاریخ واقعی را در متن پیام بررسی کنید. موجودی را فقط از تازه‌ترین پیام مانده به‌روزرسانی کنید."
+            textSize = 12f
+            setPadding(0, dp(5), 0, dp(8))
+        })
 
         panel.addView(TextView(this).apply {
             text = "حسابی که این تراکنش به آن وصل شود:"
