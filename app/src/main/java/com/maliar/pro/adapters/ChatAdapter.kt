@@ -1,6 +1,7 @@
 package com.maliar.pro.adapters
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -24,8 +25,12 @@ class ChatAdapter : ListAdapter<AssistantViewModel.ChatMessage, ChatAdapter.Chat
             binding.messageText.text = message.text
             if (message.isUser) {
                 binding.messageContainer.setBackgroundResource(android.R.color.holo_blue_light)
+                binding.sourceLabel.visibility = View.GONE
             } else {
                 binding.messageContainer.setBackgroundResource(android.R.color.darker_gray)
+                val label = message.source.label
+                binding.sourceLabel.text = label
+                binding.sourceLabel.visibility = if (label.isBlank()) View.GONE else View.VISIBLE
             }
         }
     }

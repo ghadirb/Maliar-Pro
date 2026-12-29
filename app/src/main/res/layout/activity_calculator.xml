@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:background="@color/background">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="@android:color/transparent" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/calculator_description"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@color/surface"
+            android:gravity="end|center_vertical"
+            android:minHeight="112dp"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:id="@+id/expressionText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:maxLines="2"
+                android:textColor="@color/text_secondary"
+                android:textDirection="ltr"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/resultText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:maxLines="1"
+                android:text="0"
+                android:textColor="@color/text_primary"
+                android:textDirection="ltr"
+                android:textSize="34sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical">
+
+            <LinearLayout style="@style/CalculatorKeyRow">
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnClear" style="@style/CalculatorKey" android:text="AC" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnBackspace" style="@style/CalculatorKey" android:text="⌫" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnPercent" style="@style/CalculatorKey" android:text="٪" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnDivide" style="@style/CalculatorKey" android:text="÷" />
+            </LinearLayout>
+            <LinearLayout style="@style/CalculatorKeyRow">
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn7" style="@style/CalculatorKey" android:text="7" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn8" style="@style/CalculatorKey" android:text="8" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn9" style="@style/CalculatorKey" android:text="9" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnMultiply" style="@style/CalculatorKey" android:text="×" />
+            </LinearLayout>
+            <LinearLayout style="@style/CalculatorKeyRow">
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn4" style="@style/CalculatorKey" android:text="4" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn5" style="@style/CalculatorKey" android:text="5" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn6" style="@style/CalculatorKey" android:text="6" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnSubtract" style="@style/CalculatorKey" android:text="−" />
+            </LinearLayout>
+            <LinearLayout style="@style/CalculatorKeyRow">
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn1" style="@style/CalculatorKey" android:text="1" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn2" style="@style/CalculatorKey" android:text="2" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn3" style="@style/CalculatorKey" android:text="3" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnAdd" style="@style/CalculatorKey" android:text="+" />
+            </LinearLayout>
+            <LinearLayout style="@style/CalculatorKeyRow">
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnSign" style="@style/CalculatorKey" android:text="±" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn0" style="@style/CalculatorKey" android:text="0" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnDecimal" style="@style/CalculatorKey" android:text="." />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnEquals" style="@style/CalculatorKey" android:text="=" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/copyButton"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/calculator_copy" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/clearHistoryButton"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/calculator_clear_history" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/calculator_history_title"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/historyText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="6dp"
+            android:textColor="@color/text_secondary"
+            android:textIsSelectable="true"
+            android:textDirection="ltr" />
+    </LinearLayout>
+</ScrollView>
