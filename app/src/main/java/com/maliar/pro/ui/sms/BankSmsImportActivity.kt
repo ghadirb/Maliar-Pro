@@ -8,6 +8,7 @@ import android.provider.Telephony
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.widget.AdapterView
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -58,7 +59,9 @@ class BankSmsImportActivity : AppCompatActivity() {
         val card: MaterialCardView,
         val include: CheckBox,
         val account: Spinner,
-        val category: EditText
+        val category: EditText,
+        val rememberConnection: CheckBox,
+        val syncBalance: CheckBox
     )
 
     private lateinit var content: LinearLayout
@@ -105,6 +108,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
         val scan = Button(this).apply {
             text = "بررسی پیامک‌های بانکی"
+            isEnabled = isFeatureEnabled()
             setOnClickListener { requestAndScan() }
         }
         content.addView(scan)
@@ -117,7 +121,15 @@ class BankSmsImportActivity : AppCompatActivity() {
         content.addView(status)
     }
 
+    private fun isFeatureEnabled(): Boolean =
+        getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+            .getBoolean(FEATURE_ENABLED_KEY, false)
+
     private fun requestAndScan() {
+        if (!isFeatureEnabled()) {
+            status.text = "ابتدا در تنظیمات مالیار گزینه «اجازه بررسی پیامک بانکی» را فعال کنید."
+            return
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) ==
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -135,6 +147,10 @@ class BankSmsImportActivity : AppCompatActivity() {
     }
 
     private fun readAndPreview() {
+        if (!isFeatureEnabled()) {
+            status.text = "قابلیت بررسی پیامک بانکی غیرفعال شده است. آن را از تنظیمات دوباره فعال کنید."
+            return
+        }
         status.text = "در حال بررسی محلی پیامک‌ها..."
         clearResults()
         lifecycleScope.launch {
@@ -254,13 +270,60 @@ class BankSmsImportActivity : AppCompatActivity() {
             android.R.layout.simple_spinner_item,
             accountNames
         ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        val matchedAccountIndex = item.accountLastDigits?.let { suffix ->
-            accounts.indexOfFirst { asset ->
-                asset.title.filter { it.isDigit() }.takeLast(4) == suffix
+        val linkKey = connectionKey(item)
+        val savedAccountId = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+            .getLong(linkKey, -1L)
+        val savedIndex = accounts.indexOfFirst { it.id == savedAccountId }
+        val suffixMatches = item.accountLastDigits?.let { suffix ->
+            accounts.indices.filter { index ->
+                accounts[index].title.filter { it.isDigit() }.takeLast(4) == suffix
             }
-        } ?: -1
+        }.orEmpty()
+        val matchedAccountIndex = when {
+            savedIndex >= 0 -> savedIndex
+            suffixMatches.size == 1 -> suffixMatches.single()
+            else -> -1
+        }
         accountSpinner.setSelection(if (matchedAccountIndex >= 0) matchedAccountIndex + 1 else 0)
         panel.addView(accountSpinner)
+
+        val rememberConnection = CheckBox(this).apply {
+            text = if (item.accountLastDigits != null) {
+                "اتصال ${item.sender} و حساب ****${item.accountLastDigits} به انتخاب فعلی برای دفعات بعد ذخیره شود."
+            } else {
+                "اتصال فرستنده ${item.sender} به انتخاب فعلی برای دفعات بعد ذخیره شود؛ شماره حساب در این پیامک مشخص نیست."
+            }
+            textSize = 12f
+            isChecked = savedIndex >= 0 && matchedAccountIndex == savedIndex
+        }
+        panel.addView(rememberConnection)
+
+        val balanceText = item.balanceToman?.let {
+            NumberFormat.getNumberInstance(Locale("fa", "IR")).format(it)
+        }
+        val syncBalance = CheckBox(this).apply {
+            text = if (balanceText != null) {
+                "پس از ثبت، مانده اعلام‌شده بانک ($balanceText تومان) جایگزین مانده حساب بانکی شود."
+            } else {
+                "این پیامک مانده حساب بانکی را اعلام نمی‌کند."
+            }
+            textSize = 12f
+            isEnabled = item.balanceToman != null &&
+                accounts.getOrNull(accountSpinner.selectedItemPosition - 1)?.type == AssetType.BANK_ACCOUNT
+            isChecked = false
+        }
+        accountSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                syncBalance.isEnabled = item.balanceToman != null &&
+                    accounts.getOrNull(position - 1)?.type == AssetType.BANK_ACCOUNT
+                if (!syncBalance.isEnabled) syncBalance.isChecked = false
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {
+                syncBalance.isEnabled = false
+                syncBalance.isChecked = false
+            }
+        }
+        panel.addView(syncBalance)
 
         panel.addView(TextView(this).apply {
             text = "دسته‌بندی قابل ویرایش:"
@@ -276,7 +339,9 @@ class BankSmsImportActivity : AppCompatActivity() {
         panel.addView(category)
         card.addView(panel)
         content.addView(card)
-        controls += CandidateControls(candidate, card, include, accountSpinner, category)
+        controls += CandidateControls(
+            candidate, card, include, accountSpinner, category, rememberConnection, syncBalance
+        )
     }
 
     private fun confirmImport() {
@@ -304,6 +369,8 @@ class BankSmsImportActivity : AppCompatActivity() {
             val processed = preferences.getStringSet(PROCESSED_HASHES_KEY, emptySet())
                 .orEmpty().toMutableSet()
             val manager = AccountingManager(applicationContext)
+            // Keep only the newest explicitly accepted bank balance for each linked account.
+            val balanceUpdates = linkedMapOf<Long, Pair<Long, Double>>()
 
             selected.forEach { row ->
                 val item = row.candidate.transaction
@@ -347,6 +414,16 @@ class BankSmsImportActivity : AppCompatActivity() {
                             )
                         }
                     }
+                    if (accountId != null && row.rememberConnection.isChecked) {
+                        preferences.edit().putLong(connectionKey(item), accountId).apply()
+                    }
+                    val snapshot = item.balanceToman
+                    if (accountId != null && row.syncBalance.isChecked && snapshot != null) {
+                        val previous = balanceUpdates[accountId]
+                        if (previous == null || item.timestamp > previous.first) {
+                            balanceUpdates[accountId] = item.timestamp to snapshot
+                        }
+                    }
                     processed += row.candidate.fingerprint
                     preferences.edit().putStringSet(PROCESSED_HASHES_KEY, processed.toSet()).apply()
                     imported++
@@ -357,8 +434,18 @@ class BankSmsImportActivity : AppCompatActivity() {
                 }
             }
 
+            var balancesUpdated = 0
+            val financialStatus = FinancialStatusManager(applicationContext)
+            balanceUpdates.forEach { (accountId, snapshot) ->
+                val updated = withContext(Dispatchers.IO) {
+                    financialStatus.setBankAccountBalanceFromSms(accountId, snapshot.second)
+                }
+                if (updated) balancesUpdated++
+            }
+
             status.text = "ثبت انجام شد: $imported مورد موفق" +
-                if (failed > 0) " | ناموفق: $failed مورد (برای جلوگیری از ثبت تکراری، موارد موفق علامت‌گذاری شدند)." else " | موارد انتخاب‌نشده ثبت نشدند."
+                (if (failed > 0) " | ناموفق: $failed مورد (موارد موفق برای جلوگیری از ثبت تکراری علامت‌گذاری شدند)." else " | موارد انتخاب‌نشده ثبت نشدند.") +
+                (if (balancesUpdated > 0) " | مانده دقیق $balancesUpdated حساب بانکی از جدیدترین پیامک انتخاب‌شده به‌روزرسانی شد." else "")
             importButton.isEnabled = controls.isNotEmpty()
             if (controls.isEmpty()) importButton.visibility = View.GONE
             Toast.makeText(this@BankSmsImportActivity, "تعداد تراکنش‌های ثبت‌شده: $imported", Toast.LENGTH_LONG).show()
@@ -378,6 +465,12 @@ class BankSmsImportActivity : AppCompatActivity() {
         })
     }
 
+    private fun connectionKey(item: ParsedBankSms): String {
+        val senderKey = item.sender.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+        val accountKey = item.accountLastDigits ?: "unknown"
+        return "linked_account_${senderKey}_${accountKey}"
+    }
+
     private fun fingerprint(sender: String, body: String, timestamp: Long): String {
         val source = "$sender\n$timestamp\n$body".toByteArray(Charsets.UTF_8)
         return MessageDigest.getInstance("SHA-256")
@@ -389,6 +482,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
     companion object {
         private const val PREFERENCES_NAME = "bank_sms_import"
+        private const val FEATURE_ENABLED_KEY = "enabled"
         private const val PROCESSED_HASHES_KEY = "processed_message_hashes"
     }
 }
