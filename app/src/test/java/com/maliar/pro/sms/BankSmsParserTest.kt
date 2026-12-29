@@ -17,6 +17,18 @@ class BankSmsParserTest {
         assertEquals(ParsedBankSms.Direction.EXPENSE, result?.direction)
     }
 
+    @Test fun parsesVipaadSignedDepositFormat() {
+        val body = """
+            777.888.18897286.1
+            +100,000
+            10/08_20:06
+            مانده: 23,339,906
+        """.trimIndent()
+        val result = BankSmsParser.parse("5000114", body, 789L)
+        assertEquals(100_000L, result?.amount)
+        assertEquals(ParsedBankSms.Direction.INCOME, result?.direction)
+    }
+
     @Test fun ignoresOneTimePassword() {
         assertNull(BankSmsParser.parse("50001", "رمز پویا خرید شما ۱۲۳۴۵۶", 789L))
     }
