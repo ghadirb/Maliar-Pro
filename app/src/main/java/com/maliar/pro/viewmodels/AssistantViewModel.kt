@@ -2470,24 +2470,24 @@ class AssistantViewModel(
         val matchedCustomerLoyalty = if (matchedCustomerBalances.isEmpty()) {
             "نام مشتری مشخصی برای بازیابی امتیاز وفاداری در پرسش وجود ندارد."
         } else {
-            buildString {
-                for (row in matchedCustomerBalances) {
-                    val history = customerManager.getLoyaltyTransactions(row.customer.id).first()
-                        .sortedByDescending { it.createdAt }.take(8)
-                    if (history.isNotEmpty()) {
-                        append("- ${row.customer.name}: موجودی ${customerLoyaltyPoints[row.customer.id] ?: 0} امتیاز\n")
-                        history.forEach { item ->
-                            val label = when (item.type) {
-                                com.maliar.pro.database.LoyaltyTransactionType.EARN -> "کسب امتیاز"
-                                com.maliar.pro.database.LoyaltyTransactionType.RETURN_REVERSAL -> "اصلاح امتیاز مرجوعی"
-                                com.maliar.pro.database.LoyaltyTransactionType.SALE_VOID_REVERSAL -> "ابطال امتیاز فروش"
-                                com.maliar.pro.database.LoyaltyTransactionType.REDEEM -> "استفاده از پاداش"
-                            }
-                            append("  • ${label}: ${item.pointsDelta} امتیاز؛ ${item.note.take(100)}\n")
+            val loyaltyLines = mutableListOf<String>()
+            for (row in matchedCustomerBalances) {
+                val history = customerManager.getLoyaltyTransactions(row.customer.id).first()
+                    .sortedByDescending { it.createdAt }.take(8)
+                if (history.isNotEmpty()) {
+                    loyaltyLines.add("- ${row.customer.name}: موجودی ${customerLoyaltyPoints[row.customer.id] ?: 0} امتیاز")
+                    history.forEach { item ->
+                        val label = when (item.type) {
+                            com.maliar.pro.database.LoyaltyTransactionType.EARN -> "کسب امتیاز"
+                            com.maliar.pro.database.LoyaltyTransactionType.RETURN_REVERSAL -> "اصلاح امتیاز مرجوعی"
+                            com.maliar.pro.database.LoyaltyTransactionType.SALE_VOID_REVERSAL -> "ابطال امتیاز فروش"
+                            com.maliar.pro.database.LoyaltyTransactionType.REDEEM -> "استفاده از پاداش"
                         }
+                        loyaltyLines.add("  • ${label}: ${item.pointsDelta} امتیاز؛ ${item.note.take(100)}")
                     }
                 }
-            }.ifBlank { "برای مشتریان منطبق، گردش امتیاز وفاداری ثبت نشده است." }
+            }
+            loyaltyLines.joinToString("\n").ifBlank { "برای مشتریان منطبق، گردش امتیاز وفاداری ثبت نشده است." }
         }
         val matchedInventory = if (allowAccountingContext) inventoryItems.filter { relevant(it.name) }.take(12)
             .joinToString("\n") { "- کالا ${it.name}: تعداد ${it.quantity}؛ بهای واحد ${money(it.averageUnitCost)}؛ ارزش تقریبی ${money(it.quantity * it.averageUnitCost)}" }
