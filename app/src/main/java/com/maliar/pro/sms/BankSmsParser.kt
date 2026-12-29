@@ -32,7 +32,7 @@ object BankSmsParser {
     private val expenseWords = listOf("برداشت", "خرید", "کسر")
     private val bankContextWords = listOf(
         "به حساب", "به کارت", "از حساب", "از کارت", "کارت به کارت",
-        "شماره کارت", "مانده حساب", "موجودی", "تراکنش", "شبا", "انتقال وجه"
+        "شماره کارت", "خرید کارت", "مانده حساب", "موجودی", "تراکنش", "شبا", "انتقال وجه"
     )
 
     fun parse(sender: String?, body: String?, timestamp: Long): ParsedBankSms? {
