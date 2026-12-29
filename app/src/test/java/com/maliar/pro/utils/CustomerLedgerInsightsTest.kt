@@ -7,6 +7,18 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CustomerLedgerInsightsTest {
+    @Test fun cashSalesDoNotAppearAsOpenOrOverdueReceivables() {
+        val summary = CustomerLedgerInsights.analyze(listOf(
+            CustomerLedgerEntry(
+                id = 1, customerId = 1, type = CustomerLedgerType.CASH_SALE,
+                amount = 250_000.0, date = 10, dueDate = 20, linkedIncomeId = 91
+            )
+        ), now = 100)
+        assertEquals(0.0, summary.outstanding, 0.0)
+        assertEquals(0.0, summary.overdue, 0.0)
+        assertEquals(0.0, summary.dueSoon, 0.0)
+    }
+
     @Test fun paymentsSettleOldestInvoiceBeforeOverdueIsCalculated() {
         val now = 10L * DAY
         val result = CustomerLedgerInsights.analyze(listOf(
