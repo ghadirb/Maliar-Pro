@@ -16,7 +16,7 @@ on:
         type: choice
         options: [direct, bazaar, myket, all]
   push:
-    branches: [main, master, develop, codex/customer-ledger-business-insights]
+    branches: [main, master, develop, codex/customer-ledger-business-insights, experiment/bank-sms-import]
   # Run Android validation for PRs targeting feature branches as well as release branches.
   pull_request:
 
