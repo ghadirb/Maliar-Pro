@@ -5,31 +5,67 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.os.Bundle
 import android.provider.Telephony
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
+import android.widget.ArrayAdapter
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.card.MaterialCardView
+import com.maliar.pro.database.AccountingManager
+import com.maliar.pro.database.Asset
+import com.maliar.pro.database.AssetType
+import com.maliar.pro.database.Expense
+import com.maliar.pro.database.Income
+import com.maliar.pro.database.FinancialStatusManager
 import com.maliar.pro.sms.BankSmsParser
 import com.maliar.pro.sms.ParsedBankSms
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Experimental, user-initiated SMS import preview. No receiver, worker, database write,
- * network call, or background polling is used in this prototype.
+ * User-initiated bank SMS import.
+ *
+ * Raw SMS text is inspected in memory only. Import requires a second, explicit
+ * confirmation. A local SHA-256 fingerprint is saved after each successful insert
+ * solely to prevent duplicate imports; no message body is persisted or transmitted.
  */
 class BankSmsImportActivity : AppCompatActivity() {
+    private data class Candidate(
+        val fingerprint: String,
+        val transaction: ParsedBankSms
+    )
+
+    private data class CandidateControls(
+        val candidate: Candidate,
+        val card: MaterialCardView,
+        val include: CheckBox,
+        val account: Spinner,
+        val category: EditText
+    )
+
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
+    private lateinit var importButton: Button
+    private val controls = mutableListOf<CandidateControls>()
+    private var accounts: List<Asset> = emptyList()
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -41,7 +77,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "آزمایش پیامک بانکی"
+        title = "ورود پیامک بانکی"
         buildScreen()
     }
 
@@ -55,19 +91,17 @@ class BankSmsImportActivity : AppCompatActivity() {
         scroll.addView(content)
         setContentView(scroll)
 
-        val heading = TextView(this).apply {
-            text = "پیش‌نمایش تشخیص پیامک بانکی"
+        content.addView(TextView(this).apply {
+            text = "تشخیص و ثبت پیامک‌های بانکی"
             textSize = 20f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
-        content.addView(heading)
+        })
 
-        val privacy = TextView(this).apply {
-            text = "این نسخه آزمایشی فقط پس از لمس دکمه و تأیید مجوز، پیامک‌های صندوق ورودی را روی همین گوشی بررسی می‌کند. متن پیامک‌ها ذخیره یا به اینترنت ارسال نمی‌شود. هیچ تراکنشی خودکار در حسابداری ثبت نخواهد شد."
+        content.addView(TextView(this).apply {
+            text = "با اجازه شما، فقط هنگام فشردن دکمه بررسی، پیامک‌های صندوق ورودی روی همین گوشی خوانده می‌شوند. متن پیامک‌ها ذخیره یا ارسال نمی‌شود. پس از بررسی، فقط موارد انتخاب‌شده و تأییدشده در سوابق درآمد و هزینه ثبت می‌شوند. برای جلوگیری از ثبت تکراری، فقط اثرانگشت رمزنگاری‌شده پیامک‌های ثبت‌شده در گوشی نگهداری می‌شود. مبلغ پیامک بانک‌های ایرانی از ریال به تومان تبدیل می‌شود."
             textSize = 14f
             setPadding(0, dp(10), 0, dp(14))
-        }
-        content.addView(privacy)
+        })
 
         val scan = Button(this).apply {
             text = "بررسی پیامک‌های بانکی"
@@ -92,7 +126,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("اجازه خواندن پیامک‌ها")
-            .setMessage("برای پیدا کردن تراکنش‌های بانکی، اندروید مجوز خواندن پیامک‌ها را درخواست می‌کند. دسترسی فقط هنگام فشردن دکمه بررسی استفاده می‌شود؛ پیامک‌ها به سرور ارسال نمی‌شوند و در برنامه ذخیره نمی‌شوند.")
+            .setMessage("برای پیدا کردن تراکنش‌های بانکی، اندروید مجوز خواندن پیامک‌ها را درخواست می‌کند. خواندن فقط با اقدام مستقیم شما انجام می‌شود؛ پیامک‌ها به سرور ارسال نمی‌شوند.")
             .setNegativeButton("انصراف", null)
             .setPositiveButton("ادامه") { _, _ ->
                 permissionLauncher.launch(Manifest.permission.READ_SMS)
@@ -102,48 +136,74 @@ class BankSmsImportActivity : AppCompatActivity() {
 
     private fun readAndPreview() {
         status.text = "در حال بررسی محلی پیامک‌ها..."
-        content.removeViews(4, (content.childCount - 4).coerceAtLeast(0))
+        clearResults()
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { scanInbox() }
+            if (isFinishing || isDestroyed) return@launch
+            if (result.second != null) {
+                status.text = result.second
+                return@launch
+            }
+            accounts = withContext(Dispatchers.IO) {
+                runCatching { FinancialStatusManager(applicationContext).getAllAssetsList() }
+                    .getOrDefault(emptyList())
+                    .filter { it.type == AssetType.BANK_ACCOUNT || it.type == AssetType.CASH }
+            }
+            val matches = result.first.sortedByDescending { it.transaction.timestamp }
+            status.text = "تراکنش‌های بانکی جدید شناسایی‌شده در ۹۰ روز اخیر: \${matches.size}\nموارد از قبل ثبت‌شده نمایش داده نمی‌شوند."
+            if (matches.isEmpty()) {
+                addResultText("پیامک بانکی جدیدی برای ثبت پیدا نشد. اگر قالب بانک دیگری پشتیبانی نشود، نام فرستنده و متن نمونه را می‌توان برای افزودن الگوی آن بررسی کرد.")
+                return@launch
+            }
+            matches.forEach { addCandidateCard(it) }
+            importButton = Button(this@BankSmsImportActivity).apply {
+                text = "ثبت موارد انتخاب‌شده در حسابداری"
+                setOnClickListener { confirmImport() }
+            }
+            content.addView(importButton)
+            addResultText("نکته: واریزها در درآمد و برداشت‌ها در هزینه ثبت می‌شوند. اگر یک واریز در واقع انتقال بین حساب‌های خودتان است یا یک برداشت هزینه شخصی/انتقال داخلی است، دسته‌بندی را اصلاح کنید یا آن مورد را از انتخاب خارج کنید.")
+        }
+    }
+
+    private fun scanInbox(): Pair<List<Candidate>, String?> {
         val cutoff = System.currentTimeMillis() - 90L * 24L * 60L * 60L * 1000L
-        val matches = mutableListOf<ParsedBankSms>()
+        val preferences = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+        val processed = preferences.getStringSet(PROCESSED_HASHES_KEY, emptySet()).orEmpty()
+        val seen = HashSet<String>()
+        val matches = mutableListOf<Candidate>()
         try {
-            val projection = arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
+            val projection = arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
             val cursor: Cursor? = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 projection,
-                "${Telephony.Sms.DATE} >= ?",
+                "\${Telephony.Sms.DATE} >= ?",
                 arrayOf(cutoff.toString()),
-                "${Telephony.Sms.DATE} DESC"
+                "\${Telephony.Sms.DATE} DESC"
             )
             cursor?.use {
-                val addressIndex = it.getColumnIndex(Telephony.Sms.ADDRESS)
-                val bodyIndex = it.getColumnIndex(Telephony.Sms.BODY)
-                val dateIndex = it.getColumnIndex(Telephony.Sms.DATE)
+                val addressIndex = it.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val bodyIndex = it.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                val dateIndex = it.getColumnIndexOrThrow(Telephony.Sms.DATE)
                 while (it.moveToNext()) {
-                    val parsed = BankSmsParser.parse(
-                        it.getString(addressIndex),
-                        it.getString(bodyIndex),
-                        it.getLong(dateIndex)
-                    )
-                    if (parsed != null) matches += parsed
+                    val sender = it.getString(addressIndex).orEmpty()
+                    val body = it.getString(bodyIndex).orEmpty()
+                    val timestamp = it.getLong(dateIndex)
+                    val fingerprint = fingerprint(sender, body, timestamp)
+                    if (fingerprint in processed || !seen.add(fingerprint)) continue
+                    val parsed = BankSmsParser.parse(sender, body, timestamp) ?: continue
+                    matches += Candidate(fingerprint, parsed)
                 }
             }
+            return matches to null
         } catch (_: SecurityException) {
-            status.text = "دسترسی خواندن پیامک‌ها در دسترس نیست."
-            return
+            return emptyList<Candidate>() to "دسترسی خواندن پیامک‌ها در دسترس نیست."
         } catch (_: RuntimeException) {
-            status.text = "خواندن پیامک‌ها در این گوشی ممکن نشد."
-            return
+            return emptyList<Candidate>() to "خواندن پیامک‌ها در این گوشی ممکن نشد."
         }
-
-        status.text = "تعداد تراکنش‌های احتمالی شناسایی‌شده در ۹۰ روز اخیر: ${matches.size}\nاین موارد فقط پیش‌نمایش هستند و هنوز در حسابداری ثبت نشده‌اند."
-        if (matches.isEmpty()) {
-            addResultText("پیامک بانکی قابل تشخیصی پیدا نشد. ممکن است قالب پیامک بانک شما هنوز پشتیبانی نشود.")
-            return
-        }
-        matches.sortedByDescending { it.timestamp }.forEach { addTransactionCard(it) }
     }
 
-    private fun addTransactionCard(item: ParsedBankSms) {
+    private fun addCandidateCard(candidate: Candidate) {
+        val item = candidate.transaction
         val isIncome = item.direction == ParsedBankSms.Direction.INCOME
         val card = MaterialCardView(this).apply {
             radius = dp(14).toFloat()
@@ -154,25 +214,171 @@ class BankSmsImportActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(10) }
         }
-        val text = TextView(this).apply {
-            gravity = Gravity.RIGHT
-            textSize = 14f
-            val direction = if (isIncome) "واریز احتمالی" else "برداشت/خرید احتمالی"
-            val amount = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(item.amount)
-            val date = SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale("fa", "IR")).format(Date(item.timestamp))
-            text = "$direction\nمبلغ: $amount\nفرستنده: ${item.sender.ifBlank { "نامشخص" }}\nتاریخ: $date"
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        card.addView(text)
+
+        val toman = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(item.amountToman)
+        val rial = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(item.amount)
+        val date = SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale("fa", "IR")).format(Date(item.timestamp))
+        val direction = if (isIncome) "واریز بانکی" else "برداشت بانکی"
+        val accountSuffix = item.accountLastDigits?.let { " | حساب: ****$it" }.orEmpty()
+
+        val include = CheckBox(this).apply {
+            text = "$direction | $toman تومان\nمبلغ پیامک: $rial ریال\n\${item.sender}  $date$accountSuffix"
+            textSize = 14f
+            isChecked = true
+            gravity = Gravity.RIGHT
+        }
+        panel.addView(include)
+
+        panel.addView(TextView(this).apply {
+            text = "حسابی که موجودی آن تغییر کند:"
+            textSize = 12f
+            setPadding(0, dp(8), 0, dp(3))
+        })
+        val accountSpinner = Spinner(this)
+        val accountNames = listOf("بدون اتصال به حساب") + accounts.map { it.title }
+        accountSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            accountNames
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        val matchedAccountIndex = item.accountLastDigits?.let { suffix ->
+            accounts.indexOfFirst { asset ->
+                asset.title.filter { it.isDigit() }.takeLast(4) == suffix
+            }
+        } ?: -1
+        accountSpinner.setSelection(if (matchedAccountIndex >= 0) matchedAccountIndex + 1 else 0)
+        panel.addView(accountSpinner)
+
+        panel.addView(TextView(this).apply {
+            text = "دسته‌بندی قابل ویرایش:"
+            textSize = 12f
+            setPadding(0, dp(8), 0, dp(3))
+        })
+        val category = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(true)
+            setText(if (isIncome) "واریز بانکی" else "برداشت بانکی")
+            textSize = 14f
+        }
+        panel.addView(category)
+        card.addView(panel)
         content.addView(card)
+        controls += CandidateControls(candidate, card, include, accountSpinner, category)
+    }
+
+    private fun confirmImport() {
+        val selected = controls.filter { it.include.isChecked }
+        if (selected.isEmpty()) {
+            Toast.makeText(this, "هیچ تراکنشی انتخاب نشده است.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val total = selected.sumOf { it.candidate.transaction.amountToman }
+        val totalText = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(total)
+        AlertDialog.Builder(this)
+            .setTitle("تأیید ثبت در حسابداری")
+            .setMessage("تعداد موارد انتخاب‌شده: \${selected.size}\nجمع مبالغ: $totalText تومان\n\nواریزها در درآمد و برداشت‌ها در هزینه ثبت می‌شوند. در صورت انتخاب حساب، مانده آن نیز به‌روزرسانی می‌شود. ثبت پس از تأیید قابل مشاهده و ویرایش در سوابق مالی خواهد بود.")
+            .setNegativeButton("بازبینی", null)
+            .setPositiveButton("تأیید و ثبت") { _, _ -> importSelected(selected) }
+            .show()
+    }
+
+    private fun importSelected(selected: List<CandidateControls>) {
+        importButton.isEnabled = false
+        lifecycleScope.launch {
+            var imported = 0
+            var failed = 0
+            val preferences = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+            val processed = preferences.getStringSet(PROCESSED_HASHES_KEY, emptySet())
+                .orEmpty().toMutableSet()
+            val manager = AccountingManager(applicationContext)
+
+            selected.forEach { row ->
+                val item = row.candidate.transaction
+                val amountToman = item.amountToman
+                if (amountToman <= 0.0) {
+                    failed++
+                    return@forEach
+                }
+                val category = row.category.text?.toString()?.trim().orEmpty()
+                    .ifBlank { if (item.direction == ParsedBankSms.Direction.INCOME) "واریز بانکی" else "برداشت بانکی" }
+                val accountId = if (row.account.selectedItemPosition > 0) {
+                    accounts.getOrNull(row.account.selectedItemPosition - 1)?.id
+                } else null
+                val description = buildString {
+                    append(if (item.direction == ParsedBankSms.Direction.INCOME) "واریز از " else "برداشت از ")
+                    append(item.sender)
+                    item.accountLastDigits?.let { append(" - حساب ****$it") }
+                    append(" (ورود از پیامک بانکی)")
+                }
+                try {
+                    withContext(Dispatchers.IO) {
+                        when (item.direction) {
+                            ParsedBankSms.Direction.INCOME -> manager.addIncome(
+                                Income(
+                                    amount = amountToman,
+                                    description = description,
+                                    date = item.timestamp,
+                                    category = category,
+                                    accountId = accountId
+                                )
+                            )
+                            ParsedBankSms.Direction.EXPENSE -> manager.addExpense(
+                                Expense(
+                                    amount = amountToman,
+                                    description = description,
+                                    date = item.timestamp,
+                                    category = category,
+                                    accountId = accountId
+                                )
+                            )
+                        }
+                    }
+                    processed += row.candidate.fingerprint
+                    preferences.edit().putStringSet(PROCESSED_HASHES_KEY, processed.toSet()).apply()
+                    imported++
+                    content.removeView(row.card)
+                    controls.remove(row)
+                } catch (_: Exception) {
+                    failed++
+                }
+            }
+
+            status.text = "ثبت انجام شد: $imported مورد موفق" +
+                if (failed > 0) " | ناموفق: $failed مورد (برای جلوگیری از ثبت تکراری، موارد موفق علامت‌گذاری شدند)." else " | موارد انتخاب‌نشده ثبت نشدند."
+            importButton.isEnabled = controls.any { it.include.isChecked }
+            if (controls.isEmpty()) importButton.visibility = View.GONE
+            Toast.makeText(this@BankSmsImportActivity, "تعداد تراکنش‌های ثبت‌شده: $imported", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun clearResults() {
+        while (content.childCount > 4) content.removeViewAt(4)
+        controls.clear()
     }
 
     private fun addResultText(value: String) {
         content.addView(TextView(this).apply {
             text = value
-            textSize = 14f
+            textSize = 13f
             setPadding(0, dp(12), 0, dp(12))
         })
     }
 
+    private fun fingerprint(sender: String, body: String, timestamp: Long): String {
+        val source = "$sender\n$timestamp\n$body".toByteArray(Charsets.UTF_8)
+        return MessageDigest.getInstance("SHA-256")
+            .digest(source)
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val PREFERENCES_NAME = "bank_sms_import"
+        private const val PROCESSED_HASHES_KEY = "processed_message_hashes"
+    }
 }
