@@ -16,8 +16,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
                MonthlyBudget::class, PeriodicPayment::class, MarketProduct::class,
                MarketPriceQuote::class, ProductPurchase::class, MarketSource::class,
                BusinessTransaction::class, ProductInventory::class, InventoryAdjustment::class, GoldTransaction::class, GoldPriceAlert::class,
-               Customer::class, CustomerLedgerEntry::class, ProductReturn::class],
-    version = 30,
+               Customer::class, CustomerLedgerEntry::class, ProductReturn::class, CustomerLoyaltyTransaction::class],
+    version = 31,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -369,6 +369,14 @@ abstract class AppDatabase : RoomDatabase() {
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_product_returns_saleIncomeId ON product_returns (saleIncomeId)")
             }
         }
+        /** Additive customer loyalty audit ledger. No existing customer or financial row is changed. */
+        private val MIGRATION_30_31 = object : Migration(30, 31) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS customer_loyalty_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, customerId INTEGER NOT NULL, pointsDelta INTEGER NOT NULL, type TEXT NOT NULL, basisAmount REAL NOT NULL, saleIncomeId INTEGER, productReturnId INTEGER, note TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_customer_loyalty_transactions_customerId_createdAt ON customer_loyalty_transactions (customerId, createdAt)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_customer_loyalty_transactions_saleIncomeId ON customer_loyalty_transactions (saleIncomeId)")
+            }
+        }
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -383,7 +391,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "maliar_pro_database"
-                ).addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30)
+                ).addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31)
                  .fallbackToDestructiveMigration()
                  .build()
                 INSTANCE = instance
