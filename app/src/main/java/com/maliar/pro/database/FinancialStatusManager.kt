@@ -122,6 +122,22 @@ class FinancialStatusManager(context: Context) {
      * (e.g. deleted after a transaction referenced it) - a missing account must never
      * block saving the transaction that triggered this call.
      */
+    /**
+     * Replaces a bank account's stored balance with an exact balance explicitly
+     * confirmed by the user from a bank SMS. This is intentionally not a delta:
+     * imported historical transactions may already have adjusted the ledger balance.
+     */
+    suspend fun setBankAccountBalanceFromSms(assetId: Long, balanceToman: Double): Boolean {
+        if (!balanceToman.isFinite() || balanceToman < 0.0) return false
+        val asset = financialDao.getAssetById(assetId) ?: return false
+        if (asset.type != AssetType.BANK_ACCOUNT) return false
+        financialDao.updateAsset(
+            asset.copy(value = balanceToman, updatedAt = System.currentTimeMillis())
+        )
+        com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
+        return true
+    }
+
     suspend fun adjustAssetBalance(accountId: Long?, delta: Double) {
         if (accountId == null || delta == 0.0) return
         try {
