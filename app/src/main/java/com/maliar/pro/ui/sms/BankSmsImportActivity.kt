@@ -333,7 +333,8 @@ class BankSmsImportActivity : AppCompatActivity() {
                                     date = item.timestamp,
                                     category = category,
                                     accountId = accountId
-                                )
+                                ),
+                                useDefaultAccount = false
                             )
                         }
                     }
