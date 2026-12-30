@@ -589,20 +589,23 @@ class BankSmsImportActivity : AppCompatActivity() {
         val balanceText = item.balanceToman?.let {
             NumberFormat.getNumberInstance(Locale("fa", "IR")).format(it)
         }
+        val isLastSharedMessage = pendingSharedMessages.size <= 1 ||
+            pendingSharedIndex >= pendingSharedMessages.size
         val syncBalance = CheckBox(this).apply {
-            text = if (balanceText != null) {
-                "مانده اعلام‌شده بانک ($balanceText تومان) جایگزین موجودی فعلی حساب بانکی شود."
-            } else {
-                "این پیامک مانده حساب بانکی را اعلام نمی‌کند."
+            text = when {
+                balanceText == null -> "این پیامک مانده حساب بانکی را اعلام نمی‌کند."
+                pendingSharedMessages.size > 1 && !isLastSharedMessage ->
+                    "مانده بانک: $balanceText تومان؛ همگام‌سازی فقط برای آخرین پیام انتخاب‌شده فعال است تا پیام قدیمی‌تر مانده را بازنگرداند."
+                else -> "مانده اعلام‌شده بانک ($balanceText تومان) جایگزین موجودی فعلی حساب بانکی شود."
             }
             textSize = 12f
-            isEnabled = item.balanceToman != null &&
+            isEnabled = item.balanceToman != null && isLastSharedMessage &&
                 accounts.getOrNull(accountSpinner.selectedItemPosition - 1)?.type == AssetType.BANK_ACCOUNT
             isChecked = false
         }
         accountSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                syncBalance.isEnabled = item.balanceToman != null &&
+                syncBalance.isEnabled = item.balanceToman != null && isLastSharedMessage &&
                     accounts.getOrNull(position - 1)?.type == AssetType.BANK_ACCOUNT
                 if (!syncBalance.isEnabled) syncBalance.isChecked = false
             }
