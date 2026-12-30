@@ -24,10 +24,14 @@ import androidx.core.content.ContextCompat
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.room.withTransaction
 import com.maliar.pro.BuildConfig
 import com.google.android.material.card.MaterialCardView
 import com.google.gson.Gson
 import com.maliar.pro.database.AccountingManager
+import com.maliar.pro.database.AppDatabase
+import com.maliar.pro.database.BankSmsImportRecord
+import com.maliar.pro.database.BankSmsAccountSyncState
 import com.maliar.pro.database.Asset
 import com.maliar.pro.database.AssetType
 import com.maliar.pro.database.Expense
@@ -312,11 +316,18 @@ class BankSmsImportActivity : AppCompatActivity() {
             val parsed = builtIn ?: learned
             if (parsed != null) {
                 currentSender = parsed.sender
-                currentFingerprint = fingerprint(parsed.sender, currentBody)
+                currentFingerprint = fingerprint(parsed)
                 val importedByPreviousInboxVersion = withContext(Dispatchers.IO) {
                     wasImportedByPreviousInboxVersion(parsed, currentBody)
                 }
-                showCandidate(parsed, importedByPreviousInboxVersion)
+                val persistedImported = withContext(Dispatchers.IO) {
+                    AppDatabase.getDatabase(applicationContext).bankSmsImportDao()
+                        .getRecord(currentFingerprint)?.transactionImported == true
+                }
+                val legacySharedImported = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+                    .getStringSet(PROCESSED_SHARED_HASHES_KEY, emptySet()).orEmpty()
+                    .contains(legacySharedFingerprint(parsed.sender, currentBody))
+                showCandidate(parsed, importedByPreviousInboxVersion || persistedImported || legacySharedImported)
             } else {
                 showTrainingForm()
             }
@@ -365,48 +376,57 @@ class BankSmsImportActivity : AppCompatActivity() {
     }
 
     private fun scanInboxAfterExplicitTap() {
-        status.text = "در حال خواندن پیامک‌های صندوق ورودی، فقط به درخواست شما..."
+        status.text = "در حال یافتن پیامک‌های بانکی؛ فقط به درخواست شما..."
         lifecycleScope.launch {
+            val learnedRules = loadLearningRules()
             val messages = withContext(Dispatchers.IO) {
                 val rows = mutableListOf<InboxSms>()
                 val uri = Uri.parse("content://sms/inbox")
                 val projection = arrayOf("_id", "address", "body", "date")
+                var scanned = 0
                 runCatching {
                     contentResolver.query(uri, projection, null, null, "date DESC")?.use { cursor ->
                         val idCol = cursor.getColumnIndexOrThrow("_id")
                         val senderCol = cursor.getColumnIndexOrThrow("address")
                         val bodyCol = cursor.getColumnIndexOrThrow("body")
                         val dateCol = cursor.getColumnIndexOrThrow("date")
-                        while (cursor.moveToNext() && rows.size < MAX_INBOX_SCAN) {
+                        while (cursor.moveToNext() &&
+                            rows.size < MAX_INBOX_BANK_RESULTS &&
+                            scanned < MAX_INBOX_ROWS_TO_INSPECT
+                        ) {
+                            scanned++
                             val body = cursor.getString(bodyCol)?.trim().orEmpty()
-                            if (body.isNotBlank()) rows += InboxSms(
-                                id = cursor.getLong(idCol),
-                                sender = cursor.getString(senderCol).orEmpty(),
-                                body = body.take(MAX_SHARED_TEXT_LENGTH),
-                                receivedAt = cursor.getLong(dateCol)
-                            )
+                            if (body.isBlank()) continue
+                            val sender = cursor.getString(senderCol).orEmpty()
+                            val receivedAt = cursor.getLong(dateCol)
+                            if (parseRecognizedMessage(sender, body, receivedAt, learnedRules) != null) {
+                                rows += InboxSms(cursor.getLong(idCol), sender,
+                                    body.take(MAX_SHARED_TEXT_LENGTH), receivedAt)
+                            }
                         }
                     }
                 }
                 rows.sortedBy { it.receivedAt }
             }
             if (messages.isEmpty()) {
-                status.text = "پیامکی برای بررسی پیدا نشد یا دسترسی به صندوق پیامک ممکن نبود."
+                status.text = "در پیامک‌های بررسی‌شده، تراکنش بانکیِ قابل‌شناسایی پیدا نشد. پیام‌های خدماتی و اپراتورها نمایش داده نمی‌شوند."
                 return@launch
             }
-
-            // The inbox picker must contain only messages that the strict bank parser
-            // can positively identify. Unknown messages are silently excluded here;
-            // they are never offered as training candidates during inbox scanning.
-            val bankMessages = messages.filter { sms ->
-                BankSmsParser.parse(sms.sender, sms.body, sms.receivedAt) != null
-            }
-            if (bankMessages.isEmpty()) {
-                status.text = "در پیامک‌های اخیر، تراکنش بانکیِ قابل‌شناسایی پیدا نشد. قبض‌ها، صورتحساب‌ها، پیام‌های اپراتورها و پیام‌های خدماتی نمایش داده نمی‌شوند."
-                return@launch
-            }
-            showInboxSelection(bankMessages)
+            showInboxSelection(messages)
+            status.append("\nتا سقف $MAX_INBOX_BANK_RESULTS پیام بانکی از حداکثر $MAX_INBOX_ROWS_TO_INSPECT پیام اخیر بررسی شد.")
         }
+    }
+
+    private fun parseRecognizedMessage(
+        sender: String,
+        body: String,
+        timestamp: Long,
+        learnedRules: List<BankSmsLearningRule>
+    ): ParsedBankSms? {
+        return BankSmsParser.parse(sender, body, timestamp)
+            ?: learnedRules.firstNotNullOfOrNull { rule ->
+                BankSmsLearningParser.parse(sender, body, timestamp, rule)
+            }
     }
 
     private suspend fun showInboxSelection(messages: List<InboxSms>) {
@@ -416,6 +436,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
         val processed = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
             .getStringSet(PROCESSED_SHARED_HASHES_KEY, emptySet()).orEmpty()
+        val learnedRules = loadLearningRules()
         val legacyHashes = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
             .getStringSet(LEGACY_PROCESSED_HASHES_KEY, emptySet()).orEmpty()
         val legacyImported = if (legacyHashes.isEmpty()) {
@@ -428,7 +449,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                 val incomes = manager.getAllIncomesList()
                 val expenses = manager.getAllExpensesList()
                 messages.associate { sms ->
-                    val parsed = BankSmsParser.parse(sms.sender, sms.body, sms.receivedAt)
+                    val parsed = parseRecognizedMessage(sms.sender, sms.body, sms.receivedAt, learnedRules)
                     val imported = when (parsed?.direction) {
                         ParsedBankSms.Direction.INCOME -> {
                             val prefix = "واریز از ${parsed.sender}"
@@ -464,9 +485,13 @@ class BankSmsImportActivity : AppCompatActivity() {
         dynamicContent.addView(summary)
 
         messages.forEach { sms ->
-            val parsed = BankSmsParser.parse(sms.sender, sms.body, sms.receivedAt)
-            val hash = fingerprint(sms.sender, sms.body)
-            val alreadyImported = hash in processed || legacyImported[sms.id] == true
+            val parsed = parseRecognizedMessage(sms.sender, sms.body, sms.receivedAt, learnedRules)
+            val hash = parsed?.let { fingerprint(it) }.orEmpty()
+            val persistedImported = if (hash.isBlank()) false else runCatching {
+                AppDatabase.getDatabase(applicationContext).bankSmsImportDao()
+                    .getRecord(hash)?.transactionImported == true
+            }.getOrDefault(false)
+            val alreadyImported = hash in processed || legacyImported[sms.id] == true || persistedImported
             val card = MaterialCardView(this).apply {
                 radius = dp(12).toFloat()
                 cardElevation = dp(1).toFloat()
@@ -725,7 +750,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                     if (it > Long.MAX_VALUE / multiplier) null else it * multiplier
                 }
                 currentSender = sender
-                currentFingerprint = fingerprint(sender, currentBody)
+                currentFingerprint = fingerprint(parsed)
                 val parsed = ParsedBankSms(
                     sender = sender,
                     amount = amountRial,
@@ -981,93 +1006,138 @@ class BankSmsImportActivity : AppCompatActivity() {
         val shouldSync = row.syncBalance.isChecked
         val accountId = accounts.getOrNull(row.account.selectedItemPosition - 1)?.id
         if (!shouldImport && !shouldSync) return
+        if (shouldSync && accountId == null) {
+            Toast.makeText(this, "برای همگام‌سازی مانده، یک حساب بانکی انتخاب کنید.", Toast.LENGTH_LONG).show()
+            return
+        }
 
         lifecycleScope.launch {
             var imported = false
             var balanceUpdated = false
+            var balanceWasOlder = false
             try {
-                if (shouldImport) {
-                    val category = row.category.text?.toString()?.trim().orEmpty()
-                        .ifBlank {
-                            if (item.direction == ParsedBankSms.Direction.INCOME) "واریز بانکی" else "برداشت بانکی"
-                        }
-                    val description = buildString {
-                        append(if (item.direction == ParsedBankSms.Direction.INCOME) "واریز از " else "برداشت از ")
-                        append(item.sender)
-                        item.accountLastDigits?.let { append(" - حساب ****$it") }
-                        append(" (ورود دستی پیامک بانکی)")
-                    }
-                    val amountToman = item.amountToman
-                    withContext(Dispatchers.IO) {
-                        val manager = AccountingManager(applicationContext)
-                        when (item.direction) {
-                            ParsedBankSms.Direction.INCOME -> manager.addIncome(
-                                Income(
-                                    amount = amountToman,
-                                    description = description,
-                                    date = item.timestamp,
-                                    category = category,
-                                    accountId = accountId
+                withContext(Dispatchers.IO) {
+                    val database = AppDatabase.getDatabase(applicationContext)
+                    val smsDao = database.bankSmsImportDao()
+                    val fingerprint = row.candidate.fingerprint
+                    database.withTransaction {
+                        var record = smsDao.getRecord(fingerprint)
+                        if (shouldImport && record?.transactionImported != true) {
+                            if (record == null) {
+                                smsDao.insertRecord(BankSmsImportRecord(
+                                    fingerprint = fingerprint, accountId = accountId,
+                                    transactionTimestamp = item.timestamp, transactionImported = false
+                                ))
+                                record = smsDao.getRecord(fingerprint)
+                            }
+                            if (record?.transactionImported != true) {
+                                val category = row.category.text?.toString()?.trim().orEmpty()
+                                    .ifBlank {
+                                        if (item.direction == ParsedBankSms.Direction.INCOME) "واریز بانکی" else "برداشت بانکی"
+                                    }
+                                val description = buildString {
+                                    append(if (item.direction == ParsedBankSms.Direction.INCOME) "واریز از " else "برداشت از ")
+                                    append(item.sender)
+                                    item.accountIdentifier?.let { append(" - شناسه حساب $it") }
+                                    item.accountLastDigits?.takeIf { item.accountIdentifier == null }
+                                        ?.let { append(" - حساب ****$it") }
+                                    append(" (ورود دستی پیامک بانکی)")
+                                }
+                                when (item.direction) {
+                                    ParsedBankSms.Direction.INCOME -> {
+                                        database.accountingDao().insertIncome(Income(
+                                            amount = item.amountToman, description = description,
+                                            date = item.timestamp, category = category, accountId = accountId
+                                        ))
+                                        if (accountId != null) {
+                                            val asset = database.financialStatusDao().getAssetById(accountId)
+                                            if (asset != null) database.financialStatusDao()
+                                                .updateAsset(asset.copy(value = asset.value + item.amountToman))
+                                        }
+                                    }
+                                    ParsedBankSms.Direction.EXPENSE -> {
+                                        database.accountingDao().insertExpense(Expense(
+                                            amount = item.amountToman, description = description,
+                                            date = item.timestamp, category = category, accountId = accountId
+                                        ))
+                                        if (accountId != null) {
+                                            val asset = database.financialStatusDao().getAssetById(accountId)
+                                            if (asset != null) database.financialStatusDao()
+                                                .updateAsset(asset.copy(value = asset.value - item.amountToman))
+                                        }
+                                    }
+                                }
+                                val saved = smsDao.getRecord(fingerprint)
+                                if (saved != null) smsDao.updateRecord(
+                                    saved.copy(accountId = accountId, transactionImported = true)
                                 )
-                            )
-                            ParsedBankSms.Direction.EXPENSE -> manager.addExpense(
-                                Expense(
-                                    amount = amountToman,
-                                    description = description,
-                                    date = item.timestamp,
-                                    category = category,
-                                    accountId = accountId
-                                ),
-                                useDefaultAccount = false
-                            )
+                                imported = true
+                            }
+                        }
+
+                        if (shouldSync && accountId != null && item.balanceToman != null) {
+                            val previous = smsDao.getAccountSyncState(accountId)
+                            if (previous == null || item.timestamp > previous.lastBalanceTimestamp) {
+                                val asset = database.financialStatusDao().getAssetById(accountId)
+                                if (asset != null && asset.type == AssetType.BANK_ACCOUNT) {
+                                    database.financialStatusDao().updateAsset(
+                                        asset.copy(value = item.balanceToman, updatedAt = System.currentTimeMillis())
+                                    )
+                                    smsDao.saveAccountSyncState(BankSmsAccountSyncState(
+                                        accountId = accountId, lastBalanceTimestamp = item.timestamp,
+                                        balanceToman = item.balanceToman
+                                    ))
+                                    balanceUpdated = true
+                                }
+                            } else {
+                                balanceWasOlder = true
+                            }
+                        }
+
+                        if (record == null && !shouldImport && shouldSync) {
+                            smsDao.insertRecord(BankSmsImportRecord(
+                                fingerprint = fingerprint, accountId = accountId,
+                                transactionTimestamp = item.timestamp, transactionImported = false
+                            ))
                         }
                     }
-                    imported = true
+                }
+
+                if (imported) {
                     val processed = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
                         .getStringSet(PROCESSED_SHARED_HASHES_KEY, emptySet()).orEmpty().toMutableSet()
                     processed += row.candidate.fingerprint
                     getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE).edit()
                         .putStringSet(PROCESSED_SHARED_HASHES_KEY, processed).apply()
                 }
-
                 if (accountId != null && row.rememberConnection.isChecked) {
                     getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE).edit()
                         .putLong(connectionKey(item), accountId).apply()
                 }
 
-                val balanceToman = item.balanceToman
-                if (shouldSync && accountId != null && balanceToman != null) {
-                    balanceUpdated = withContext(Dispatchers.IO) {
-                        FinancialStatusManager(applicationContext)
-                            .setBankAccountBalanceFromSms(accountId, balanceToman)
-                    }
-                }
-
+                com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(applicationContext)
                 status.text = buildString {
-                    append(if (imported) "تراکنش با موفقیت ثبت شد." else "تراکنش دوباره ثبت نشد.")
-                    if (balanceUpdated) append(" موجودی حساب بانکی از مانده اعلام‌شده جایگزین شد.")
-                    if (accountId != null && row.rememberConnection.isChecked) append(" اتصال این فرستنده به حساب ذخیره شد.")
+                    append(if (imported) "تراکنش با موفقیت و به‌صورت اتمی ثبت شد." else "تراکنش تکراری بود یا ثبت آن انتخاب نشد.")
+                    if (balanceUpdated) append(" مانده حساب با کنترل زمان آخرین مانده به‌روزرسانی شد.")
+                    if (balanceWasOlder) append(" مانده این پیام قدیمی‌تر از آخرین مانده ثبت‌شده بود؛ موجودی تغییر نکرد.")
+                    if (accountId != null && row.rememberConnection.isChecked) append(" اتصال این شناسه حساب ذخیره شد.")
                 }
                 dynamicContent.removeAllViews()
                 candidateControls = null
                 Toast.makeText(
                     this@BankSmsImportActivity,
-                    if (balanceUpdated) "ثبت انجام شد و موجودی حساب به‌روزرسانی شد." else "عملیات انتخاب‌شده انجام شد.",
+                    if (balanceUpdated) "ثبت انجام شد و موجودی با کنترل تاریخ به‌روزرسانی شد." else "عملیات انتخاب‌شده انجام شد.",
                     Toast.LENGTH_LONG
                 ).show()
                 if (pendingSharedIndex < pendingSharedMessages.size) {
-                    if (autoApplySharedMessages) {
-                        processNextSharedMessage()
-                    } else {
-                        addNextSharedMessageButton("ثبت شد؛ بررسی پیام بعدی")
-                    }
+                    if (autoApplySharedMessages) processNextSharedMessage()
+                    else addNextSharedMessageButton("ثبت شد؛ بررسی پیام بعدی")
                 } else {
-                    // Drop the in-memory SMS bodies as soon as this share session is complete.
                     pendingSharedMessages.clear()
                     pendingSharedIndex = 0
                 }
             } catch (_: Exception) {
-                status.text = "ثبت انجام نشد. اطلاعات حسابداری تغییری نکرده است؛ دوباره بررسی کنید."
+                status.text = "ثبت انجام نشد. عملیات حسابداری و ثبت سابقه با هم برگشت داده شدند؛ دوباره بررسی کنید."
             }
         }
     }
@@ -1135,12 +1205,22 @@ class BankSmsImportActivity : AppCompatActivity() {
 
     private fun connectionKey(item: ParsedBankSms): String {
         val senderKey = BankSmsLearningParser.normalizeSender(item.sender)
-        val accountKey = item.accountLastDigits ?: "unknown"
+        val accountKey = item.accountIdentifier ?: item.accountLastDigits ?: "unknown"
         return "linked_account_${senderKey}_${accountKey}"
     }
 
-    private fun fingerprint(sender: String, body: String): String {
-        val source = "$sender\n${normalizeDigits(body).trim()}".toByteArray(Charsets.UTF_8)
+    /** Sender-independent identity shared by inbox and Share paths. */
+    private fun fingerprint(item: ParsedBankSms): String {
+        val account = item.accountIdentifier ?: item.accountLastDigits ?: "unknown-account"
+        val minute = item.timestamp / 60_000L
+        val balance = item.balanceRial?.toString() ?: "no-balance"
+        return sha256(listOf(account, item.direction.name, item.amount.toString(),
+            minute.toString(), balance).joinToString("|"))
+    }
+
+    /** Compatibility with hashes written by earlier releases. */
+    private fun legacySharedFingerprint(sender: String, body: String): String {
+        val source = "$sender\n\${normalizeDigits(body).trim()}".toByteArray(Charsets.UTF_8)
         return sha256(source.toString(Charsets.UTF_8))
     }
 
@@ -1179,7 +1259,8 @@ class BankSmsImportActivity : AppCompatActivity() {
         private const val AUTO_SYNC_LAST_BALANCE_KEY = "auto_sync_last_explicitly_shared_balance"
         private const val ALLOW_INBOX_SCAN_KEY = "allow_user_initiated_inbox_scan"
         private const val SMS_PERMISSION_REQUEST = 7402
-        private const val MAX_INBOX_SCAN = 500
+        private const val MAX_INBOX_BANK_RESULTS = 500
+        private const val MAX_INBOX_ROWS_TO_INSPECT = 10_000
         private const val MAX_SHARED_TEXT_LENGTH = 5_000
     }
 }
