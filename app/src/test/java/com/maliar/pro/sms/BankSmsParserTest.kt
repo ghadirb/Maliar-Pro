@@ -147,7 +147,7 @@ class BankSmsParserTest {
     }
 
     @Test fun parsesMellatDateAndSenderlessFormats() {
-        val body = "حساب4441854679\\nواریز10,000,000\\nمانده11,345,607\\n05/10/09-10:19"
+        val body = "حساب4441854679\nواریز10,000,000\nمانده11,345,607\n05/10/09-10:19"
         val result = BankSmsParser.parse("", body, System.currentTimeMillis())
         assertEquals("Bank Mellat", result?.sender)
         assertEquals("4441854679", result?.accountIdentifier)
@@ -160,7 +160,7 @@ class BankSmsParserTest {
     }
 
     @Test fun parsesVipaadDateAndSenderlessAccountIdentifier() {
-        val body = "777.888.18897286.1\\n+100,000\\n10/08_20:06\\nمانده: 23,339,906"
+        val body = "777.888.18897286.1\n+100,000\n10/08_20:06\nمانده: 23,339,906"
         val reference = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(1405, 10, 9)
         val result = BankSmsParser.parse(null, body, reference)
         assertEquals("5000114", result?.sender)
