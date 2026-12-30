@@ -16,7 +16,7 @@ on:
         type: choice
         options: [direct, bazaar, myket, all]
   push:
-    branches: [main, master, develop, codex/customer-ledger-business-insights]
+    branches: [main, master, develop, codex/customer-ledger-business-insights, experiment/bank-sms-import]
   # Run Android validation for PRs targeting feature branches as well as release branches.
   pull_request:
 
@@ -93,7 +93,13 @@ jobs:
           apk="app/build/outputs/apk/${{ matrix.store }}/release/"*.apk
           sha256sum $apk
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
-          "$apksigner" verify --verbose --print-certs $apk
+          cert_output="$("$apksigner" verify --verbose --print-certs $apk)"
+          echo "$cert_output"
+          expected_fingerprint="5bbb1bbd51b1aafa9975ebf3e554d26973890feeb5a8ca8f2f13ced70072b9bf"
+          if ! grep -qi "$expected_fingerprint" <<< "$cert_output"; then
+            echo "::error::Release APK certificate does not match the existing production signing identity."
+            exit 1
+          fi
 
       - name: Upload release APK
         if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'release') }}
