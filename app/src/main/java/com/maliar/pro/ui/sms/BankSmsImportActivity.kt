@@ -385,18 +385,13 @@ class BankSmsImportActivity : AppCompatActivity() {
                 val rows = mutableListOf<InboxSms>()
                 val uri = Uri.parse("content://sms/inbox")
                 val projection = arrayOf("_id", "address", "body", "date")
-                var scanned = 0
                 runCatching {
                     contentResolver.query(uri, projection, null, null, "date DESC")?.use { cursor ->
                         val idCol = cursor.getColumnIndexOrThrow("_id")
                         val senderCol = cursor.getColumnIndexOrThrow("address")
                         val bodyCol = cursor.getColumnIndexOrThrow("body")
                         val dateCol = cursor.getColumnIndexOrThrow("date")
-                        while (cursor.moveToNext() &&
-                            rows.size < MAX_INBOX_BANK_RESULTS &&
-                            scanned < MAX_INBOX_ROWS_TO_INSPECT
-                        ) {
-                            scanned++
+                        while (cursor.moveToNext() && rows.size < MAX_INBOX_BANK_RESULTS) {
                             val body = cursor.getString(bodyCol)?.trim().orEmpty()
                             if (body.isBlank()) continue
                             val sender = cursor.getString(senderCol).orEmpty()
@@ -415,7 +410,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                 return@launch
             }
             showInboxSelection(messages)
-            status.append("\nتا سقف $MAX_INBOX_BANK_RESULTS پیام بانکی از حداکثر $MAX_INBOX_ROWS_TO_INSPECT پیام اخیر بررسی شد.")
+            status.append("\nکل صندوق ورودی تا یافتن حداکثر $MAX_INBOX_BANK_RESULTS پیام بانکی بررسی شد.")
         }
     }
 
@@ -1274,7 +1269,6 @@ class BankSmsImportActivity : AppCompatActivity() {
         private const val ALLOW_INBOX_SCAN_KEY = "allow_user_initiated_inbox_scan"
         private const val SMS_PERMISSION_REQUEST = 7402
         private const val MAX_INBOX_BANK_RESULTS = 500
-        private const val MAX_INBOX_ROWS_TO_INSPECT = 10_000
         private const val MAX_SHARED_TEXT_LENGTH = 5_000
     }
 }
