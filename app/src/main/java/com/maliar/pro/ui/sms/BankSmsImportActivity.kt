@@ -48,9 +48,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Permission-free, user-initiated SMS import.
- * Receives only a message explicitly shared by the user; never scans the inbox.
- * Original SMS text stays in memory. Learned rules store only markers and sender.
+ * User-initiated bank SMS import: explicit Share plus optional Myket-only inbox scan.
+ * Inbox access occurs only after a scan button tap and runtime permission grant;
+ * there is no scan on launch or in the background. Raw SMS text remains in memory only.
  */
 class BankSmsImportActivity : AppCompatActivity() {
     private data class Candidate(
@@ -756,9 +756,9 @@ class BankSmsImportActivity : AppCompatActivity() {
                 syncBalance.isChecked = false
             }
         }
-        // This opt-in is separate from transaction auto-import. It only applies to the
-        // final explicitly shared item, and only when a mapped bank account and parsed
-        // balance are both present. Android share payloads do not reliably expose SMS time.
+        // Balance sync is independent from transaction import. For inbox batches, entries
+        // are sorted by their actual SMS timestamp; for Share batches, the user must place
+        // the newest balance message last because Share payloads may omit the SMS timestamp.
         syncBalance.isChecked = BankSmsBatchPolicy.canAutoSyncLastBalance(
             enabled = autoSyncLastSharedBalance,
             selectedIndex = batchIndex,
