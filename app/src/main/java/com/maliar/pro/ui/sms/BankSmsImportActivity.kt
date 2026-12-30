@@ -410,30 +410,111 @@ class BankSmsImportActivity : AppCompatActivity() {
     }
 
     private fun showInboxSelection(messages: List<InboxSms>) {
-        val formatter = SimpleDateFormat("MM/dd HH:mm", Locale.getDefault())
-        val labels = messages.map { sms ->
-            val preview = sms.body.replace("\n", " ").take(64)
-            "${formatter.format(Date(sms.receivedAt))} | ${sms.sender} | $preview"
-        }.toTypedArray()
-        val checked = BooleanArray(messages.size)
-        AlertDialog.Builder(this)
-            .setTitle("انتخاب پیامک‌ها (حداکثر $MAX_INBOX_SCAN پیام اخیر)")
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
-            .setNegativeButton("لغو", null)
-            .setPositiveButton("بررسی پیام‌های انتخاب‌شده") { _, _ ->
-                val selected = messages.filterIndexed { index, _ -> checked[index] }
+        dynamicContent.removeAllViews()
+        candidateControls = null
+        status.text = "تراکنش‌های بانکی شناسایی‌شده؛ موارد قبلاً ثبت‌شده مشخص هستند و دوباره قابل انتخاب نیستند."
+
+        val processed = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+            .getStringSet(PROCESSED_SHARED_HASHES_KEY, emptySet()).orEmpty()
+        val selectable = mutableListOf<InboxSms>()
+        val checks = mutableListOf<CheckBox>()
+        val formatter = SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.getDefault())
+
+        val summary = TextView(this).apply {
+            text = "تعداد پیامک بانکی شناسایی‌شده: ${messages.size}\nپیامک‌های ثبت‌شده دوباره وارد حسابداری نمی‌شوند."
+            textSize = 14f
+            setPadding(0, dp(4), 0, dp(12))
+        }
+        dynamicContent.addView(summary)
+
+        messages.forEach { sms ->
+            val parsed = BankSmsParser.parse(sms.sender, sms.body, sms.receivedAt)
+            val hash = fingerprint(sms.sender, sms.body)
+            val alreadyImported = hash in processed
+            val card = MaterialCardView(this).apply {
+                radius = dp(12).toFloat()
+                cardElevation = dp(1).toFloat()
+                setContentPadding(dp(12), dp(10), dp(12), dp(10))
+                val params = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+                layoutParams = params
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            val amountLabel = parsed?.let {
+                val amount = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(it.amountToman)
+                "${if (it.direction == ParsedBankSms.Direction.INCOME) "واریز" else "برداشت"} | $amount تومان"
+            }.orEmpty()
+            val title = TextView(this).apply {
+                text = if (alreadyImported) "✓ قبلاً ثبت شده" else amountLabel
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, 0, 0, dp(3))
+            }
+            row.addView(title)
+            row.addView(TextView(this).apply {
+                text = "${sms.sender}  •  ${formatter.format(Date(sms.receivedAt))}"
+                textSize = 12f
+                setPadding(0, 0, 0, dp(3))
+            })
+            row.addView(TextView(this).apply {
+                text = sms.body.replace("\\n", " ").take(110)
+                textSize = 12f
+            })
+
+            if (alreadyImported) {
+                row.addView(TextView(this).apply {
+                    text = "این پیامک قبلاً در مالیار ثبت شده و برای جلوگیری از ثبت تکراری انتخاب نمی‌شود."
+                    textSize = 11f
+                    setPadding(0, dp(5), 0, 0)
+                })
+            } else {
+                val check = CheckBox(this).apply {
+                    text = "انتخاب برای بررسی و ثبت"
+                    textSize = 12f
+                    isChecked = false
+                }
+                checks += check
+                selectable += sms
+                row.addView(check)
+            }
+            card.addView(row)
+            dynamicContent.addView(card)
+        }
+
+        val selectAll = Button(this).apply {
+            text = "انتخاب همه پیامک‌های ثبت‌نشده"
+            isEnabled = checks.isNotEmpty()
+            setOnClickListener { checks.forEach { it.isChecked = true } }
+        }
+        dynamicContent.addView(selectAll)
+
+        dynamicContent.addView(Button(this).apply {
+            text = "بررسی پیامک‌های انتخاب‌شده"
+            isEnabled = checks.isNotEmpty()
+            setOnClickListener {
+                val selected = selectable.filterIndexed { index, _ -> checks[index].isChecked }
                 if (selected.isEmpty()) {
-                    status.text = "هیچ پیامکی انتخاب نشد."
-                    return@setPositiveButton
+                    Toast.makeText(this@BankSmsImportActivity, "ابتدا یک پیامک ثبت‌نشده را انتخاب کنید.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
                 }
                 pendingSharedMessages.clear()
                 pendingSharedMessages.addAll(selected.map { PendingSms(it.sender, it.body, it.receivedAt) })
                 pendingSharedIndex = 0
                 isInboxBatch = true
-                status.text = "${selected.size} پیام انتخاب شد؛ پیام‌ها به ترتیب زمان واقعی دریافت بررسی می‌شوند."
+                status.text = "${selected.size} پیامک انتخاب شد؛ به ترتیب زمان واقعی دریافت بررسی می‌شوند."
                 processNextSharedMessage()
             }
-            .show()
+        })
+
+        dynamicContent.addView(Button(this).apply {
+            text = "اسکن دوباره پیامک‌ها"
+            setOnClickListener { requestInboxScan() }
+        })
     }
 
     private fun showSharingGuide() {
