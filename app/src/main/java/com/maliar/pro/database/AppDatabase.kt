@@ -38,7 +38,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun businessDao(): BusinessDao
     abstract fun goldPortfolioDao(): GoldPortfolioDao
     abstract fun customerDao(): CustomerDao
-    abstract fun bankSmsImportDao(): BankSmsImportDao\n    abstract fun bankSmsImportDao(): BankSmsImportDao
+    abstract fun bankSmsImportDao(): BankSmsImportDao
     
     companion object {
         /** Version 1 had no advanced_reminders table. Create the exact version-2 shape
