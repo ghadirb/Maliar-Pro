@@ -165,6 +165,10 @@ class BankSmsParserTest {
         assertEquals("5000114", result?.sender)
         assertEquals("777.888.18897286.1", result?.accountIdentifier)
         assertEquals(true, result?.timestampFromMessage)
+        val jalali = com.maliar.pro.utils.PersianCalendarHelper.gregorianMillisToJalali(result!!.timestamp)
+        assertEquals(1405, jalali.first)
+        assertEquals(10, jalali.second)
+        assertEquals(8, jalali.third)
     }
 
     @Test fun invalidEmbeddedDateFallsBackToInboxTimestamp() {
