@@ -491,7 +491,9 @@ class BankSmsImportActivity : AppCompatActivity() {
                 AppDatabase.getDatabase(applicationContext).bankSmsImportDao()
                     .getRecord(hash)?.transactionImported == true
             }.getOrDefault(false)
-            val alreadyImported = hash in processed || legacyImported[sms.id] == true || persistedImported
+            val alreadyImported = hash in processed ||
+                legacySharedFingerprint(sms.sender, sms.body) in processed ||
+                legacyImported[sms.id] == true || persistedImported
             val card = MaterialCardView(this).apply {
                 radius = dp(12).toFloat()
                 cardElevation = dp(1).toFloat()
@@ -1011,6 +1013,7 @@ class BankSmsImportActivity : AppCompatActivity() {
             return
         }
 
+        val selectedCategory = row.category.text?.toString()?.trim().orEmpty()
         lifecycleScope.launch {
             var imported = false
             var balanceUpdated = false
@@ -1029,10 +1032,10 @@ class BankSmsImportActivity : AppCompatActivity() {
                                     transactionTimestamp = item.timestamp, transactionImported = false
                                 ))
                                 record = smsDao.getRecord(fingerprint)
+                                check(record != null) { "Unable to reserve this SMS import fingerprint" }
                             }
                             if (record?.transactionImported != true) {
-                                val category = row.category.text?.toString()?.trim().orEmpty()
-                                    .ifBlank {
+                                val category = selectedCategory.ifBlank {
                                         if (item.direction == ParsedBankSms.Direction.INCOME) "واریز بانکی" else "برداشت بانکی"
                                     }
                                 val description = buildString {
@@ -1220,7 +1223,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
     /** Compatibility with hashes written by earlier releases. */
     private fun legacySharedFingerprint(sender: String, body: String): String {
-        val source = "$sender\n\${normalizeDigits(body).trim()}".toByteArray(Charsets.UTF_8)
+        val source = "$sender\n${normalizeDigits(body).trim()}".toByteArray(Charsets.UTF_8)
         return sha256(source.toString(Charsets.UTF_8))
     }
 
