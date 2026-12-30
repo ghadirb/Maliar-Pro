@@ -77,7 +77,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="ورود دستی پیامک / آموزش بانک جدید"
+                    android:text="بررسی پیامک‌های قدیمی و جدید / آموزش بانک جدید"
                     android:enabled="false" />
 
             </LinearLayout>
