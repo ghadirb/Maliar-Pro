@@ -90,7 +90,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "ورود دستی پیامک بانکی"
+        title = "پیامک‌های بانکی"
         buildScreen()
         handleIncomingIntent(intent)
     }
@@ -409,13 +409,19 @@ class BankSmsImportActivity : AppCompatActivity() {
         }
     }
 
-    private fun showInboxSelection(messages: List<InboxSms>) {
+    private suspend fun showInboxSelection(messages: List<InboxSms>) {
         dynamicContent.removeAllViews()
         candidateControls = null
         status.text = "تراکنش‌های بانکی شناسایی‌شده؛ موارد قبلاً ثبت‌شده مشخص هستند و دوباره قابل انتخاب نیستند."
 
         val processed = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
             .getStringSet(PROCESSED_SHARED_HASHES_KEY, emptySet()).orEmpty()
+        val legacyImported = withContext(Dispatchers.IO) {
+            messages.associate { sms ->
+                val parsed = BankSmsParser.parse(sms.sender, sms.body, sms.receivedAt)
+                sms.id to (parsed != null && wasImportedByPreviousInboxVersion(parsed, sms.body))
+            }
+        }
         val selectable = mutableListOf<InboxSms>()
         val checks = mutableListOf<CheckBox>()
         val formatter = SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.getDefault())
@@ -430,7 +436,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         messages.forEach { sms ->
             val parsed = BankSmsParser.parse(sms.sender, sms.body, sms.receivedAt)
             val hash = fingerprint(sms.sender, sms.body)
-            val alreadyImported = hash in processed
+            val alreadyImported = hash in processed || legacyImported[sms.id] == true
             val card = MaterialCardView(this).apply {
                 radius = dp(12).toFloat()
                 cardElevation = dp(1).toFloat()
