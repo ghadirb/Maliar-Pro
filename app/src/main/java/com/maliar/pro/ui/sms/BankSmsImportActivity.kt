@@ -462,7 +462,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                 setPadding(0, 0, 0, dp(3))
             })
             row.addView(TextView(this).apply {
-                text = sms.body.replace("\\n", " ").take(110)
+                text = sms.body.replace("\n", " ").take(110)
                 textSize = 12f
             })
 
