@@ -1062,7 +1062,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                                         if (mayAdjustCurrentBalance && accountId != null) {
                                             val asset = database.financialStatusDao().getAssetById(accountId)
                                             if (asset != null) database.financialStatusDao()
-                                                .updateAsset(asset.copy(value = asset.value + item.amountToman))
+                                                .updateAsset(asset.copy(value = asset.value + item.amountToman, updatedAt = System.currentTimeMillis()))
                                         }
                                     }
                                     ParsedBankSms.Direction.EXPENSE -> {
@@ -1073,7 +1073,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                                         if (mayAdjustCurrentBalance && accountId != null) {
                                             val asset = database.financialStatusDao().getAssetById(accountId)
                                             if (asset != null) database.financialStatusDao()
-                                                .updateAsset(asset.copy(value = asset.value - item.amountToman))
+                                                .updateAsset(asset.copy(value = asset.value - item.amountToman, updatedAt = System.currentTimeMillis()))
                                         }
                                     }
                                 }
