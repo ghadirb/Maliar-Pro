@@ -53,9 +53,11 @@ object BankSmsLearningParser {
             sender = senderText,
             amount = amountRial,
             direction = direction,
-            timestamp = timestamp,
+            timestamp = BankSmsDateParser.parseTimestamp(normalized, timestamp).timestamp,
             accountLastDigits = lastFour,
-            balanceRial = balance
+            balanceRial = balance,
+            accountIdentifier = accountPattern.find(normalized)?.groupValues?.getOrNull(1),
+            timestampFromMessage = BankSmsDateParser.parseTimestamp(normalized, timestamp).fromMessage
         )
     }
 
