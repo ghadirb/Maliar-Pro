@@ -522,8 +522,9 @@ class BankSmsImportActivity : AppCompatActivity() {
                 setPadding(0, 0, 0, dp(3))
             })
             row.addView(TextView(this).apply {
-                text = sms.body.replace("\n", " ").take(110)
+                text = "متن اصلی پیامک (اعداد بدون تبدیل):\\n" + sms.body.replace("\n", " ").take(110)
                 textSize = 12f
+                setPadding(0, dp(4), 0, 0)
             })
 
             if (alreadyImported) {
