@@ -74,6 +74,18 @@
             app:iconPadding="8dp" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/homeBankSmsButton"
+            style="@style/Widget.MaliarPro.Button.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:text="پیامک‌های بانکی و ثبت تراکنش‌ها"
+            android:contentDescription="ورود به بخش مستقل پیامک‌های بانکی"
+            app:icon="@android:drawable/ic_dialog_email"
+            app:iconGravity="textStart"
+            app:iconPadding="8dp" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/homeGlobalSearchButton"
             style="@style/Widget.MaliarPro.Button.Secondary"
             android:layout_width="match_parent"
