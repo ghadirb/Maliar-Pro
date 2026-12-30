@@ -749,7 +749,6 @@ class BankSmsImportActivity : AppCompatActivity() {
                     if (it > Long.MAX_VALUE / multiplier) null else it * multiplier
                 }
                 currentSender = sender
-                currentFingerprint = fingerprint(parsed)
                 val timestampResult = com.maliar.pro.sms.BankSmsDateParser.parseTimestamp(
                     currentBody, currentReceivedAt ?: System.currentTimeMillis()
                 )
@@ -762,6 +761,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                     balanceRial = balanceRial,
                     timestampFromMessage = timestampResult.fromMessage
                 )
+                currentFingerprint = fingerprint(parsed)
                 showCandidate(parsed)
                 if (saveRule.isChecked) {
                     Toast.makeText(this@BankSmsImportActivity, "الگوی پیامک روی همین گوشی ذخیره شد.", Toast.LENGTH_SHORT).show()
@@ -1017,6 +1017,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         }
 
         val selectedCategory = row.category.text?.toString()?.trim().orEmpty()
+        val parsedBalanceToman = item.balanceToman
         lifecycleScope.launch {
             var imported = false
             var balanceUpdated = false
@@ -1084,17 +1085,17 @@ class BankSmsImportActivity : AppCompatActivity() {
                             }
                         }
 
-                        if (shouldSync && accountId != null && item.balanceToman != null) {
+                        if (shouldSync && accountId != null && parsedBalanceToman != null) {
                             val previous = smsDao.getAccountSyncState(accountId)
                             if (previous == null || item.timestamp > previous.lastBalanceTimestamp) {
                                 val asset = database.financialStatusDao().getAssetById(accountId)
                                 if (asset != null && asset.type == AssetType.BANK_ACCOUNT) {
                                     database.financialStatusDao().updateAsset(
-                                        asset.copy(value = item.balanceToman, updatedAt = System.currentTimeMillis())
+                                        asset.copy(value = parsedBalanceToman, updatedAt = System.currentTimeMillis())
                                     )
                                     smsDao.saveAccountSyncState(BankSmsAccountSyncState(
                                         accountId = accountId, lastBalanceTimestamp = item.timestamp,
-                                        balanceToman = item.balanceToman
+                                        balanceToman = parsedBalanceToman
                                     ))
                                     balanceUpdated = true
                                 }
