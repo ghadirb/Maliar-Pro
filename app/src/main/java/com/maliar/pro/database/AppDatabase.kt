@@ -16,8 +16,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
                MonthlyBudget::class, PeriodicPayment::class, MarketProduct::class,
                MarketPriceQuote::class, ProductPurchase::class, MarketSource::class,
                BusinessTransaction::class, ProductInventory::class, InventoryAdjustment::class, GoldTransaction::class, GoldPriceAlert::class,
-               Customer::class, CustomerLedgerEntry::class, ProductReturn::class, CustomerLoyaltyTransaction::class],
-    version = 31,
+               Customer::class, CustomerLedgerEntry::class, ProductReturn::class, CustomerLoyaltyTransaction::class, BankSmsImportRecord::class, BankSmsAccountSyncState::class],
+    version = 32,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,7 +37,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun marketAssistantDao(): MarketAssistantDao
     abstract fun businessDao(): BusinessDao
     abstract fun goldPortfolioDao(): GoldPortfolioDao
-    abstract fun customerDao(): CustomerDao\n    abstract fun bankSmsImportDao(): BankSmsImportDao
+    abstract fun customerDao(): CustomerDao
+    abstract fun bankSmsImportDao(): BankSmsImportDao\n    abstract fun bankSmsImportDao(): BankSmsImportDao
     
     companion object {
         /** Version 1 had no advanced_reminders table. Create the exact version-2 shape
