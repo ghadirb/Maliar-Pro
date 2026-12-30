@@ -6,14 +6,14 @@ import org.junit.Test
 
 class BankSmsParserTest {
     @Test fun parsesPersianDigitDeposit() {
-        val result = BankSmsParser.parse("50001", "واریز به حساب مبلغ ۱,۲۵۰,۰۰۰ ریال مانده ۳,۰۰۰,۰۰۰", 123L)
+        val result = BankSmsParser.parse("Bank Mellat", "حساب1234567890 واریز1,250,000 مانده3,000,000", 123L)
         assertEquals(1_250_000L, result?.amount)
         assertEquals(ParsedBankSms.Direction.INCOME, result?.direction)
         assertEquals(125_000.0, result!!.amountToman, 0.001)
     }
 
     @Test fun parsesArabicDigitPurchaseAsExpense() {
-        val result = BankSmsParser.parse("50001", "خرید کارت مبلغ ٢٥٠,٠٠٠ ریال", 456L)
+        val result = BankSmsParser.parse("Bank Mellat", "حساب1234567890 خرید کارت مبلغ ٢٥٠,٠٠٠ ریال مانده 500,000", 456L)
         assertEquals(250_000L, result?.amount)
         assertEquals(ParsedBankSms.Direction.EXPENSE, result?.direction)
     }
@@ -100,6 +100,52 @@ class BankSmsParserTest {
             "50001", "واریز به حساب و برداشت از کارت مبلغ ۱۰۰۰۰۰ ریال", 789L
         ))
     }
+    
+    @Test fun parsesExactUserVipaadExample() {
+        val body = """
+            777.888.18897286.1
+            +100,000
+            10/08_20:06
+            مانده: 23,339,906
+        """.trimIndent()
+        val result = BankSmsParser.parse("5000114", body, 789L)
+        assertEquals(100_000L, result?.amount)
+        assertEquals(ParsedBankSms.Direction.INCOME, result?.direction)
+        assertEquals(23_339_906L, result?.balanceRial)
+    }
+
+    @Test fun parsesExactUserMellatDepositExample() {
+        val body = """
+            حساب4441854679
+            واریز10,000,000
+            مانده11,345,607
+            05/10/09-10:19
+        """.trimIndent()
+        val result = BankSmsParser.parse("Bank Mellat", body, 1000L)
+        assertEquals(10_000_000L, result?.amount)
+        assertEquals(ParsedBankSms.Direction.INCOME, result?.direction)
+        assertEquals("4679", result?.accountLastDigits)
+        assertEquals(11_345_607L, result?.balanceRial)
+    }
+
+    @Test fun parsesExactUserMellatWithdrawalExample() {
+        val body = """
+            حساب9570689091
+            برداشت7,400,000
+            مانده91,967,148
+            05/10/09-12:01
+        """.trimIndent()
+        val result = BankSmsParser.parse("Bank Mellat", body, 2000L)
+        assertEquals(7_400_000L, result?.amount)
+        assertEquals(ParsedBankSms.Direction.EXPENSE, result?.direction)
+        assertEquals("9091", result?.accountLastDigits)
+        assertEquals(91_967_148L, result?.balanceRial)
+    }
+
+    @Test fun rejectsUnknownNumericSenderEvenIfMessageLooksFinancial() {
+        assertNull(BankSmsParser.parse("50001", "واریز به حساب مبلغ ۱,۲۵۰,۰۰۰ ریال مانده ۳,۰۰۰,۰۰۰", 123L))
+    }
+
 }
 
 // Focused CI trigger for the explicit bank-fee debit regression cases.
