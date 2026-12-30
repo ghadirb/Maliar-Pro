@@ -1,6 +1,10 @@
 package com.maliar.pro.ui.sms
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -16,6 +20,8 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -52,6 +58,8 @@ class BankSmsImportActivity : AppCompatActivity() {
         val transaction: ParsedBankSms,
         val alreadyImported: Boolean = false
     )
+    private data class PendingSms(val sender: String, val body: String, val receivedAt: Long?)
+    private data class InboxSms(val id: Long, val sender: String, val body: String, val receivedAt: Long)
 
     private data class CandidateControls(
         val candidate: Candidate,
@@ -73,10 +81,12 @@ class BankSmsImportActivity : AppCompatActivity() {
     private var currentBody: String = ""
     private var currentSender: String = ""
     // Shared SMS bodies remain in memory only for this explicit import session.
-    private val pendingSharedMessages = mutableListOf<Pair<String, String>>()
+    private val pendingSharedMessages = mutableListOf<PendingSms>()
     private var pendingSharedIndex = 0
     private var autoApplySharedMessages = false
     private var autoSyncLastSharedBalance = false
+    private var currentReceivedAt: Long? = null
+    private var isInboxBatch = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -117,7 +127,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         autoApplySharedMessages = smsPreferences.getBoolean(AUTO_APPLY_SHARED_KEY, false)
         autoSyncLastSharedBalance = smsPreferences.getBoolean(AUTO_SYNC_LAST_BALANCE_KEY, false)
         content.addView(CheckBox(this).apply {
-            text = "ثبت خودکار پیامک‌های شناخته‌شده‌ای که خودم به مالیار ارسال می‌کنم (فقط برای حساب‌های از قبل متصل‌شده؛ بدون همگام‌سازی خودکار موجودی)"
+            text = "ثبت خودکار پیامک‌های بانکی شناخته‌شده در روش Share یا اسکن (فقط حساب‌های از قبل متصل‌شده؛ بدون تغییر خودکار موجودی)"
             textSize = 13f
             isChecked = autoApplySharedMessages
             setOnCheckedChangeListener { _, checked ->
@@ -138,6 +148,19 @@ class BankSmsImportActivity : AppCompatActivity() {
             }
         })
 
+        content.addView(CheckBox(this).apply {
+            text = "اجازه اسکن صندوق پیامک‌ها فقط وقتی خودم دکمه اسکن را می‌زنم"
+            textSize = 13f
+            isChecked = smsPreferences.getBoolean(ALLOW_INBOX_SCAN_KEY, false)
+            setOnCheckedChangeListener { _, checked ->
+                getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE).edit()
+                    .putBoolean(ALLOW_INBOX_SCAN_KEY, checked).apply()
+            }
+        })
+        content.addView(Button(this).apply {
+            text = "اسکن پیامک‌های بانکی (فقط با درخواست من)"
+            setOnClickListener { requestInboxScan() }
+        })
         content.addView(Button(this).apply {
             text = "راهنمای انتخاب و ارسال پیامک"
             setOnClickListener { showSharingGuide() }
@@ -210,11 +233,12 @@ class BankSmsImportActivity : AppCompatActivity() {
 
         pendingSharedMessages.clear()
         pendingSharedIndex = 0
+        isInboxBatch = false
         sharedTexts.forEach { shared ->
             val extracted = extractSenderAndBody(shared)
             val sender = subject.ifBlank { extracted.first }
             val body = extracted.second.ifBlank { shared }
-            pendingSharedMessages += sender to body
+            pendingSharedMessages += PendingSms(sender, body, null)
         }
         if (pendingSharedMessages.size > 1) {
             status.text = "${pendingSharedMessages.size} پیام دریافت شد. هر پیام جداگانه بررسی می‌شود؛ متن‌ها فقط تا پایان همین نشست در حافظه می‌مانند."
@@ -231,11 +255,11 @@ class BankSmsImportActivity : AppCompatActivity() {
             candidateControls = null
             return
         }
-        val (sender, body) = pendingSharedMessages[pendingSharedIndex++]
+        val pending = pendingSharedMessages[pendingSharedIndex++]
         if (pendingSharedMessages.size > 1) {
             status.text = "در حال بررسی پیام ${pendingSharedIndex} از ${pendingSharedMessages.size} ..."
         }
-        processMessage(sender, body)
+        processMessage(pending.sender, pending.body, pending.receivedAt)
     }
 
     private fun addNextSharedMessageButton(label: String = "رد شدن از این پیام و بررسی پیام بعدی") {
@@ -246,13 +270,14 @@ class BankSmsImportActivity : AppCompatActivity() {
         })
     }
 
-    private fun processMessage(sender: String, body: String) {
+    private fun processMessage(sender: String, body: String, receivedAt: Long? = null) {
         if (!isFeatureEnabled()) {
             status.text = "ورود دستی پیامک بانکی در تنظیمات مالیار خاموش است. ابتدا آن را فعال کنید."
             return
         }
         currentSender = sender.trim()
         currentBody = body.take(MAX_SHARED_TEXT_LENGTH).trim()
+        currentReceivedAt = receivedAt
         if (currentBody.isBlank()) {
             status.text = "متن پیامک خالی است."
             return
@@ -267,7 +292,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                     .filter { it.type == AssetType.BANK_ACCOUNT || it.type == AssetType.CASH }
             }
 
-            val now = System.currentTimeMillis()
+            val now = currentReceivedAt ?: System.currentTimeMillis()
             val builtIn = currentSender.takeIf { it.isNotBlank() }
                 ?.let { BankSmsParser.parse(it, currentBody, now) }
             val learnedRules = loadLearningRules()
@@ -296,6 +321,108 @@ class BankSmsImportActivity : AppCompatActivity() {
                 showTrainingForm()
             }
         }
+    }
+
+
+    /** The inbox is queried only after the user enables the option, taps Scan, and grants READ_SMS. */
+    private fun requestInboxScan() {
+        if (!isFeatureEnabled()) {
+            Toast.makeText(this, "ابتدا ورود پیامک بانکی را در تنظیمات فعال کنید.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE).getBoolean(ALLOW_INBOX_SCAN_KEY, false)) {
+            Toast.makeText(this, "ابتدا گزینه اجازه اسکن دستی را روشن کنید.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (BuildConfig.STORE_CHANNEL != "myket") {
+            AlertDialog.Builder(this).setTitle("اسکن صندوق پیامک")
+                .setMessage("این قابلیت فقط در نسخه آزمایشی مخصوص مایکت قرار داده شده است. روش Share در همه نسخه‌ها بدون مجوز پیامک کار می‌کند.")
+                .setPositiveButton("باشه", null).show()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
+            scanInboxAfterExplicitTap()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("اجازه خواندن پیامک‌ها")
+                .setMessage("فقط پس از تأیید شما، پیامک‌های صندوق ورودی برای یافتن تراکنش‌های بانکی بررسی می‌شوند. با بازشدن برنامه یا در پس‌زمینه هیچ اسکن خودکاری انجام نمی‌شود. متن پیامک‌ها به سرور ارسال یا به‌صورت دائمی ذخیره نمی‌شود.")
+                .setNegativeButton("انصراف", null)
+                .setPositiveButton("ادامه و درخواست مجوز") { _, _ ->
+                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_SMS), SMS_PERMISSION_REQUEST)
+                }.show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == SMS_PERMISSION_REQUEST) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                scanInboxAfterExplicitTap()
+            } else {
+                status.text = "مجوز خواندن پیامک داده نشد؛ روش Share همچنان بدون این مجوز قابل استفاده است."
+            }
+        }
+    }
+
+    private fun scanInboxAfterExplicitTap() {
+        status.text = "در حال خواندن پیامک‌های صندوق ورودی، فقط به درخواست شما..."
+        lifecycleScope.launch {
+            val messages = withContext(Dispatchers.IO) {
+                val rows = mutableListOf<InboxSms>()
+                val uri = Uri.parse("content://sms/inbox")
+                val projection = arrayOf("_id", "address", "body", "date")
+                runCatching {
+                    contentResolver.query(uri, projection, null, null, "date DESC")?.use { cursor ->
+                        val idCol = cursor.getColumnIndexOrThrow("_id")
+                        val senderCol = cursor.getColumnIndexOrThrow("address")
+                        val bodyCol = cursor.getColumnIndexOrThrow("body")
+                        val dateCol = cursor.getColumnIndexOrThrow("date")
+                        while (cursor.moveToNext() && rows.size < MAX_INBOX_SCAN) {
+                            val body = cursor.getString(bodyCol)?.trim().orEmpty()
+                            if (body.isNotBlank()) rows += InboxSms(
+                                id = cursor.getLong(idCol),
+                                sender = cursor.getString(senderCol).orEmpty(),
+                                body = body.take(MAX_SHARED_TEXT_LENGTH),
+                                receivedAt = cursor.getLong(dateCol)
+                            )
+                        }
+                    }
+                }
+                rows.sortedBy { it.receivedAt }
+            }
+            if (messages.isEmpty()) {
+                status.text = "پیامکی برای بررسی پیدا نشد یا دسترسی به صندوق پیامک ممکن نبود."
+                return@launch
+            }
+            showInboxSelection(messages)
+        }
+    }
+
+    private fun showInboxSelection(messages: List<InboxSms>) {
+        val formatter = SimpleDateFormat("MM/dd HH:mm", Locale.getDefault())
+        val labels = messages.map { sms ->
+            val preview = sms.body.replace("\n", " ").take(64)
+            "${formatter.format(Date(sms.receivedAt))} | ${sms.sender} | $preview"
+        }.toTypedArray()
+        val checked = BooleanArray(messages.size)
+        AlertDialog.Builder(this)
+            .setTitle("انتخاب پیامک‌ها (حداکثر $MAX_INBOX_SCAN پیام اخیر)")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setNegativeButton("لغو", null)
+            .setPositiveButton("بررسی پیام‌های انتخاب‌شده") { _, _ ->
+                val selected = messages.filterIndexed { index, _ -> checked[index] }
+                if (selected.isEmpty()) {
+                    status.text = "هیچ پیامکی انتخاب نشد."
+                    return@setPositiveButton
+                }
+                pendingSharedMessages.clear()
+                pendingSharedMessages.addAll(selected.map { PendingSms(it.sender, it.body, it.receivedAt) })
+                pendingSharedIndex = 0
+                isInboxBatch = true
+                status.text = "${selected.size} پیام انتخاب شد؛ پیام‌ها به ترتیب زمان واقعی دریافت بررسی می‌شوند."
+                processNextSharedMessage()
+            }
+            .show()
     }
 
     private fun showSharingGuide() {
@@ -475,7 +602,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                     sender = sender,
                     amount = amountRial,
                     direction = direction,
-                    timestamp = System.currentTimeMillis(),
+                    timestamp = currentReceivedAt ?: System.currentTimeMillis(),
                     accountLastDigits = extractAccountSuffix(currentBody),
                     balanceRial = balanceRial
                 )
@@ -557,7 +684,7 @@ class BankSmsImportActivity : AppCompatActivity() {
             setBackgroundColor(0x11000000)
         })
         panel.addView(TextView(this).apply {
-            text = "زمان ثبت در مالیار، زمان اشتراک‌گذاری پیام است؛ برای پیامک‌های قدیمی، تاریخ واقعی را در متن پیام بررسی کنید. موجودی را فقط از تازه‌ترین پیام مانده به‌روزرسانی کنید."
+            text = if (currentReceivedAt != null) "تاریخ و ساعت از صندوق پیامک گوشی خوانده شده است. پیام‌ها به ترتیب زمان بررسی می‌شوند و فقط جدیدترین پیام انتخاب‌شده می‌تواند مبنای همگام‌سازی مانده باشد." else "زمان پیام در روش Share ممکن است همراه متن منتقل نشود؛ برای پیامک‌های قدیمی تاریخ متن را بررسی کنید و پیام دارای جدیدترین مانده را آخر انتخاب کنید."
             textSize = 12f
             setPadding(0, dp(5), 0, dp(8))
         })
@@ -922,6 +1049,9 @@ class BankSmsImportActivity : AppCompatActivity() {
         private const val LEARNED_RULES_KEY = "learned_message_rules"
         private const val AUTO_APPLY_SHARED_KEY = "auto_apply_explicitly_shared_messages"
         private const val AUTO_SYNC_LAST_BALANCE_KEY = "auto_sync_last_explicitly_shared_balance"
+        private const val ALLOW_INBOX_SCAN_KEY = "allow_user_initiated_inbox_scan"
+        private const val SMS_PERMISSION_REQUEST = 7402
+        private const val MAX_INBOX_SCAN = 500
         private const val MAX_SHARED_TEXT_LENGTH = 5_000
     }
 }
