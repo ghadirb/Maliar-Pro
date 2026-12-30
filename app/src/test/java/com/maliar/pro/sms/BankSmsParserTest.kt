@@ -161,7 +161,8 @@ class BankSmsParserTest {
 
     @Test fun parsesVipaadDateAndSenderlessAccountIdentifier() {
         val body = "777.888.18897286.1\\n+100,000\\n10/08_20:06\\nمانده: 23,339,906"
-        val result = BankSmsParser.parse(null, body, System.currentTimeMillis())
+        val reference = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(1405, 10, 9)
+        val result = BankSmsParser.parse(null, body, reference)
         assertEquals("5000114", result?.sender)
         assertEquals("777.888.18897286.1", result?.accountIdentifier)
         assertEquals(true, result?.timestampFromMessage)
