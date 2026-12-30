@@ -50,8 +50,8 @@ android {
         applicationId = "com.maliar.pro"
         minSdk = 24
         targetSdk = 34
-        versionCode = 51
-        versionName = "2.5.25" // Multi-message sharing queue and opt-in mapped import
+        versionCode = 52
+        versionName = "2.5.26" // Explicit batch SMS review and optional final balance sync
         buildConfigField("String", "AI_BACKEND_URL", buildConfigString(aiBackendUrl))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
