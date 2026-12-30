@@ -71,6 +71,10 @@ class BankSmsImportActivity : AppCompatActivity() {
     private var currentFingerprint: String = ""
     private var currentBody: String = ""
     private var currentSender: String = ""
+    // Shared SMS bodies remain in memory only for this explicit import session.
+    private val pendingSharedMessages = mutableListOf<Pair<String, String>>()
+    private var pendingSharedIndex = 0
+    private var autoApplySharedMessages = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,6 +110,19 @@ class BankSmsImportActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, dp(10))
         }
         content.addView(status)
+
+        autoApplySharedMessages = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+            .getBoolean(AUTO_APPLY_SHARED_KEY, false)
+        content.addView(CheckBox(this).apply {
+            text = "ثبت خودکار پیامک‌های شناخته‌شده‌ای که خودم به مالیار ارسال می‌کنم (فقط برای حساب‌های از قبل متصل‌شده؛ بدون همگام‌سازی خودکار موجودی)"
+            textSize = 13f
+            isChecked = autoApplySharedMessages
+            setOnCheckedChangeListener { _, checked ->
+                autoApplySharedMessages = checked
+                getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE).edit()
+                    .putBoolean(AUTO_APPLY_SHARED_KEY, checked).apply()
+            }
+        })
 
         content.addView(Button(this).apply {
             text = "راهنمای انتخاب و ارسال پیامک"
@@ -149,24 +166,70 @@ class BankSmsImportActivity : AppCompatActivity() {
             status.text = "ورود دستی پیامک بانکی در تنظیمات مالیار خاموش است. ابتدا آن را فعال کنید."
             return
         }
-        if (incoming?.action != Intent.ACTION_SEND || incoming.type?.startsWith("text/") != true) {
-            status.text = "پیامی دریافت نشده است. می‌توانید یک پیام را Share کنید یا متن آن را در کادر پایین جای‌گذاری کنید."
+        val action = incoming?.action
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) {
+            status.text = "پیامی دریافت نشده است. یک یا چند پیام را از برنامه پیامک گوشی با مالیار به اشتراک بگذارید."
             return
         }
-
-        val shared = incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)
-            ?.toString()
-            ?.take(MAX_SHARED_TEXT_LENGTH)
-            ?.trim()
-            .orEmpty()
-        if (shared.isBlank()) {
-            status.text = "متن پیامک از برنامه مبدأ دریافت نشد. پیام را با گزینه اشتراک‌گذاری متن ارسال کنید."
+        if (incoming.type?.startsWith("text/") != true) {
+            status.text = "فقط پیام‌های متنی پشتیبانی می‌شوند."
             return
         }
 
         val subject = incoming.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
-        val extracted = extractSenderAndBody(shared)
-        processMessage(subject.ifBlank { extracted.first }, extracted.second.ifBlank { shared })
+        val sharedTexts: List<String> = if (action == Intent.ACTION_SEND_MULTIPLE) {
+            @Suppress("DEPRECATION")
+            incoming.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT)
+                ?.mapNotNull { it?.toString()?.take(MAX_SHARED_TEXT_LENGTH)?.trim()?.takeIf(String::isNotBlank) }
+                .orEmpty()
+        } else {
+            listOfNotNull(
+                incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)
+                    ?.toString()?.take(MAX_SHARED_TEXT_LENGTH)?.trim()?.takeIf(String::isNotBlank)
+            )
+        }
+
+        if (sharedTexts.isEmpty()) {
+            status.text = "متن پیامک از برنامه مبدأ دریافت نشد. پیام‌ها را با گزینه اشتراک‌گذاری متن ارسال کنید."
+            return
+        }
+
+        pendingSharedMessages.clear()
+        pendingSharedIndex = 0
+        sharedTexts.forEach { shared ->
+            val extracted = extractSenderAndBody(shared)
+            val sender = subject.ifBlank { extracted.first }
+            val body = extracted.second.ifBlank { shared }
+            pendingSharedMessages += sender to body
+        }
+        if (pendingSharedMessages.size > 1) {
+            status.text = "${pendingSharedMessages.size} پیام دریافت شد. هر پیام جداگانه بررسی می‌شود؛ متن‌ها فقط تا پایان همین نشست در حافظه می‌مانند."
+        }
+        processNextSharedMessage()
+    }
+
+    private fun processNextSharedMessage() {
+        if (pendingSharedIndex >= pendingSharedMessages.size) {
+            pendingSharedMessages.clear()
+            pendingSharedIndex = 0
+            status.text = "بررسی پیام‌های انتخاب‌شده به پایان رسید."
+            dynamicContent.removeAllViews()
+            candidateControls = null
+            return
+        }
+        val (sender, body) = pendingSharedMessages[pendingSharedIndex++]
+        if (pendingSharedMessages.size > 1) {
+            status.text = "در حال بررسی پیام ${pendingSharedIndex} از ${pendingSharedMessages.size} ..."
+        }
+        processMessage(sender, body)
+    }
+
+    private fun addNextSharedMessageButton(label: String = "رد شدن از این پیام و بررسی پیام بعدی") {
+        if (pendingSharedIndex >= pendingSharedMessages.size) return
+        dynamicContent.addView(Button(this).apply {
+            text = "$label (${pendingSharedIndex + 1} از ${pendingSharedMessages.size})"
+            setOnClickListener { processNextSharedMessage() }
+        })
     }
 
     private fun processMessage(sender: String, body: String) {
@@ -410,6 +473,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         })
         card.addView(panel)
         dynamicContent.addView(card)
+        addNextSharedMessageButton()
     }
 
     private fun findLikelyAmountMarker(body: String): String {
@@ -576,12 +640,20 @@ class BankSmsImportActivity : AppCompatActivity() {
         if (alreadyImported && item.balanceToman == null) {
             confirmButton.isEnabled = false
             status.text = "این پیامک قبلاً وارد حسابداری شده است؛ برای جلوگیری از ثبت تکراری، دوباره ثبت نمی‌شود."
+            addNextSharedMessageButton()
         }
         dynamicContent.addView(TextView(this).apply {
             text = "توجه: انتقال پول بین دو حساب متعلق به خودتان را به‌عنوان درآمد یا هزینه واقعی ثبت نکنید. در چنین موردی تیک ثبت تراکنش را بردارید؛ فقط در صورت داشتن مانده معتبر می‌توانید همگام‌سازی موجودی را جداگانه انتخاب کنید."
             textSize = 12f
             setPadding(0, dp(10), 0, dp(4))
         })
+        addNextSharedMessageButton()
+
+        // Auto-apply only explicitly shared, recognized messages with a saved account mapping.
+        // Replacing the bank balance always remains a separate manual action.
+        if (autoApplySharedMessages && !alreadyImported && matchedIndex >= 0) {
+            importSelected(candidateControls!!)
+        }
     }
 
     private fun confirmImport() {
@@ -691,6 +763,13 @@ class BankSmsImportActivity : AppCompatActivity() {
                     if (balanceUpdated) "ثبت انجام شد و موجودی حساب به‌روزرسانی شد." else "عملیات انتخاب‌شده انجام شد.",
                     Toast.LENGTH_LONG
                 ).show()
+                if (pendingSharedIndex < pendingSharedMessages.size) {
+                    if (autoApplySharedMessages) {
+                        processNextSharedMessage()
+                    } else {
+                        addNextSharedMessageButton("ثبت شد؛ بررسی پیام بعدی")
+                    }
+                }
             } catch (_: Exception) {
                 status.text = "ثبت انجام نشد. اطلاعات حسابداری تغییری نکرده است؛ دوباره بررسی کنید."
             }
@@ -800,6 +879,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         private const val PROCESSED_SHARED_HASHES_KEY = "processed_shared_message_hashes"
         private const val LEGACY_PROCESSED_HASHES_KEY = "processed_message_hashes"
         private const val LEARNED_RULES_KEY = "learned_message_rules"
+        private const val AUTO_APPLY_SHARED_KEY = "auto_apply_explicitly_shared_messages"
         private const val MAX_SHARED_TEXT_LENGTH = 5_000
     }
 }
