@@ -32,8 +32,12 @@ object BankSmsDateParser {
             val day = short.groupValues[2].toInt()
             val hour = short.groupValues[3].toInt()
             val minute = short.groupValues[4].toInt()
-            val currentYear = PersianCalendarHelper.getCurrentJalaliDate().first
-            val candidates = (currentYear - 1..currentYear + 1).mapNotNull {
+            val reference = Calendar.getInstance().apply { timeInMillis = fallbackTimestamp }
+            val referenceYear = PersianCalendarHelper.gregorianToJalali(
+                reference.get(Calendar.YEAR), reference.get(Calendar.MONTH) + 1,
+                reference.get(Calendar.DAY_OF_MONTH)
+            ).first
+            val candidates = (referenceYear - 1..referenceYear + 1).mapNotNull {
                 build(it, month, day, hour, minute)
             }
             return candidates.minByOrNull { abs(it - fallbackTimestamp) }
