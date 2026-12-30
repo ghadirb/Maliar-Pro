@@ -753,13 +753,17 @@ class BankSmsImportActivity : AppCompatActivity() {
                 }
                 currentSender = sender
                 currentFingerprint = fingerprint(parsed)
+                val timestampResult = com.maliar.pro.sms.BankSmsDateParser.parseTimestamp(
+                    currentBody, currentReceivedAt ?: System.currentTimeMillis()
+                )
                 val parsed = ParsedBankSms(
                     sender = sender,
                     amount = amountRial,
                     direction = direction,
-                    timestamp = currentReceivedAt ?: System.currentTimeMillis(),
+                    timestamp = timestampResult.timestamp,
                     accountLastDigits = extractAccountSuffix(currentBody),
-                    balanceRial = balanceRial
+                    balanceRial = balanceRial,
+                    timestampFromMessage = timestampResult.fromMessage
                 )
                 showCandidate(parsed)
                 if (saveRule.isChecked) {
@@ -819,7 +823,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
         val include = CheckBox(this).apply {
             text = (if (alreadyImported) "قبلاً ثبت شده | " else "") +
-                "$direction | $toman تومان\nمبلغ پیامک: $rial ریال\n${item.sender} | زمان ورود به مالیار: $date$accountSuffix"
+                "$direction | $toman تومان\nمبلغ پیامک: $rial ریال\n${item.sender} | ${if (item.timestampFromMessage) "تاریخ تراکنش از متن پیامک" else if (currentReceivedAt != null) "زمان دریافت پیامک" else "زمان تقریبی (تاریخ در متن موجود نبود)"}: $date$accountSuffix"
             textSize = 14f
             isChecked = !alreadyImported
             isEnabled = !alreadyImported
@@ -885,24 +889,26 @@ class BankSmsImportActivity : AppCompatActivity() {
         val balanceText = item.balanceToman?.let {
             NumberFormat.getNumberInstance(Locale("fa", "IR")).format(it)
         }
+        val hasReliableBalanceTimestamp = item.timestampFromMessage || currentReceivedAt != null
         val batchSize = pendingSharedMessages.size.coerceAtLeast(1)
         val batchIndex = if (pendingSharedMessages.isEmpty()) 0 else (pendingSharedIndex - 1).coerceAtLeast(0)
         val isLastSharedMessage = batchIndex == batchSize - 1
         val syncBalance = CheckBox(this).apply {
             text = when {
                 balanceText == null -> "این پیامک مانده حساب بانکی را اعلام نمی‌کند."
+                !hasReliableBalanceTimestamp -> "مانده $balanceText تومان اعلام شده، اما تاریخ پیام در متن مشخص نیست؛ برای جلوگیری از بازگرداندن مانده قدیمی، همگام‌سازی غیرفعال است."
                 pendingSharedMessages.size > 1 && !isLastSharedMessage ->
                     "مانده بانک: $balanceText تومان؛ همگام‌سازی فقط برای آخرین پیام انتخاب‌شده فعال است تا پیام قدیمی‌تر مانده را بازنگرداند."
                 else -> "مانده اعلام‌شده بانک ($balanceText تومان) جایگزین موجودی فعلی حساب بانکی شود."
             }
             textSize = 12f
-            isEnabled = item.balanceToman != null && isLastSharedMessage &&
+            isEnabled = item.balanceToman != null && hasReliableBalanceTimestamp && isLastSharedMessage &&
                 accounts.getOrNull(accountSpinner.selectedItemPosition - 1)?.type == AssetType.BANK_ACCOUNT
             isChecked = false
         }
         accountSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                syncBalance.isEnabled = item.balanceToman != null && isLastSharedMessage &&
+                syncBalance.isEnabled = item.balanceToman != null && hasReliableBalanceTimestamp && isLastSharedMessage &&
                     accounts.getOrNull(position - 1)?.type == AssetType.BANK_ACCOUNT
                 if (!syncBalance.isEnabled) syncBalance.isChecked = false
             }
@@ -915,7 +921,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         // are sorted by their actual SMS timestamp; for Share batches, the user must place
         // the newest balance message last because Share payloads may omit the SMS timestamp.
         syncBalance.isChecked = BankSmsBatchPolicy.canAutoSyncLastBalance(
-            enabled = autoSyncLastSharedBalance,
+            enabled = autoSyncLastSharedBalance && hasReliableBalanceTimestamp,
             selectedIndex = batchIndex,
             selectedCount = batchSize,
             hasParsedBalance = item.balanceToman != null,
@@ -1035,6 +1041,9 @@ class BankSmsImportActivity : AppCompatActivity() {
                                 check(record != null) { "Unable to reserve this SMS import fingerprint" }
                             }
                             if (record?.transactionImported != true) {
+                                val lastBalanceState = accountId?.let { smsDao.getAccountSyncState(it) }
+                                val mayAdjustCurrentBalance = accountId != null &&
+                                    (lastBalanceState == null || item.timestamp > lastBalanceState.lastBalanceTimestamp)
                                 val category = selectedCategory.ifBlank {
                                         if (item.direction == ParsedBankSms.Direction.INCOME) "واریز بانکی" else "برداشت بانکی"
                                     }
@@ -1052,7 +1061,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                                             amount = item.amountToman, description = description,
                                             date = item.timestamp, category = category, accountId = accountId
                                         ))
-                                        if (accountId != null) {
+                                        if (mayAdjustCurrentBalance && accountId != null) {
                                             val asset = database.financialStatusDao().getAssetById(accountId)
                                             if (asset != null) database.financialStatusDao()
                                                 .updateAsset(asset.copy(value = asset.value + item.amountToman))
@@ -1063,7 +1072,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                                             amount = item.amountToman, description = description,
                                             date = item.timestamp, category = category, accountId = accountId
                                         ))
-                                        if (accountId != null) {
+                                        if (mayAdjustCurrentBalance && accountId != null) {
                                             val asset = database.financialStatusDao().getAssetById(accountId)
                                             if (asset != null) database.financialStatusDao()
                                                 .updateAsset(asset.copy(value = asset.value - item.amountToman))
@@ -1214,7 +1223,7 @@ class BankSmsImportActivity : AppCompatActivity() {
 
     /** Sender-independent identity shared by inbox and Share paths. */
     private fun fingerprint(item: ParsedBankSms): String {
-        val account = item.accountIdentifier ?: item.accountLastDigits ?: "unknown-account"
+        val account = item.accountIdentifier ?: item.accountLastDigits ?: "unknown-account:${BankSmsLearningParser.normalizeSender(item.sender)}"
         val minute = item.timestamp / 60_000L
         val balance = item.balanceRial?.toString() ?: "no-balance"
         return sha256(listOf(account, item.direction.name, item.amount.toString(),
