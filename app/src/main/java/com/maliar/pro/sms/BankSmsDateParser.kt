@@ -10,7 +10,7 @@ object BankSmsDateParser {
 
     // Mellat: YY/MM/DD-HH:mm (e.g. 05/10/09-10:19 => 1405/10/09).
     private val mellatDate = Regex("""(?<![0-9])([0-9]{2})/([0-9]{2})/([0-9]{2})[-_ ]([0-9]{2}):([0-9]{2})(?![0-9])""")
-    // Vipaad: DD/MM_HH:mm (e.g. 10/08_20:06 => 10 Azar, year inferred).
+    // Vipaad: MM/DD_HH:mm (e.g. 10/08_20:06 => 8 Dey, year inferred).
     private val shortDate = Regex("""(?<![0-9])([0-9]{1,2})/([0-9]{1,2})[_ ]([0-9]{2}):([0-9]{2})(?![0-9])""")
 
     fun parseTimestamp(body: String, fallbackTimestamp: Long): Result {
@@ -28,8 +28,8 @@ object BankSmsDateParser {
 
         val short = shortDate.find(normalized)
         if (short != null) {
-            val day = short.groupValues[1].toInt()
-            val month = short.groupValues[2].toInt()
+            val month = short.groupValues[1].toInt()
+            val day = short.groupValues[2].toInt()
             val hour = short.groupValues[3].toInt()
             val minute = short.groupValues[4].toInt()
             val currentYear = PersianCalendarHelper.getCurrentJalaliDate().first
