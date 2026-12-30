@@ -109,8 +109,9 @@ object BankSmsParser {
                 vipaadAccountPattern.containsMatchIn(normalized) &&
                     signedAmountPattern.containsMatchIn(normalized) &&
                     balancePattern.containsMatchIn(normalized) -> "5000114"
-                Regex("""حساب\s*[:：]?\s*[0-9]{8,18}""").containsMatchIn(normalized) &&
+                Regex("""حساب\s*[:：]?\s*[0-9]{10}""").containsMatchIn(normalized) &&
                     Regex("""(?:واریز|برداشت)\s*[:：]?\s*[0-9][0-9,٬،.]*""").containsMatchIn(normalized) &&
+                    Regex("""[0-9]{2}/[0-9]{2}/[0-9]{2}[-_ ][0-9]{2}:[0-9]{2}""").containsMatchIn(normalized) &&
                     balancePattern.containsMatchIn(normalized) -> "Bank Mellat"
                 else -> return null
             }
