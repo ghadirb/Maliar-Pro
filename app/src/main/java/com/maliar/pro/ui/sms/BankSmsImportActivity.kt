@@ -29,6 +29,7 @@ import com.maliar.pro.database.FinancialStatusManager
 import com.maliar.pro.database.Income
 import com.maliar.pro.sms.BankSmsLearningParser
 import com.maliar.pro.sms.BankSmsLearningRule
+import com.maliar.pro.sms.BankSmsBatchPolicy
 import com.maliar.pro.sms.BankSmsParser
 import com.maliar.pro.sms.ParsedBankSms
 import kotlinx.coroutines.Dispatchers
@@ -127,7 +128,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         })
 
         content.addView(CheckBox(this).apply {
-            text = "همگام‌سازی خودکار مانده فقط از آخرین پیام انتخاب‌شده (باید پیام دارای جدیدترین مانده را آخر انتخاب کنید؛ فقط حساب بانکی متصل؛ پیش‌فرض خاموش)"
+            text = "همگام‌سازی خودکار مانده فقط از آخرین پیام انتخاب‌شده (در صورت روشن بودن ثبت خودکار؛ پیام دارای جدیدترین مانده را آخر انتخاب کنید؛ فقط حساب بانکی متصل؛ پیش‌فرض خاموش)"
             textSize = 13f
             isChecked = autoSyncLastSharedBalance
             setOnCheckedChangeListener { _, checked ->
@@ -602,8 +603,9 @@ class BankSmsImportActivity : AppCompatActivity() {
         val balanceText = item.balanceToman?.let {
             NumberFormat.getNumberInstance(Locale("fa", "IR")).format(it)
         }
-        val isLastSharedMessage = pendingSharedMessages.size <= 1 ||
-            pendingSharedIndex >= pendingSharedMessages.size
+        val batchSize = pendingSharedMessages.size.coerceAtLeast(1)
+        val batchIndex = if (pendingSharedMessages.isEmpty()) 0 else (pendingSharedIndex - 1).coerceAtLeast(0)
+        val isLastSharedMessage = batchIndex == batchSize - 1
         val syncBalance = CheckBox(this).apply {
             text = when {
                 balanceText == null -> "این پیامک مانده حساب بانکی را اعلام نمی‌کند."
@@ -630,9 +632,13 @@ class BankSmsImportActivity : AppCompatActivity() {
         // This opt-in is separate from transaction auto-import. It only applies to the
         // final explicitly shared item, and only when a mapped bank account and parsed
         // balance are both present. Android share payloads do not reliably expose SMS time.
-        syncBalance.isChecked = autoSyncLastSharedBalance && isLastSharedMessage &&
-            item.balanceToman != null &&
-            accounts.getOrNull(accountSpinner.selectedItemPosition - 1)?.type == AssetType.BANK_ACCOUNT
+        syncBalance.isChecked = BankSmsBatchPolicy.canAutoSyncLastBalance(
+            enabled = autoSyncLastSharedBalance,
+            selectedIndex = batchIndex,
+            selectedCount = batchSize,
+            hasParsedBalance = item.balanceToman != null,
+            hasMappedBankAccount = accounts.getOrNull(accountSpinner.selectedItemPosition - 1)?.type == AssetType.BANK_ACCOUNT
+        )
         panel.addView(syncBalance)
 
         panel.addView(TextView(this).apply {
