@@ -75,6 +75,7 @@ class BankSmsImportActivity : AppCompatActivity() {
     private val pendingSharedMessages = mutableListOf<Pair<String, String>>()
     private var pendingSharedIndex = 0
     private var autoApplySharedMessages = false
+    private var autoSyncLastSharedBalance = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,8 +112,9 @@ class BankSmsImportActivity : AppCompatActivity() {
         }
         content.addView(status)
 
-        autoApplySharedMessages = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
-            .getBoolean(AUTO_APPLY_SHARED_KEY, false)
+        val smsPreferences = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+        autoApplySharedMessages = smsPreferences.getBoolean(AUTO_APPLY_SHARED_KEY, false)
+        autoSyncLastSharedBalance = smsPreferences.getBoolean(AUTO_SYNC_LAST_BALANCE_KEY, false)
         content.addView(CheckBox(this).apply {
             text = "ثبت خودکار پیامک‌های شناخته‌شده‌ای که خودم به مالیار ارسال می‌کنم (فقط برای حساب‌های از قبل متصل‌شده؛ بدون همگام‌سازی خودکار موجودی)"
             textSize = 13f
@@ -121,6 +123,17 @@ class BankSmsImportActivity : AppCompatActivity() {
                 autoApplySharedMessages = checked
                 getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE).edit()
                     .putBoolean(AUTO_APPLY_SHARED_KEY, checked).apply()
+            }
+        })
+
+        content.addView(CheckBox(this).apply {
+            text = "همگام‌سازی خودکار مانده فقط از آخرین پیام انتخاب‌شده (باید پیام دارای جدیدترین مانده را آخر انتخاب کنید؛ فقط حساب بانکی متصل؛ پیش‌فرض خاموش)"
+            textSize = 13f
+            isChecked = autoSyncLastSharedBalance
+            setOnCheckedChangeListener { _, checked ->
+                autoSyncLastSharedBalance = checked
+                getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE).edit()
+                    .putBoolean(AUTO_SYNC_LAST_BALANCE_KEY, checked).apply()
             }
         })
 
@@ -614,6 +627,12 @@ class BankSmsImportActivity : AppCompatActivity() {
                 syncBalance.isChecked = false
             }
         }
+        // This opt-in is separate from transaction auto-import. It only applies to the
+        // final explicitly shared item, and only when a mapped bank account and parsed
+        // balance are both present. Android share payloads do not reliably expose SMS time.
+        syncBalance.isChecked = autoSyncLastSharedBalance && isLastSharedMessage &&
+            item.balanceToman != null &&
+            accounts.getOrNull(accountSpinner.selectedItemPosition - 1)?.type == AssetType.BANK_ACCOUNT
         panel.addView(syncBalance)
 
         panel.addView(TextView(this).apply {
@@ -654,8 +673,13 @@ class BankSmsImportActivity : AppCompatActivity() {
         // Auto-apply only explicitly shared, recognized messages with a saved account mapping.
         // Replacing the bank balance always remains a separate manual action.
         if (autoApplySharedMessages && alreadyImported) {
-            // A duplicate must never be auto-imported; skip it and continue the explicit share queue.
-            processNextSharedMessage()
+            // Never re-import a duplicate. If the user separately opted in to balance
+            // sync, the final selected message may still update the mapped bank balance.
+            if (syncBalance.isChecked && isLastSharedMessage && matchedIndex >= 0) {
+                importSelected(candidateControls!!)
+            } else {
+                processNextSharedMessage()
+            }
             return
         }
         if (autoApplySharedMessages && !alreadyImported && matchedIndex >= 0) {
@@ -891,6 +915,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         private const val LEGACY_PROCESSED_HASHES_KEY = "processed_message_hashes"
         private const val LEARNED_RULES_KEY = "learned_message_rules"
         private const val AUTO_APPLY_SHARED_KEY = "auto_apply_explicitly_shared_messages"
+        private const val AUTO_SYNC_LAST_BALANCE_KEY = "auto_sync_last_explicitly_shared_balance"
         private const val MAX_SHARED_TEXT_LENGTH = 5_000
     }
 }
