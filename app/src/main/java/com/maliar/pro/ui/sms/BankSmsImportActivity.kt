@@ -394,7 +394,18 @@ class BankSmsImportActivity : AppCompatActivity() {
                 status.text = "پیامکی برای بررسی پیدا نشد یا دسترسی به صندوق پیامک ممکن نبود."
                 return@launch
             }
-            showInboxSelection(messages)
+
+            // The inbox picker must contain only messages that the strict bank parser
+            // can positively identify. Unknown messages are silently excluded here;
+            // they are never offered as training candidates during inbox scanning.
+            val bankMessages = messages.filter { sms ->
+                BankSmsParser.parse(sms.sender, sms.body, sms.receivedAt) != null
+            }
+            if (bankMessages.isEmpty()) {
+                status.text = "در پیامک‌های اخیر، تراکنش بانکیِ قابل‌شناسایی پیدا نشد. قبض‌ها، صورتحساب‌ها، پیام‌های اپراتورها و پیام‌های خدماتی نمایش داده نمی‌شوند."
+                return@launch
+            }
+            showInboxSelection(bankMessages)
         }
     }
 
