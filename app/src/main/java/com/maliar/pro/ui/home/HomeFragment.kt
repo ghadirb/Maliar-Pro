@@ -148,6 +148,9 @@ class HomeFragment : Fragment() {
 
     private fun setupClickListeners() {
         binding.homeGlobalSearchButton.setOnClickListener { findNavController().navigate(R.id.globalSearchFragment) }
+        binding.homeBankSmsButton.setOnClickListener {
+            startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.sms.BankSmsImportActivity::class.java))
+        }
         binding.homeCalculatorButton.setOnClickListener {
             startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.tools.CalculatorActivity::class.java))
         }
