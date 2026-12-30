@@ -297,8 +297,8 @@ class BankSmsImportActivity : AppCompatActivity() {
             }
 
             val now = currentReceivedAt ?: System.currentTimeMillis()
-            val builtIn = currentSender.takeIf { it.isNotBlank() }
-                ?.let { BankSmsParser.parse(it, currentBody, now) }
+            // The built-in parser infers only the exact supported bank formats when Share omits sender metadata.
+            val builtIn = BankSmsParser.parse(currentSender, currentBody, now)
             val learnedRules = loadLearningRules()
             val learned = when {
                 currentSender.isNotBlank() -> learnedRules.firstNotNullOfOrNull { rule ->
