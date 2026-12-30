@@ -50,8 +50,8 @@ android {
         applicationId = "com.maliar.pro"
         minSdk = 24
         targetSdk = 34
-        versionCode = 50
-        versionName = "2.5.24" // Permission-free shared bank SMS import and local template learning
+        versionCode = 51
+        versionName = "2.5.25" // Multi-message sharing queue and opt-in mapped import
         buildConfigField("String", "AI_BACKEND_URL", buildConfigString(aiBackendUrl))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
