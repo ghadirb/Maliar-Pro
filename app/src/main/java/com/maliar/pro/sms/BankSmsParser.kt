@@ -15,7 +15,9 @@ data class ParsedBankSms(
     /** Last four account digits, when the SMS contains an account number. */
     val accountLastDigits: String? = null,
     /** Current account balance stated by the bank, in Rials, when present. */
-    val balanceRial: Long? = null
+    val balanceRial: Long? = null,
+    val accountIdentifier: String? = null,
+    val timestampFromMessage: Boolean = false
 ) {
     enum class Direction { INCOME, EXPENSE }
 
@@ -36,6 +38,7 @@ object BankSmsParser {
     private val signedAmountPattern = Regex("""(?m)^\s*([+-])\s*([0-9][0-9,٬،.]*)\s*$""")
     private val balancePattern = Regex("""مانده\s*[:：]?\s*([0-9][0-9,٬،.]*)""")
     private val accountPattern = Regex("""حساب\s*[:：]?\s*([0-9]{4,18})""")
+    private val vipaadAccountPattern = Regex("""(?m)^\s*(\d{3}\.\d{3}\.\d{8}\.\d+)\s*$""")
 
     // Explicit deny-list for telecom, recharge, billing, and non-bank service senders.
     private val excludedSenderTokens = setOf(
@@ -49,7 +52,7 @@ object BankSmsParser {
     private val knownNumericBankSenders = setOf("5000114") // Vipaad
 
     private val nonTransactionPhrases = listOf(
-        "قبض", "صورتحساب", "صورت حساب", "آبونمان", "بسته پیامک",
+        "صورتحساب", "صورت حساب", "آبونمان", "بسته پیامک",
         "فعال گردید", "فعال شد", "شارژ سیم", "شارژ اینترنت",
         "بسته اینترنت", "خرید شارژ", "تمدید بسته"
     )
@@ -100,7 +103,18 @@ object BankSmsParser {
         // transactions, even when their text contains an amount or fee.
         if (nonTransactionPhrases.any { lower.contains(it) }) return null
 
-        val senderText = sender.orEmpty().trim()
+        var senderText = sender.orEmpty().trim()
+        if (senderText.isBlank()) {
+            senderText = when {
+                vipaadAccountPattern.containsMatchIn(normalized) &&
+                    signedAmountPattern.containsMatchIn(normalized) &&
+                    balancePattern.containsMatchIn(normalized) -> "5000114"
+                Regex("""حساب\s*[:：]?\s*[0-9]{8,18}""").containsMatchIn(normalized) &&
+                    Regex("""(?:واریز|برداشت)\s*[:：]?\s*[0-9][0-9,٬،.]*""").containsMatchIn(normalized) &&
+                    balancePattern.containsMatchIn(normalized) -> "Bank Mellat"
+                else -> return null
+            }
+        }
         val senderCanonical = senderText.lowercase()
             .replace(Regex("""[^\p{L}\p{N}]"""), "")
         if (senderCanonical.isEmpty()) return null
@@ -141,7 +155,10 @@ object BankSmsParser {
 
         val amount = amountText.filter { it.isDigit() }.toLongOrNull() ?: return null
         if (amount <= 0L) return null
-        val lastFour = accountPattern.find(lower)?.groupValues?.getOrNull(1)?.takeLast(4)
+        val accountIdentifier = vipaadAccountPattern.find(normalized)?.groupValues?.getOrNull(1)
+            ?: accountPattern.find(normalized)?.groupValues?.getOrNull(1)
+        val lastFour = accountIdentifier?.filter { it.isDigit() }?.takeLast(4)
+        val dateResult = BankSmsDateParser.parseTimestamp(normalized, timestamp)
         val balance = balancePattern.find(lower)?.groupValues?.getOrNull(1)
             ?.filter { it.isDigit() }
             ?.toLongOrNull()
@@ -150,9 +167,11 @@ object BankSmsParser {
             sender = senderText,
             amount = amount,
             direction = direction,
-            timestamp = timestamp,
+            timestamp = dateResult.timestamp,
             accountLastDigits = lastFour,
-            balanceRial = balance
+            balanceRial = balance,
+            accountIdentifier = accountIdentifier,
+            timestampFromMessage = dateResult.fromMessage
         )
     }
 
