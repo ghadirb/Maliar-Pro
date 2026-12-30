@@ -640,7 +640,6 @@ class BankSmsImportActivity : AppCompatActivity() {
         if (alreadyImported && item.balanceToman == null) {
             confirmButton.isEnabled = false
             status.text = "این پیامک قبلاً وارد حسابداری شده است؛ برای جلوگیری از ثبت تکراری، دوباره ثبت نمی‌شود."
-            addNextSharedMessageButton()
         }
         dynamicContent.addView(TextView(this).apply {
             text = "توجه: انتقال پول بین دو حساب متعلق به خودتان را به‌عنوان درآمد یا هزینه واقعی ثبت نکنید. در چنین موردی تیک ثبت تراکنش را بردارید؛ فقط در صورت داشتن مانده معتبر می‌توانید همگام‌سازی موجودی را جداگانه انتخاب کنید."
@@ -651,6 +650,11 @@ class BankSmsImportActivity : AppCompatActivity() {
 
         // Auto-apply only explicitly shared, recognized messages with a saved account mapping.
         // Replacing the bank balance always remains a separate manual action.
+        if (autoApplySharedMessages && alreadyImported) {
+            // A duplicate must never be auto-imported; skip it and continue the explicit share queue.
+            processNextSharedMessage()
+            return
+        }
         if (autoApplySharedMessages && !alreadyImported && matchedIndex >= 0) {
             importSelected(candidateControls!!)
         }
@@ -769,6 +773,10 @@ class BankSmsImportActivity : AppCompatActivity() {
                     } else {
                         addNextSharedMessageButton("ثبت شد؛ بررسی پیام بعدی")
                     }
+                } else {
+                    // Drop the in-memory SMS bodies as soon as this share session is complete.
+                    pendingSharedMessages.clear()
+                    pendingSharedIndex = 0
                 }
             } catch (_: Exception) {
                 status.text = "ثبت انجام نشد. اطلاعات حسابداری تغییری نکرده است؛ دوباره بررسی کنید."
