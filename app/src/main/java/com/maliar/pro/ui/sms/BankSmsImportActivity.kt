@@ -416,10 +416,40 @@ class BankSmsImportActivity : AppCompatActivity() {
 
         val processed = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
             .getStringSet(PROCESSED_SHARED_HASHES_KEY, emptySet()).orEmpty()
-        val legacyImported = withContext(Dispatchers.IO) {
-            messages.associate { sms ->
-                val parsed = BankSmsParser.parse(sms.sender, sms.body, sms.receivedAt)
-                sms.id to (parsed != null && wasImportedByPreviousInboxVersion(parsed, sms.body))
+        val legacyHashes = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+            .getStringSet(LEGACY_PROCESSED_HASHES_KEY, emptySet()).orEmpty()
+        val legacyImported = if (legacyHashes.isEmpty()) {
+            emptyMap()
+        } else {
+            withContext(Dispatchers.IO) {
+                // Load the ledger once for the whole inbox list instead of issuing a
+                // database read for every SMS row.
+                val manager = AccountingManager(applicationContext)
+                val incomes = manager.getAllIncomesList()
+                val expenses = manager.getAllExpensesList()
+                messages.associate { sms ->
+                    val parsed = BankSmsParser.parse(sms.sender, sms.body, sms.receivedAt)
+                    val imported = when (parsed?.direction) {
+                        ParsedBankSms.Direction.INCOME -> {
+                            val prefix = "واریز از ${parsed.sender}"
+                            incomes.any { row ->
+                                row.description.startsWith(prefix) &&
+                                    kotlin.math.abs(row.amount - parsed.amountToman) < 0.001 &&
+                                    legacyFingerprint(parsed.sender, row.date, sms.body) in legacyHashes
+                            }
+                        }
+                        ParsedBankSms.Direction.EXPENSE -> {
+                            val prefix = "برداشت از ${parsed.sender}"
+                            expenses.any { row ->
+                                row.description.startsWith(prefix) &&
+                                    kotlin.math.abs(row.amount - parsed.amountToman) < 0.001 &&
+                                    legacyFingerprint(parsed.sender, row.date, sms.body) in legacyHashes
+                            }
+                        }
+                        null -> false
+                    }
+                    sms.id to imported
+                }
             }
         }
         val selectable = mutableListOf<InboxSms>()
