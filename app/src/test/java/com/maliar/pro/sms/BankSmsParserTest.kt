@@ -146,6 +146,40 @@ class BankSmsParserTest {
         assertNull(BankSmsParser.parse("50001", "واریز به حساب مبلغ ۱,۲۵۰,۰۰۰ ریال مانده ۳,۰۰۰,۰۰۰", 123L))
     }
 
+    @Test fun parsesMellatDateAndSenderlessFormats() {
+        val body = "حساب4441854679\\nواریز10,000,000\\nمانده11,345,607\\n05/10/09-10:19"
+        val result = BankSmsParser.parse("", body, System.currentTimeMillis())
+        assertEquals("Bank Mellat", result?.sender)
+        assertEquals("4441854679", result?.accountIdentifier)
+        assertEquals(true, result?.timestampFromMessage)
+        val jalali = java.util.Calendar.getInstance().apply { timeInMillis = result!!.timestamp }
+        assertEquals(1405, com.maliar.pro.utils.PersianCalendarHelper.gregorianToJalali(
+            jalali.get(java.util.Calendar.YEAR), jalali.get(java.util.Calendar.MONTH) + 1,
+            jalali.get(java.util.Calendar.DAY_OF_MONTH)
+        ).first)
+    }
+
+    @Test fun parsesVipaadDateAndSenderlessAccountIdentifier() {
+        val body = "777.888.18897286.1\\n+100,000\\n10/08_20:06\\nمانده: 23,339,906"
+        val result = BankSmsParser.parse(null, body, System.currentTimeMillis())
+        assertEquals("5000114", result?.sender)
+        assertEquals("777.888.18897286.1", result?.accountIdentifier)
+        assertEquals(true, result?.timestampFromMessage)
+    }
+
+    @Test fun invalidEmbeddedDateFallsBackToInboxTimestamp() {
+        val result = BankSmsParser.parse("Bank Mellat",
+            "حساب4441854679 واریز10,000 مانده20,000 05/19/99-44:77", 123456L)
+        assertEquals(123456L, result?.timestamp)
+        assertEquals(false, result?.timestampFromMessage)
+    }
+
+    @Test fun قبضWordAloneDoesNotRejectARealBankTransaction() {
+        val result = BankSmsParser.parse("Bank Mellat",
+            "حساب4441854679 برداشت7,000 بابت قبض مانده20,000 05/10/09-10:19", 123456L)
+        assertEquals(ParsedBankSms.Direction.EXPENSE, result?.direction)
+    }
+
 }
 
 // Focused CI trigger for the explicit bank-fee debit regression cases.
