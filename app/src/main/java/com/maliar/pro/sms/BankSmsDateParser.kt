@@ -48,6 +48,7 @@ object BankSmsDateParser {
         if (day !in 1..maxDay) return null
         return runCatching {
             val (gy, gm, gd) = PersianCalendarHelper.jalaliToGregorian(year, month, day)
+            if (PersianCalendarHelper.gregorianToJalali(gy, gm, gd) != Triple(year, month, day)) return null
             Calendar.getInstance().apply {
                 clear()
                 isLenient = false
