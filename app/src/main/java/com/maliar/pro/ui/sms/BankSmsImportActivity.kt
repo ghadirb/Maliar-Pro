@@ -324,9 +324,11 @@ class BankSmsImportActivity : AppCompatActivity() {
                     AppDatabase.getDatabase(applicationContext).bankSmsImportDao()
                         .getRecord(currentFingerprint)?.transactionImported == true
                 }
-                val legacySharedImported = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+                val previousSharedHashes = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
                     .getStringSet(PROCESSED_SHARED_HASHES_KEY, emptySet()).orEmpty()
-                    .contains(legacySharedFingerprint(parsed.sender, currentBody))
+                val legacySharedImported =
+                    legacySharedFingerprint(parsed.sender, currentBody) in previousSharedHashes ||
+                    legacySharedFingerprint("", currentBody) in previousSharedHashes
                 showCandidate(parsed, importedByPreviousInboxVersion || persistedImported || legacySharedImported)
             } else {
                 showTrainingForm()
