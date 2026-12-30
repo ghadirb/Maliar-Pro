@@ -43,8 +43,17 @@ object BankSmsParser {
         "mcisimcart", "echarge", "985000310404", "bairancell", "irancelleto", "irancell"
     )
 
-    // Exact normalized names only. This admits known banks with a named sender while
-    // still rejecting arbitrary commercial/service sender names.
+    // Exact normalized names only. Numeric senders are allow-listed individually:
+    // a generic short-code must never be treated as a bank merely because its SMS
+    // contains numbers, a balance, or financial-looking words.
+    private val knownNumericBankSenders = setOf("5000114") // Vipaad
+
+    private val nonTransactionPhrases = listOf(
+        "قبض", "صورتحساب", "صورت حساب", "آبونمان", "بسته پیامک",
+        "فعال گردید", "فعال شد", "شارژ سیم", "شارژ اینترنت",
+        "بسته اینترنت", "خرید شارژ", "تمدید بسته"
+    )
+
     private val knownNamedBankSenders = setOf(
         "bankmellat", "بانکملت",
         "bankmelli", "بانکملی",
@@ -87,6 +96,9 @@ object BankSmsParser {
             .replace('ك', 'ک')
         val lower = normalized.lowercase()
         if (otpWords.any { lower.contains(it) }) return null
+        // Billing, subscription, recharge and service notices are not bank
+        // transactions, even when their text contains an amount or fee.
+        if (nonTransactionPhrases.any { lower.contains(it) }) return null
 
         val senderText = sender.orEmpty().trim()
         val senderCanonical = senderText.lowercase()
@@ -95,9 +107,9 @@ object BankSmsParser {
         if (excludedSenderTokens.any { senderCanonical.contains(it) }) return null
 
         val senderDigits = normalizeDigits(senderText).filter { it.isDigit() }
-        val numericShortCode = senderDigits.length in 3..12 && senderText.none { it.isLetter() }
+        val recognizedNumericBank = senderDigits in knownNumericBankSenders
         val recognizedBankName = senderCanonical in knownNamedBankSenders
-        if (!numericShortCode && !recognizedBankName) return null
+        if (!recognizedNumericBank && !recognizedBankName) return null
 
         val hasIncome = incomeWords.any { lower.contains(it) }
         val hasExpense = expenseWords.any { lower.contains(it) }
