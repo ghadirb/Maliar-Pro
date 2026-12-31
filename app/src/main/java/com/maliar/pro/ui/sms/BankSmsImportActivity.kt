@@ -91,6 +91,7 @@ class BankSmsImportActivity : AppCompatActivity() {
     private var autoSyncLastSharedBalance = false
     private var currentReceivedAt: Long? = null
     private var isInboxBatch = false
+    private var pendingLinkedBatchScan = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -164,6 +165,10 @@ class BankSmsImportActivity : AppCompatActivity() {
         content.addView(Button(this).apply {
             text = "اسکن پیامک‌های بانکی (فقط با درخواست من)"
             setOnClickListener { requestInboxScan() }
+        })
+        content.addView(Button(this).apply {
+            text = "مدیریت حساب‌های متصل و ثبت گروهی مستقل"
+            setOnClickListener { showLinkedAccountsManager() }
         })
         content.addView(Button(this).apply {
             text = "راهنمای انتخاب و ارسال پیامک"
@@ -381,8 +386,14 @@ class BankSmsImportActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == SMS_PERMISSION_REQUEST) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                scanInboxAfterExplicitTap()
+                if (pendingLinkedBatchScan) {
+                    pendingLinkedBatchScan = false
+                    scanAndImportLinkedAccountMessages()
+                } else {
+                    scanInboxAfterExplicitTap()
+                }
             } else {
+                pendingLinkedBatchScan = false
                 status.text = "مجوز خواندن پیامک داده نشد؛ روش Share همچنان بدون این مجوز قابل استفاده است."
             }
         }
@@ -587,6 +598,210 @@ class BankSmsImportActivity : AppCompatActivity() {
             text = "اسکن دوباره پیامک‌ها"
             setOnClickListener { requestInboxScan() }
         })
+    }
+
+
+    /** Independent third workflow: per-account opt-in and one-tap batch import. */
+    private fun showLinkedAccountsManager() {
+        lifecycleScope.launch {
+            val bankAccounts = withContext(Dispatchers.IO) {
+                FinancialStatusManager(applicationContext).getAllAssetsList()
+                    .filter { it.type == AssetType.BANK_ACCOUNT }
+            }
+            val prefs = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+            val mappings = prefs.all.filter { (key, value) ->
+                key.startsWith("linked_account_") && value is Long &&
+                    bankAccounts.any { it.id == value }
+            }
+            val ids = mappings.values.filterIsInstance<Long>().distinct()
+            dynamicContent.removeAllViews()
+            status.text = "حساب‌های بانکی متصل"
+            dynamicContent.addView(TextView(this@BankSmsImportActivity).apply {
+                text = "این روش مستقل از Share و اسکن انتخابی است. فعال‌سازی برای هر حساب جداگانه انجام می‌شود؛ ثبت فقط با زدن دکمه اسکن و هرگز در پس‌زمینه انجام نمی‌شود."
+                textSize = 13f
+                setPadding(0, dp(4), 0, dp(12))
+            })
+            if (ids.isEmpty()) {
+                dynamicContent.addView(TextView(this@BankSmsImportActivity).apply {
+                    text = "حساب متصل بانکی پیدا نشد. ابتدا در روش فعلی یک پیامک را به حساب بانکی وصل و گزینه ذخیره اتصال را فعال کنید."
+                    textSize = 14f
+                })
+            } else {
+                ids.forEach { id ->
+                    val asset = bankAccounts.first { it.id == id }
+                    val count = mappings.values.count { it == id }
+                    val toggle = CheckBox(this@BankSmsImportActivity).apply {
+                        text = "ثبت گروهی تراکنش‌های این حساب: " + asset.title
+                        isChecked = prefs.getBoolean(AUTO_LINKED_ACCOUNT_PREFIX + id, false)
+                        setOnCheckedChangeListener { _, checked ->
+                            prefs.edit().putBoolean(AUTO_LINKED_ACCOUNT_PREFIX + id, checked).apply()
+                        }
+                    }
+                    dynamicContent.addView(MaterialCardView(this@BankSmsImportActivity).apply {
+                        radius = dp(12).toFloat()
+                        cardElevation = dp(1).toFloat()
+                        setContentPadding(dp(12), dp(10), dp(12), dp(10))
+                        val panel = LinearLayout(this@BankSmsImportActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            addView(TextView(this@BankSmsImportActivity).apply {
+                                text = asset.title
+                                textSize = 15f
+                                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            })
+                            addView(TextView(this@BankSmsImportActivity).apply {
+                                text = "اتصال‌های بانکی ذخیره‌شده: " + count + "\nموجودی فعلی: " +
+                                    NumberFormat.getNumberInstance(Locale("fa", "IR")).format(asset.value) + " تومان"
+                                textSize = 12f
+                            })
+                            addView(toggle)
+                        }
+                        addView(panel)
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(8) }
+                    })
+                }
+                dynamicContent.addView(Button(this@BankSmsImportActivity).apply {
+                    text = "اسکن و ثبت گروهی تراکنش‌های جدید حساب‌های فعال"
+                    setOnClickListener { requestLinkedBatchScan() }
+                })
+            }
+            dynamicContent.addView(Button(this@BankSmsImportActivity).apply {
+                text = "بازگشت"
+                setOnClickListener { buildScreen(); handleIncomingIntent(null) }
+            })
+        }
+    }
+
+    private fun requestLinkedBatchScan() {
+        if (!isFeatureEnabled()) {
+            status.text = "ورود پیامک بانکی در تنظیمات خاموش است."
+            return
+        }
+        if (BuildConfig.STORE_CHANNEL != "myket") {
+            AlertDialog.Builder(this).setTitle("ثبت گروهی حساب‌های متصل")
+                .setMessage("اسکن صندوق فقط در نسخه مایکت و پس از مجوز صریح کاربر در دسترس است.")
+                .setPositiveButton("باشه", null).show()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
+            scanAndImportLinkedAccountMessages()
+        } else {
+            AlertDialog.Builder(this).setTitle("مجوز ثبت گروهی")
+                .setMessage("فقط پیامک‌های حساب‌های متصل و فعال‌شده بررسی می‌شوند. متن خام پیامک ذخیره یا ارسال نمی‌شود.")
+                .setNegativeButton("انصراف", null)
+                .setPositiveButton("ادامه") { _, _ ->
+                    pendingLinkedBatchScan = true
+                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_SMS), SMS_PERMISSION_REQUEST)
+                }.show()
+        }
+    }
+
+    private fun scanAndImportLinkedAccountMessages() {
+        status.text = "در حال بررسی پیامک‌های حساب‌های فعال..."
+        lifecycleScope.launch {
+            var imported = 0
+            var duplicates = 0
+            var skipped = 0
+            var errors = 0
+            val rules = loadLearningRules()
+            val rows = withContext(Dispatchers.IO) {
+                val result = mutableListOf<InboxSms>()
+                contentResolver.query(Uri.parse("content://sms/inbox"),
+                    arrayOf("_id", "address", "body", "date"), null, null, "date ASC")?.use { cursor ->
+                    val id = cursor.getColumnIndexOrThrow("_id")
+                    val address = cursor.getColumnIndexOrThrow("address")
+                    val bodyIndex = cursor.getColumnIndexOrThrow("body")
+                    val date = cursor.getColumnIndexOrThrow("date")
+                    while (cursor.moveToNext()) {
+                        val body = cursor.getString(bodyIndex)?.trim().orEmpty()
+                        if (body.isBlank()) continue
+                        val sender = cursor.getString(address).orEmpty()
+                        val received = cursor.getLong(date)
+                        if (parseRecognizedMessage(sender, body, received, rules) != null) {
+                            result += InboxSms(cursor.getLong(id), sender, body.take(MAX_SHARED_TEXT_LENGTH), received)
+                        }
+                    }
+                }
+                result
+            }
+            val prefs = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+            val bankAccounts = withContext(Dispatchers.IO) {
+                FinancialStatusManager(applicationContext).getAllAssetsList().filter { it.type == AssetType.BANK_ACCOUNT }
+            }
+            val db = AppDatabase.getDatabase(applicationContext)
+            val dao = db.bankSmsImportDao()
+            for (sms in rows) {
+                try {
+                    val item = parseRecognizedMessage(sms.sender, sms.body, sms.receivedAt, rules)
+                    if (item == null) {
+                        skipped++
+                        continue
+                    }
+                    val accountId = prefs.getLong(connectionKey(item), -1L)
+                    if (bankAccounts.none { it.id == accountId } ||
+                        !prefs.getBoolean(AUTO_LINKED_ACCOUNT_PREFIX + accountId, false)) {
+                        skipped++
+                        continue
+                    }
+                    val fp = fingerprint(item)
+                    if (dao.getRecord(fp)?.transactionImported == true) {
+                        duplicates++
+                        continue
+                    }
+                    var saved = false
+                    db.withTransaction {
+                        val old = dao.getRecord(fp)
+                        if (old?.transactionImported == true) return@withTransaction
+                        if (old == null) dao.insertRecord(BankSmsImportRecord(
+                            fingerprint = fp, accountId = accountId,
+                            transactionTimestamp = item.timestamp, transactionImported = false
+                        ))
+                        val last = dao.getAccountSyncState(accountId)
+                        val adjustBalance = last == null || item.timestamp > last.lastBalanceTimestamp
+                        val description = "تراکنش بانکی " + item.sender + " (ثبت گروهی پیامک)"
+                        when (item.direction) {
+                            ParsedBankSms.Direction.INCOME -> {
+                                db.accountingDao().insertIncome(Income(item.amountToman, description,
+                                    item.timestamp, "واریز بانکی", accountId))
+                                if (adjustBalance) {
+                                    val a = db.financialStatusDao().getAssetById(accountId)
+                                    if (a != null) db.financialStatusDao().updateAsset(
+                                        a.copy(value = a.value + item.amountToman, updatedAt = System.currentTimeMillis()))
+                                }
+                            }
+                            ParsedBankSms.Direction.EXPENSE -> {
+                                db.accountingDao().insertExpense(Expense(item.amountToman, description,
+                                    item.timestamp, "برداشت بانکی", accountId))
+                                if (adjustBalance) {
+                                    val a = db.financialStatusDao().getAssetById(accountId)
+                                    if (a != null) db.financialStatusDao().updateAsset(
+                                        a.copy(value = a.value - item.amountToman, updatedAt = System.currentTimeMillis()))
+                                }
+                            }
+                        }
+                        dao.getRecord(fp)?.let { dao.updateRecord(it.copy(accountId = accountId, transactionImported = true)) }
+                        saved = true
+                    }
+                    if (saved) imported++ else duplicates++
+                } catch (_: Exception) {
+                    errors++
+                }
+            }
+            com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(applicationContext)
+            status.text = "گزارش ثبت گروهی:\nثبت‌شده: " + imported + "\nتکراری: " + duplicates +
+                "\nبدون اتصال فعال: " + skipped + "\nخطا: " + errors
+            dynamicContent.removeAllViews()
+            dynamicContent.addView(TextView(this@BankSmsImportActivity).apply {
+                text = status.text
+                textSize = 15f
+                setPadding(0, dp(12), 0, dp(12))
+            })
+            dynamicContent.addView(Button(this@BankSmsImportActivity).apply {
+                text = "بازگشت به حساب‌های متصل"
+                setOnClickListener { showLinkedAccountsManager() }
+            })
+        }
     }
 
     private fun showSharingGuide() {
@@ -1293,6 +1508,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         private const val AUTO_SYNC_LAST_BALANCE_KEY = "auto_sync_last_explicitly_shared_balance"
         private const val ALLOW_INBOX_SCAN_KEY = "allow_user_initiated_inbox_scan"
         private const val SMS_PERMISSION_REQUEST = 7402
+        private const val AUTO_LINKED_ACCOUNT_PREFIX = "auto_apply_linked_account_"
         private const val MAX_INBOX_BANK_RESULTS = 500
         private const val MAX_SHARED_TEXT_LENGTH = 5_000
     }
