@@ -1,11 +1,14 @@
 package com.maliar.pro.bankconnect
 
+enum class IranianBankCategory { BANK, FOREIGN_BANK, CREDIT_INSTITUTION, DIGITAL_BRAND }
+
 data class IranianBank(
     val id: String,
     val name: String,
     val aliases: List<String> = emptyList(),
     val note: String = "",
-    val parentBankId: String? = null
+    val parentBankId: String? = null,
+    val category: IranianBankCategory = IranianBankCategory.BANK
 )
 
 /** Display directory only: this is not a claim that every row is an independent licensed bank. */
@@ -26,11 +29,11 @@ object IranianBankDirectory {
         IranianBank("sina", "بانک سینا", listOf("بانک سینا", "banksina")),
         IranianBank("karafarin", "بانک کارآفرین", listOf("بانک کارآفرین", "bankkarafarin")),
         IranianBank("saman", "بانک سامان", listOf("بانک سامان", "banksaman")),
-        IranianBank("blubank", "بلوبانک", listOf("بلوبانک", "بلو بانک", "blubank"), parentBankId = "saman"),
+        IranianBank("blubank", "بلوبانک", listOf("بلوبانک", "بلو بانک", "blubank"), parentBankId = "saman", category = IranianBankCategory.DIGITAL_BRAND),
         IranianBank("eghtesad-novin", "بانک اقتصاد نوین", listOf("بانک اقتصاد نوین")),
         IranianBank("parsian", "بانک پارسیان", listOf("بانک پارسیان", "bankparsian")),
         IranianBank("pasargad", "بانک پاسارگاد", listOf("بانک پاسارگاد", "bankpasargad")),
-        IranianBank("vipaad", "ویپاد", listOf("ویپاد", "vipaad"), parentBankId = "pasargad"),
+        IranianBank("vipaad", "ویپاد", listOf("ویپاد", "vipaad"), parentBankId = "pasargad", category = IranianBankCategory.DIGITAL_BRAND),
         IranianBank("sarmayeh", "بانک سرمایه", listOf("بانک سرمایه")),
         IranianBank("shahr", "بانک شهر", listOf("بانک شهر", "bankshahr")),
         IranianBank("day", "بانک دی", listOf("بانک دی", "bankday")),
@@ -38,7 +41,10 @@ object IranianBankDirectory {
         IranianBank("iran-zamin", "بانک ایران زمین", listOf("بانک ایران زمین")),
         IranianBank("middle-east", "بانک خاورمیانه", listOf("بانک خاورمیانه", "middle east bank")),
         IranianBank("mehr-iran", "بانک قرض‌الحسنه مهر ایران", listOf("بانک مهر ایران", "mehr iran")),
-        IranianBank("resalat", "بانک قرض‌الحسنه رسالت", listOf("بانک رسالت", "bankresalat"))
+        IranianBank("resalat", "بانک قرض‌الحسنه رسالت", listOf("بانک رسالت", "bankresalat")),
+        IranianBank("iran-venezuela", "بانک مشترک ایران و ونزوئلا", listOf("بانک ایران ونزوئلا", "بانک مشترک ایران و ونزوئلا", "iran venezuela")),
+        IranianBank("melal", "مؤسسه اعتباری ملل", listOf("مؤسسه اعتباری ملل", "موسسه اعتباری ملل", "مؤسسه ملل", "ملل"), category = IranianBankCategory.CREDIT_INSTITUTION),
+        IranianBank("iran-europe", "بانک تجارتی ایران و اروپا", listOf("بانک ایران و اروپا", "eih bank", "iran europe"), category = IranianBankCategory.FOREIGN_BANK)
     )
 
     fun find(bankId: String): IranianBank? = banks.firstOrNull { it.id == bankId }

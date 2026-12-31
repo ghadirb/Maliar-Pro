@@ -67,6 +67,68 @@ class BankSmsSmartParserTest {
         assertEquals("••••3456", result.maskedCard)
     }
 
+    @Test fun parsesVipaadStructuredSignedAmountAndShortDate() {
+        val vipaad = IranianBankDirectory.find("vipaad")!!
+        val reference = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(1405, 10, 9)
+        val result = BankSmsSmartParser.parse(
+            vipaad, "5000114",
+            "777.888.18897286.1\n+100,000\n10/08_20:06\nمانده: 23,339,906",
+            reference
+        )!!
+        assertEquals("777.888.18897286.1", result.accountIdentifier)
+        assertEquals(100_000L, result.amount)
+        assertEquals("INCOME", result.direction)
+        assertEquals("RIAL", result.amountUnit)
+        val dateCalendar = java.util.Calendar.getInstance().apply { timeInMillis = result.timestamp }
+        val jalaliDate = com.maliar.pro.utils.PersianCalendarHelper.gregorianToJalali(
+            dateCalendar.get(java.util.Calendar.YEAR),
+            dateCalendar.get(java.util.Calendar.MONTH) + 1,
+            dateCalendar.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+        assertEquals(1405, jalaliDate.first)
+        assertEquals(10, jalaliDate.second)
+        assertEquals(8, jalaliDate.third)
+    }
+
+    @Test fun parsesMellatCompactDateAndDefaultsRialOnlyForStrongFormat() {
+        val body = "حساب4441854679\nواریز: 12,000,000+\nمانده: 16,650,000\n0705-1030"
+        val received = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorianMillis(1405, 7, 6)
+        val result = BankSmsSmartParser.parse(bank, "Bank Mellat", body, received)!!
+        assertEquals("RIAL", result.amountUnit)
+        assertEquals(true, result.timestampFromMessage)
+        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = result.timestamp }
+        val jalali = com.maliar.pro.utils.PersianCalendarHelper.gregorianToJalali(
+            calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH) + 1, calendar.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+        assertEquals(1405, jalali.first)
+        assertEquals(7, jalali.second)
+        assertEquals(5, jalali.third)
+        assertEquals(10, calendar.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(30, calendar.get(java.util.Calendar.MINUTE))
+    }
+
+    @Test fun keepsCurrencyUnknownForGenericMessagesWithoutUnit() {
+        val result = BankSmsSmartParser.parse(
+            bank, "Bank Mellat", "برداشت مبلغ 100000", 1L
+        )!!
+        assertEquals("UNKNOWN", result.amountUnit)
+        assertEquals("UNKNOWN", result.currencyCode)
+    }
+
+    @Test fun transferDirectionIsAcceptedOnlyWhenOwnAccountIsExplicit() {
+        val incoming = BankSmsSmartParser.parse(
+            bank, "Bank Mellat", "انتقال از بانک دیگر به حساب شما مبلغ 500000 ریال", 1L
+        )
+        assertEquals("INCOME", incoming?.direction)
+        val outgoing = BankSmsSmartParser.parse(
+            bank, "Bank Mellat", "انتقال از حساب شما به حساب مقصد مبلغ 500000 ریال", 1L
+        )
+        assertEquals("EXPENSE", outgoing?.direction)
+        assertNull(BankSmsSmartParser.parse(
+            bank, "Bank Mellat", "انتقال به شماره حساب 1234567890 مبلغ 500000 ریال", 1L
+        ))
+    }
+
     @Test fun refusesAmbiguousUnitInsteadOfGuessingRialsOrTomans() {
         val result = BankSmsSmartParser.parse(
             bank, "Bank Mellat", "حساب 1234567890 برداشت مبلغ 100000", 1L

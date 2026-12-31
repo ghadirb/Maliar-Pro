@@ -40,8 +40,10 @@ object BankSmsSmartParser {
     private val genericAmount = Regex("""(?:مبلغ|واریز|برداشت|خرید|پرداخت|کارمزد|کسر)\s*[:：]?\s*([0-9][0-9,٬،.]*)""")
     private val signedAmount = Regex("""(?m)^\s*([+-])\s*([0-9][0-9,٬،.]*)\s*$""")
     private val accountPatterns = listOf(
-        Regex("""(?:شماره\s*حساب|حساب|شبا)\s*[:：]?\s*([0-9][0-9 -]{7,25})""")
+        Regex("""(?:شماره\s*حساب|حساب|شبا)\s*[:：]?\s*((?:IR)?[0-9A-Z][0-9A-Z -]{7,29})""", RegexOption.IGNORE_CASE)
     )
+    // Vipaad uses a structured dotted account identifier instead of "حساب: ...".
+    private val vipaadAccountPattern = Regex("""(?m)^\s*(\d{3}\.\d{3}\.\d{8}\.\d+)\s*$""")
     private val cardPatterns = listOf(
         Regex("""(?:شماره\s*کارت|کارت)\s*[:：]?\s*([0-9][0-9 -]{7,25}|\*{2,}[0-9]{4})""")
     )
@@ -82,24 +84,48 @@ object BankSmsSmartParser {
             ?: listOf("برداشت", "خرید", "پرداخت", "کارمزد", "کسر", "بدهکار", "از حساب شما")
         val hasIncoming = incomingWords.any { compact.contains(normalizeDigits(it).lowercase()) }
         val hasOutgoing = outgoingWords.any { compact.contains(normalizeDigits(it).lowercase()) }
+        // Transfer direction is inferred only when the message explicitly says the
+        // destination/source is the user's own account or card. Generic "انتقال به/از"
+        // is not enough and remains rejected as ambiguous.
+        val explicitTransferIn = listOf("به حساب شما", "به کارت شما", "به سپرده شما").any { compact.contains(it) }
+        val explicitTransferOut = listOf("از حساب شما", "از کارت شما", "از سپرده شما").any { compact.contains(it) }
         val direction = when {
             signed != null && signed.groupValues[1] == "+" && !hasOutgoing -> "INCOME"
             signed != null && signed.groupValues[1] == "-" && !hasIncoming -> "EXPENSE"
+            explicitTransferIn && !explicitTransferOut && !hasOutgoing -> "INCOME"
+            explicitTransferOut && !explicitTransferIn && !hasIncoming -> "EXPENSE"
             hasIncoming && !hasOutgoing -> "INCOME"
             hasOutgoing && !hasIncoming -> "EXPENSE"
             else -> return null
         }
 
+        val hasVipaadFormat = bank.id == "vipaad" &&
+            vipaadAccountPattern.containsMatchIn(normalized) &&
+            signed != null && balancePattern.containsMatchIn(normalized)
+        val hasMellatFormat = bank.id == "mellat" &&
+            accountPatterns.firstOrNull()?.containsMatchIn(normalized) == true &&
+            (compact.contains("واریز") || compact.contains("برداشت")) &&
+            balancePattern.containsMatchIn(normalized) &&
+            (Regex("""(?<![0-9])[0-9]{4}[-_ ][0-9]{4}(?![0-9])""").containsMatchIn(normalized) ||
+             BankSmsDateParser.parseTimestamp(normalized, receivedAt).fromMessage)
         val amountUnit = when {
             compact.contains("تومان") || compact.contains("تومن") -> "TOMAN"
             compact.contains("ریال") -> "RIAL"
             template?.amountUnit == "RIAL" -> "RIAL"
             template?.amountUnit == "TOMAN" -> "TOMAN"
+            hasVipaadFormat || hasMellatFormat -> "RIAL"
             else -> "UNKNOWN"
         }
         val accountMarker = template?.accountMarker?.takeIf { it.isNotBlank() }
-        val accountText = if (accountMarker != null) extractTextAfterMarker(normalized, accountMarker) else
+        val accountText = if (bank.id == "vipaad") {
+            vipaadAccountPattern.find(normalized)?.groupValues?.getOrNull(1)
+                ?: if (accountMarker != null) extractTextAfterMarker(normalized, accountMarker)
+                else accountPatterns.firstNotNullOfOrNull { it.find(normalized)?.groupValues?.getOrNull(1) }
+        } else if (accountMarker != null) {
+            extractTextAfterMarker(normalized, accountMarker)
+        } else {
             accountPatterns.firstNotNullOfOrNull { it.find(normalized)?.groupValues?.getOrNull(1) }
+        }
         val accountDigits = accountText?.filter { it.isDigit() }.orEmpty()
         val accountMarkerKey = accountMarker?.let { IranianBankDirectory.normalize(it) }.orEmpty()
         val explicitAccountLabel = accountMarker == null || accountMarkerKey.contains("حساب") || accountMarkerKey.contains("شبا")
@@ -115,7 +141,7 @@ object BankSmsSmartParser {
         val balanceMarker = template?.balanceMarker?.takeIf { it.isNotBlank() }
         val balance = if (balanceMarker != null) extractNumberAfterMarker(normalized, balanceMarker)
             else balancePattern.find(normalized)?.groupValues?.getOrNull(1)?.filter { it.isDigit() }?.toLongOrNull()
-        val date = parseDate(normalized, receivedAt)
+        val date = parseDate(bank.id, normalized, receivedAt)
         val type = when {
             compact.contains("کارمزد") -> "کارمزد"
             compact.contains("خرید") -> "خرید"
@@ -139,7 +165,8 @@ object BankSmsSmartParser {
             maskedCard = maskedCard,
             amount = amount,
             amountUnit = amountUnit,
-            currencyCode = template?.currencyCode?.takeIf { it.isNotBlank() } ?: "IRR",
+            currencyCode = template?.currencyCode?.takeIf { it.isNotBlank() }
+                ?: if (amountUnit == "UNKNOWN") "UNKNOWN" else "IRR",
             direction = direction,
             transactionType = type,
             balance = balance,
@@ -165,7 +192,44 @@ object BankSmsSmartParser {
             .find(body)?.groupValues?.getOrNull(1)?.trim()
     }
 
-    private fun parseDate(body: String, fallback: Long): Pair<Long, Boolean> {
+    private fun parseDate(bankId: String, body: String, fallback: Long): Pair<Long, Boolean> {
+        // Mellat compact timestamp: MMDD-HHMM (for example 0705-1030).
+        if (bankId == "mellat") {
+            val compact = Regex("""(?<![0-9])([0-1][0-9])([0-3][0-9])[-_ ]([0-2][0-9])([0-5][0-9])(?![0-9])""").find(body)
+            if (compact != null) {
+                val month = compact.groupValues[1].toInt()
+                val day = compact.groupValues[2].toInt()
+                val hour = compact.groupValues[3].toInt()
+                val minute = compact.groupValues[4].toInt()
+                val reference = java.util.Calendar.getInstance().apply { timeInMillis = fallback }
+                val jalaliYear = com.maliar.pro.utils.PersianCalendarHelper.gregorianToJalali(
+                    reference.get(java.util.Calendar.YEAR),
+                    reference.get(java.util.Calendar.MONTH) + 1,
+                    reference.get(java.util.Calendar.DAY_OF_MONTH)
+                ).first
+                val candidates = if (month !in 1..12 || hour !in 0..23 || minute !in 0..59) {
+                    emptyList()
+                } else {
+                    (jalaliYear - 1..jalaliYear + 1).mapNotNull { year ->
+                        val maxDay = when (month) { in 1..6 -> 31; in 7..11 -> 30; else -> 30 }
+                        if (day !in 1..maxDay) return@mapNotNull null
+                        runCatching {
+                            val (gy, gm, gd) = com.maliar.pro.utils.PersianCalendarHelper.jalaliToGregorian(year, month, day)
+                            if (com.maliar.pro.utils.PersianCalendarHelper.gregorianToJalali(gy, gm, gd) != Triple(year, month, day)) {
+                                return@runCatching null
+                            }
+                            java.util.Calendar.getInstance().apply {
+                                clear()
+                                isLenient = false
+                                set(gy, gm - 1, gd, hour, minute, 0)
+                            }.timeInMillis
+                        }.getOrNull()
+                    }
+                }
+                val match = candidates.minByOrNull { kotlin.math.abs(it - fallback) }
+                if (match != null) return match to true
+            }
+        }
         val explicit = Regex("""(?<![0-9])(14[0-9]{2})/([0-9]{1,2})/([0-9]{1,2})\s+([0-9]{1,2}):([0-9]{2})(?![0-9])""").find(body)
         if (explicit != null) {
             val year = explicit.groupValues[1].toInt()

@@ -21,6 +21,18 @@ class IranianBankDirectoryTest {
         assertNull(IranianBankDirectory.detect("بانک ملت و بانک تجارت"))
     }
 
+    @Test fun distinguishesLicensedInstitutionAndForeignBankCategories() {
+        assertEquals(IranianBankCategory.CREDIT_INSTITUTION, IranianBankDirectory.find("melal")?.category)
+        assertEquals(IranianBankCategory.FOREIGN_BANK, IranianBankDirectory.find("iran-europe")?.category)
+        assertEquals(IranianBankCategory.BANK, IranianBankDirectory.find("iran-venezuela")?.category)
+        assertEquals(IranianBankCategory.DIGITAL_BRAND, IranianBankDirectory.find("blubank")?.category)
+    }
+
+    @Test fun detectsIranVenezuelaAndMelalSeparately() {
+        assertEquals("iran-venezuela", IranianBankDirectory.detect("بانک مشترک ایران و ونزوئلا")?.id)
+        assertEquals("melal", IranianBankDirectory.detect("مؤسسه اعتباری ملل")?.id)
+    }
+
     @Test fun directoryHasStableUniqueIdentifiers() {
         val ids = IranianBankDirectory.banks.map { it.id }
         assertEquals(ids.size, ids.distinct().size)

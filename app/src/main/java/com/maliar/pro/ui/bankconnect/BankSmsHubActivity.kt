@@ -127,10 +127,39 @@ class BankSmsHubActivity : AppCompatActivity() {
         currentBank = bank
         currentResult = null
         page(bank.name, "نمونه پیامک را دستی وارد کنید یا از برنامه پیامک با گزینه اشتراک‌گذاری به این صفحه بفرستید.")
+        val categoryLabel = when (bank.category) {
+            com.maliar.pro.bankconnect.IranianBankCategory.BANK -> "بانک"
+            com.maliar.pro.bankconnect.IranianBankCategory.FOREIGN_BANK -> "بانک خارجی"
+            com.maliar.pro.bankconnect.IranianBankCategory.CREDIT_INSTITUTION -> "مؤسسه اعتباری"
+            com.maliar.pro.bankconnect.IranianBankCategory.DIGITAL_BRAND -> "برند بانکی"
+        }
+        addText("نوع نهاد: " + categoryLabel, 11f, false, dp(4))
+        val categoryLabel = when (bank.category) {
+            com.maliar.pro.bankconnect.IranianBankCategory.BANK -> "بانک"
+            com.maliar.pro.bankconnect.IranianBankCategory.FOREIGN_BANK -> "بانک خارجی"
+            com.maliar.pro.bankconnect.IranianBankCategory.CREDIT_INSTITUTION -> "مؤسسه اعتباری"
+            com.maliar.pro.bankconnect.IranianBankCategory.DIGITAL_BRAND -> "برند بانکی"
+        }
+        addText("نوع نهاد: " + categoryLabel, 11f, false, dp(4))
         if (bank.note.isNotBlank()) addText(bank.note, 12f, false, dp(6))
         bank.parentBankId?.let { parentId ->
             IranianBankDirectory.find(parentId)?.let { parent ->
                 addText("برند/خدمت وابسته به " + parent.name + "؛ صفحه و الگوی پیامک این بخش مستقل نگهداری می‌شود.", 11f, false, dp(4))
+            }
+        }
+        addText("الگوهای آماده", 15f, true, dp(10))
+        val builtInPresets = com.maliar.pro.bankconnect.BankSmsBuiltInPresets.forBank(bank.id)
+        if (builtInPresets.isEmpty()) {
+            addText("فعلاً موتور عمومی محافظه‌کارانه فعال است؛ قالب اختصاصی این بانک پس از آزمون نمونه‌های بیشتر افزوده می‌شود.", 12f, false)
+        } else {
+            builtInPresets.forEach { preset ->
+                val evidence = when (preset.evidence) {
+                    com.maliar.pro.bankconnect.BankSmsPresetEvidence.PREVIOUS_IMPORTER_TESTED -> "مبتنی بر قالب آزمایش‌شده قبلی؛ نیازمند تأیید مجدد"
+                    com.maliar.pro.bankconnect.BankSmsPresetEvidence.SYNTHETIC_ONLY -> "قالب اولیه؛ نیازمند تأیید"
+                    com.maliar.pro.bankconnect.BankSmsPresetEvidence.GENERIC_FALLBACK -> "عمومی"
+                }
+                addText(preset.title + " — " + evidence, 12f, true, dp(4))
+                addText(preset.description, 11f, false, dp(2))
             }
         }
         addText("الگوهای شخصی", 15f, true, dp(12))
