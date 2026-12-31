@@ -191,6 +191,7 @@ class BankSmsImportActivity : AppCompatActivity() {
                     Toast.makeText(this@BankSmsImportActivity, "ابتدا متن پیامک را جای‌گذاری کنید.", Toast.LENGTH_SHORT).show()
                 } else {
                     processMessage("", body)
+                    content.post { (content.parent as? ScrollView)?.fullScroll(View.FOCUS_DOWN) }
                 }
             }
         })
@@ -290,6 +291,7 @@ class BankSmsImportActivity : AppCompatActivity() {
         status.text = "پیام انتخاب‌شده فقط روی همین گوشی بررسی می‌شود..."
         dynamicContent.removeAllViews()
         lifecycleScope.launch {
+            try {
             accounts = withContext(Dispatchers.IO) {
                 runCatching { FinancialStatusManager(applicationContext).getAllAssetsList() }
                     .getOrDefault(emptyList())
@@ -332,6 +334,15 @@ class BankSmsImportActivity : AppCompatActivity() {
                 showCandidate(parsed, importedByPreviousInboxVersion || persistedImported || legacySharedImported)
             } else {
                 showTrainingForm()
+            }
+            } catch (_: Exception) {
+                dynamicContent.removeAllViews()
+                status.text = "تحلیل پیام انجام نشد؛ هنگام بررسی پیام خطایی رخ داد."
+                dynamicContent.addView(TextView(this@BankSmsImportActivity).apply {
+                    text = "نتیجه تحلیل پیام کپی‌شده\nنمایش نتیجه با خطا روبه‌رو شد. لطفاً پیام را دوباره بررسی کنید."
+                    textSize = 14f
+                    setPadding(0, dp(12), 0, dp(12))
+                })
             }
         }
     }
@@ -606,7 +617,13 @@ class BankSmsImportActivity : AppCompatActivity() {
     private fun showTrainingForm() {
         dynamicContent.removeAllViews()
         candidateControls = null
-        status.text = "این قالب پیامک هنوز شناخته نشده است. می‌توانید همین نمونه را دستی معرفی کنید؛ متن کامل پیامک ذخیره نمی‌شود."
+        status.text = "نتیجه تحلیل: قالب پیامک هنوز شناخته نشده است. می‌توانید همین نمونه را دستی معرفی کنید؛ متن کامل پیامک ذخیره نمی‌شود."
+        dynamicContent.addView(TextView(this).apply {
+            text = "نتیجه تحلیل پیام: قالب بانکی شناخته نشد"
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(4), 0, dp(8))
+        })
 
         val card = MaterialCardView(this).apply {
             radius = dp(14).toFloat()
@@ -796,7 +813,13 @@ class BankSmsImportActivity : AppCompatActivity() {
 
     private fun showCandidate(item: ParsedBankSms, importedByPreviousInboxVersion: Boolean = false) {
         dynamicContent.removeAllViews()
-        status.text = "پیام شناسایی شد. حساب مقصد و گزینه‌های موردنظر را بررسی و سپس ثبت را تأیید کنید."
+        status.text = "پیام شناسایی شد. نتیجه تحلیل در ادامه نمایش داده شده است؛ حساب مقصد و گزینه‌ها را بررسی کنید."
+        dynamicContent.addView(TextView(this).apply {
+            text = "نتیجه تحلیل پیام"
+            textSize = 17f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(4), 0, dp(8))
+        })
 
         val preferences = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
         val processed = preferences.getStringSet(PROCESSED_SHARED_HASHES_KEY, emptySet()).orEmpty()
