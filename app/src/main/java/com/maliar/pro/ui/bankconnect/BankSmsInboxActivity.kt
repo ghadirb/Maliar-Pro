@@ -622,7 +622,6 @@ class BankSmsInboxActivity : AppCompatActivity() {
                             }
                             val amountToman = amountToToman(item.amount, item.amountUnit)
                             val previousSync = db.bankSmsImportDao().getAccountSyncState(asset.id)
-                            val mayAdjustBalance = previousSync != null && item.timestamp > previousSync.lastBalanceTimestamp
                             val messageBalance = item.balance?.let { amountToToman(it, item.amountUnit) }
                             val description = "تراکنش بانکی " + item.bankName + " (ثبت از پیامک تأییدشده)"
                             if (item.direction == "INCOME") {
