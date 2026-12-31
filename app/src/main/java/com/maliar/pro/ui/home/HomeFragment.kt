@@ -540,12 +540,48 @@ class HomeFragment : Fragment() {
                 runCatching { FinancialStatusManager(requireContext()).getAllAssetsList() }.getOrDefault(emptyList())
             }
             val accountById = currentAssets.associateBy { it.id }
-            target.removeAllViews()
-            target.visibility = if (connections.isEmpty()) View.GONE else View.VISIBLE
+            val rows = mutableListOf<Triple<String, Long, String>>()
+
+            // New independent directory links (schema 33).
             connections.forEach { connection ->
+                val accountName = accountById[connection.assetId]?.title ?: "حساب حذف‌شده"
+                rows += Triple(
+                    connection.bankName + "  " + connection.maskedAccount + "  ←  " + accountName,
+                    connection.assetId,
+                    "new"
+                )
+            }
+
+            // Existing links created by the original, user-tested SMS importer are stored
+            // in SharedPreferences. Continue to display them; do not migrate or rewrite them.
+            val legacyPrefs = requireContext().getSharedPreferences("bank_sms_import", android.content.Context.MODE_PRIVATE)
+            val legacyMappings = legacyPrefs.all.mapNotNull { (key, value) ->
+                if (!key.startsWith("linked_account_")) return@mapNotNull null
+                val accountId = value as? Long ?: return@mapNotNull null
+                val asset = accountById[accountId] ?: return@mapNotNull null
+                val identity = key.removePrefix("linked_account_")
+                val identityDigits = identity.substringAfterLast('_').filter { it.isDigit() }
+                val masked = if (identityDigits.length >= 4) "••••" + identityDigits.takeLast(4) else "شناسه ثبت‌شده"
+                val bank = com.maliar.pro.bankconnect.IranianBankDirectory.detect(identity)?.name
+                    ?: "بانک شناسایی‌نشده"
+                val enabled = legacyPrefs.getBoolean("auto_apply_linked_account_" + accountId, false)
+                Triple(
+                    bank + "  " + masked + "  ←  " + asset.title +
+                        if (enabled) "  (ثبت گروهی فعال)" else "  (اتصال ذخیره‌شده)",
+                    accountId,
+                    "legacy"
+                )
+            }
+            val distinctRows = rows.distinctBy { it.first + "|" + it.second }
+            val legacyRows = legacyMappings.filterNot { legacy ->
+                distinctRows.any { current -> current.second == legacy.second && current.first.contains(legacy.first.substringBefore("  ←")) }
+            }
+            val allRows = distinctRows + legacyRows
+            target.removeAllViews()
+            target.visibility = if (allRows.isEmpty()) View.GONE else View.VISIBLE
+            allRows.forEach { item ->
                 target.addView(TextView(requireContext()).apply {
-                    text = "🏦 " + connection.bankName + "  " + connection.maskedAccount +
-                        "  ←  " + (accountById[connection.assetId]?.title ?: "حساب حذف‌شده")
+                    text = "🏦 " + item.first
                     textSize = 12f
                     setTextColor(requireContext().getColor(R.color.text_secondary))
                     setPadding(0, (4 * resources.displayMetrics.density).toInt(), 0, 0)
