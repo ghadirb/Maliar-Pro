@@ -76,6 +76,7 @@ class BankSmsInboxActivity : AppCompatActivity() {
     private val candidateControls = mutableListOf<CandidateControl>()
     private var allowInboxScanCheck: CheckBox? = null
     private var baseContentChildCount: Int = 0
+    private var hasMorePendingRows: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -161,7 +162,17 @@ class BankSmsInboxActivity : AppCompatActivity() {
         addText("حساب: " + asset.title + "  |  شناسه: " + link.maskedAccount, 14f, true, dp(10))
         addText("موجودی فعلی: " + toman(asset.value), 13f, false, dp(4))
         addConsentControl()
-        addButton("بررسی پیامک‌های جدید همین حساب") { requestAndScan() }
+        val automaticPreferenceKey = AUTO_IMPORT_CONNECTION_PREFIX + link.id
+        content.addView(CheckBox(this).apply {
+            text = "ثبت خودکار پیامک‌های معتبر این حساب در هر بار زدن دکمه بررسی (بدون نمایش فهرست؛ اسکن پس‌زمینه انجام نمی‌شود)"
+            textSize = 12f
+            isChecked = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(automaticPreferenceKey, false)
+            setOnCheckedChangeListener { _, checked ->
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                    .putBoolean(automaticPreferenceKey, checked).apply()
+            }
+        })
+        addButton("بررسی پیامک‌های ثبت‌نشده همین حساب") { requestAndScan() }
         addButton("بازگشت به مدیریت بانک‌ها") {
             startActivity(Intent(this, BankSmsHubActivity::class.java).putExtra(EXTRA_OPEN_BANK_ID, selected.id))
             finish()
@@ -353,12 +364,14 @@ class BankSmsInboxActivity : AppCompatActivity() {
     }
 
     private fun showSyncResults(rows: List<ParsedCandidate>, db: AppDatabase) {
+        val link = connection ?: return
         val asset = connectedAsset ?: return
         if (content.childCount > baseContentChildCount) {
             content.removeViews(baseContentChildCount, content.childCount - baseContentChildCount)
         }
         if (rows.isEmpty()) {
-            status.text = "برای " + asset.title + " پیامک جدید و قابل‌اعتماد پیدا نشد. پیامک‌های مبهم یا متعلق به حساب‌های دیگر ثبت نشدند."
+            hasMorePendingRows = false
+            status.text = "برای " + asset.title + " پیامک ثبت‌نشده و قابل‌اعتماد پیدا نشد. پیامک‌های مبهم یا متعلق به حساب‌های دیگر ثبت نشدند."
             return
         }
         // Database checks are done asynchronously before rendering the candidate controls.
@@ -397,7 +410,10 @@ class BankSmsInboxActivity : AppCompatActivity() {
             }
             val pendingRows = rows.filterNot { states[it] == true }
             val importedBefore = rows.size - pendingRows.size
-            status.text = "پیامک‌های جدید برای بررسی: " + pendingRows.size +
+            val automaticMode = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(AUTO_IMPORT_CONNECTION_PREFIX + link.id, false)
+            hasMorePendingRows = pendingRows.size > MAX_SYNC_PREVIEW
+            status.text = "پیامک‌های ثبت‌نشده: " + pendingRows.size +
                 " | قبلاً ثبت‌شده: " + importedBefore
             if (pendingRows.isEmpty()) {
                 addText("همه پیامک‌های قابل‌شناسایی قبلاً ثبت شده‌اند.", 12f, false, dp(8))
@@ -413,12 +429,17 @@ class BankSmsInboxActivity : AppCompatActivity() {
                     isChecked = true
                 }
                 candidateControls.add(CandidateControl(candidate, checkbox))
-                content.addView(checkbox)
+                if (!automaticMode) content.addView(checkbox)
+            }
+            if (automaticMode) {
+                status.text = "ثبت خودکار پیامک‌های معتبر این حساب در حال انجام است..."
+                confirmSync()
+                return@launch
             }
             addText("انتقال بین حساب‌های خودتان به‌عنوان درآمد یا هزینه ثبت نمی‌شود. مانده فقط از پیامک دارای مانده معتبر و تاریخ قابل اتکا به‌روزرسانی می‌شود.", 11f, false, dp(8))
             addButton("ثبت پیامک‌های انتخاب‌شده و همگام‌سازی موجودی") { confirmSync() }
-            if (pendingRows.size > MAX_SYNC_PREVIEW) {
-                addText("برای مدیریت امن، در هر نوبت حداکثر " + MAX_SYNC_PREVIEW + " پیامک ثبت می‌شود. پس از ثبت این گروه، دوباره بررسی کنید تا پیامک‌های بعدی نمایش داده شوند.", 11f, false, dp(8))
+            if (hasMorePendingRows) {
+                addText("برای مدیریت امن، در هر نوبت حداکثر " + MAX_SYNC_PREVIEW + " پیامک ثبت می‌شود. پس از ثبت این گروه، دوباره بررسی کنید تا پیامک‌های بعدی پردازش شوند.", 11f, false, dp(8))
             }
         }
     }
@@ -661,6 +682,7 @@ class BankSmsInboxActivity : AppCompatActivity() {
                 status.text = "گزارش همگام‌سازی " + asset.title + ":\nثبت‌شده: " + imported +
                     "\nتکراری: " + duplicates + "\nنیازمند بررسی/ردشده: " + skipped +
                     "\nبه‌روزرسانی مانده معتبر: " + balanceUpdates +
+                    (if (hasMorePendingRows) "\nبرای پردازش پیامک‌های بعدی، دوباره دکمه بررسی را بزنید." else "") +
                     "\nهیچ پیامکی به سرور ارسال یا به‌صورت خام ذخیره نشد."
                 candidateControls.forEach { it.checkbox.isEnabled = false }
             } catch (_: Exception) {
@@ -779,6 +801,7 @@ class BankSmsInboxActivity : AppCompatActivity() {
         private const val EXTRA_OPEN_BANK_ID = "com.maliar.pro.extra.OPEN_BANK_ID"
         private const val PREFS_NAME = "bank_sms_import"
         private const val ALLOW_INBOX_SCAN_KEY = "allow_user_initiated_inbox_scan"
+        private const val AUTO_IMPORT_CONNECTION_PREFIX = "auto_import_sms_connection_"
         private const val SMS_PERMISSION_REQUEST = 7611
         private const val MAX_INBOX_SCAN = 5000
         private const val MAX_SMS_BODY_LENGTH = 5000
