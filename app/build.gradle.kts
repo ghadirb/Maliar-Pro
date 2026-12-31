@@ -50,8 +50,8 @@ android {
         applicationId = "com.maliar.pro"
         minSdk = 24
         targetSdk = 34
-        versionCode = 42
-        versionName = "2.5.16"
+        versionCode = 55
+        versionName = "2.5.29" // Dedicated bank SMS section and imported-message history
         buildConfigField("String", "AI_BACKEND_URL", buildConfigString(aiBackendUrl))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -108,19 +108,26 @@ class FinancialStatusManager(context: Context) {
     }
 
     /**
+     * Replaces a bank account's stored balance with an exact balance explicitly
+     * confirmed by the user from a bank SMS. This is intentionally not a delta:
+     * imported historical transactions may already have adjusted the ledger balance.
+     */
+    suspend fun setBankAccountBalanceFromSms(assetId: Long, balanceToman: Double): Boolean {
+        if (!balanceToman.isFinite() || balanceToman < 0.0) return false
+        val asset = financialDao.getAssetById(assetId) ?: return false
+        if (asset.type != AssetType.BANK_ACCOUNT) return false
+        financialDao.updateAsset(
+            asset.copy(value = balanceToman, updatedAt = System.currentTimeMillis())
+        )
+        com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(appContext)
+        return true
+    }
+
+    /**
      * Adjusts one account's stored balance by [delta] (positive to add, negative to
-     * subtract) - the single mechanism that keeps "حساب‌های من"/"کل دارایی‌ها" showing
-     * the real, current amount as income/expense/installment/debt transactions linked to
-     * an account are added, edited, or deleted, instead of Asset.value only ever being a
-     * number the person typed in by hand. Every caller (AccountingManager for income/
-     * expense, and anywhere else a transaction can be linked to an account) goes through
-     * this one function so the reverse-then-reapply arithmetic an edit needs is never
-     * duplicated or done inconsistently between call sites.
-     *
-     * No-ops silently (never throws) when [accountId] is null (an unlinked transaction -
-     * the pre-existing, still fully-supported behavior) or the account no longer exists
-     * (e.g. deleted after a transaction referenced it) - a missing account must never
-     * block saving the transaction that triggered this call.
+     * subtract). The reverse-then-reapply arithmetic for edits must stay centralized
+     * here so linked income and expense transactions do not update balances differently.
+     * A null or deleted account is intentionally a no-op.
      */
     suspend fun adjustAssetBalance(accountId: Long?, delta: Double) {
         if (accountId == null || delta == 0.0) return

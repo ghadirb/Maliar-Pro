@@ -153,11 +153,18 @@ class AccountingManager(val context: Context) {
         accountingDao.assignUnlinkedExpensesToAccount(accountId)
     }
     
-    suspend fun addExpense(expense: Expense): Long {
-        val linkedAccountId = expense.accountId ?: database.financialStatusDao()
-            .getAssetsByPurposeList(AccountPurpose.DAILY_SPENDING)
-            .firstOrNull()
-            ?.id
+    suspend fun addExpense(
+        expense: Expense,
+        useDefaultAccount: Boolean = true
+    ): Long {
+        val linkedAccountId = expense.accountId ?: if (useDefaultAccount) {
+            database.financialStatusDao()
+                .getAssetsByPurposeList(AccountPurpose.DAILY_SPENDING)
+                .firstOrNull()
+                ?.id
+        } else {
+            null
+        }
         val toSave = expense.copy(accountId = linkedAccountId)
         val id = accountingDao.insertExpense(toSave)
         financialStatusManager.adjustAssetBalance(linkedAccountId, -toSave.amount)

@@ -66,6 +66,25 @@
         android:theme="@style/Theme.MaliarPro"
         tools:targetApi="31">
 
+        <!-- Receives only text that the user explicitly shares from their messaging app.
+             No SMS inbox permission is declared or requested. -->
+        <activity
+            android:name=".ui.sms.BankSmsImportActivity"
+            android:exported="true"
+            android:label="ورود پیامک بانکی"
+            android:theme="@style/Theme.MaliarPro">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

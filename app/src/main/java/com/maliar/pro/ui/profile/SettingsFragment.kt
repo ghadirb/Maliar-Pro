@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.fragment.findNavController
 import com.maliar.pro.R
 import com.maliar.pro.databinding.FragmentSettingsBinding
+import com.maliar.pro.ui.sms.BankSmsImportActivity
 import com.maliar.pro.utils.AutoBackupWorker
 import com.maliar.pro.utils.BackupManager
 import com.maliar.pro.utils.FinancialInsightWorker
@@ -44,6 +45,8 @@ class SettingsFragment : Fragment() {
     private val restoreLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) confirmAndRestore(uri)
     }
+
+    private var renderingBankSmsSwitch = false
 
     /** Result callback for [deviceCredentialLauncher]; see MainActivity's identical field
      *  for why this legacy KeyguardManager path exists alongside the BiometricManager one. */
@@ -72,6 +75,7 @@ class SettingsFragment : Fragment() {
         setupBackupSettings()
         setupBiometricLock()
         setupMarketRates()
+        setupBankSmsSettings()
 
         binding.supportCard.setOnClickListener {
             findNavController().navigate(R.id.action_profileFragment_to_supportFragment)
@@ -249,6 +253,65 @@ class SettingsFragment : Fragment() {
         // Coming back from SubscriptionActivity after a payment - reflect the new status
         // right away instead of showing the stale one from before the person left.
         renderSubscriptionStatus()
+        if (this::binding.isInitialized) renderBankSmsSettings()
+    }
+
+    private fun setupBankSmsSettings() {
+        renderBankSmsSettings()
+        binding.bankSmsPermissionSwitch.setOnCheckedChangeListener { _, enabled ->
+            if (renderingBankSmsSwitch) return@setOnCheckedChangeListener
+            requireContext().getSharedPreferences("bank_sms_import", Context.MODE_PRIVATE)
+                .edit().putBoolean("enabled", enabled).apply()
+            renderBankSmsSettings()
+            Toast.makeText(
+                requireContext(),
+                if (enabled) "ورود پیامک فعال شد؛ Share بدون مجوز و اسکن صندوق فقط با اجازه و فرمان جداگانه شما انجام می‌شود."
+                else "ورود دستی پیامک غیرفعال شد.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
+        binding.bankSmsPermissionSettingsButton.setOnClickListener {
+            AlertDialog.Builder(requireContext())
+                .setTitle("حریم خصوصی پیامک بانکی")
+                .setMessage(
+                    "دو روش وجود دارد: روش Share بدون مجوز پیامک، که در آن فقط پیام‌هایی دریافت می‌شوند که خودتان انتخاب و ارسال می‌کنید؛ و اسکن دستی صندوق پیامک که فقط در نسخه مایکت، پس از روشن‌کردن اجازه اسکن، زدن دکمه اسکن و تأیید مجوز READ_SMS اجرا می‌شود. با بازشدن برنامه یا در پس‌زمینه هیچ اسکن خودکاری انجام نمی‌شود. پیامک‌های ناشناخته را می‌توانید با تعیین فرستنده، مبلغ و عبارت ثابت آموزش دهید. متن خام پیامک به سرور ارسال یا در حافظه دائمی ذخیره نمی‌شود."
+                )
+                .setPositiveButton("متوجه شدم", null)
+                .show()
+        }
+
+        binding.bankSmsImportButton.setOnClickListener {
+            val enabled = requireContext()
+                .getSharedPreferences("bank_sms_import", Context.MODE_PRIVATE)
+                .getBoolean("enabled", false)
+            if (!enabled) {
+                Toast.makeText(
+                    requireContext(),
+                    "ابتدا ورود دستی پیامک بانکی را در تنظیمات فعال کنید.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
+            startActivity(Intent(requireContext(), BankSmsImportActivity::class.java))
+        }
+    }
+
+    private fun renderBankSmsSettings() {
+        if (!isAdded || !this::binding.isInitialized) return
+        val context = requireContext()
+        val smsPrefs = context.getSharedPreferences("bank_sms_import", Context.MODE_PRIVATE)
+        val enabled = smsPrefs.getBoolean("enabled", false)
+
+        renderingBankSmsSwitch = true
+        binding.bankSmsPermissionSwitch.isChecked = enabled
+        renderingBankSmsSwitch = false
+        binding.bankSmsPermissionStatus.text = if (enabled) {
+            "فعال است؛ Share بدون مجوز کار می‌کند. اسکن صندوق فقط در نسخه مایکت و پس از اجازه و زدن دکمه اسکن انجام می‌شود."
+        } else {
+            "غیرفعال است؛ برای استفاده از روش Share یا اسکن دستی، کلید بالا را روشن کنید."
+        }
+        binding.bankSmsImportButton.isEnabled = enabled
     }
 
     private fun setupSubscriptionSetting() {
