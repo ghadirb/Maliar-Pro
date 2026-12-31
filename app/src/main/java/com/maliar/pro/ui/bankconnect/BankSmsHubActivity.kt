@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.room.withTransaction
 import com.maliar.pro.R
 import com.maliar.pro.bankconnect.BankSmsSmartParser
+import com.maliar.pro.bankconnect.BankSmsTemplateCatalogRepository
 import com.maliar.pro.bankconnect.IranianBank
 import com.maliar.pro.bankconnect.IranianBankDirectory
 import com.maliar.pro.bankconnect.SmartBankSmsResult
@@ -134,13 +135,6 @@ class BankSmsHubActivity : AppCompatActivity() {
             com.maliar.pro.bankconnect.IranianBankCategory.DIGITAL_BRAND -> "برند بانکی"
         }
         addText("نوع نهاد: " + categoryLabel, 11f, false, dp(4))
-        val categoryLabel = when (bank.category) {
-            com.maliar.pro.bankconnect.IranianBankCategory.BANK -> "بانک"
-            com.maliar.pro.bankconnect.IranianBankCategory.FOREIGN_BANK -> "بانک خارجی"
-            com.maliar.pro.bankconnect.IranianBankCategory.CREDIT_INSTITUTION -> "مؤسسه اعتباری"
-            com.maliar.pro.bankconnect.IranianBankCategory.DIGITAL_BRAND -> "برند بانکی"
-        }
-        addText("نوع نهاد: " + categoryLabel, 11f, false, dp(4))
         if (bank.note.isNotBlank()) addText(bank.note, 12f, false, dp(6))
         bank.parentBankId?.let { parentId ->
             IranianBankDirectory.find(parentId)?.let { parent ->
@@ -148,6 +142,13 @@ class BankSmsHubActivity : AppCompatActivity() {
             }
         }
         addText("الگوهای آماده", 15f, true, dp(10))
+        addButton("بررسی به‌روزرسانی الگوهای آماده") { refreshRemoteCatalog(bank) }
+        val cachedRemoteTemplates = BankSmsTemplateCatalogRepository.getTemplates(this, bank.id)
+        if (cachedRemoteTemplates.isNotEmpty()) {
+            cachedRemoteTemplates.forEach { remote ->
+                addText(remote.label + " — الگوی آماده نسخه " + BankSmsTemplateCatalogRepository.cachedVersion(this), 12f, true, dp(3))
+            }
+        }
         val builtInPresets = com.maliar.pro.bankconnect.BankSmsBuiltInPresets.forBank(bank.id)
         if (builtInPresets.isEmpty()) {
             addText("فعلاً موتور عمومی محافظه‌کارانه فعال است؛ قالب اختصاصی این بانک پس از آزمون نمونه‌های بیشتر افزوده می‌شود.", 12f, false)
@@ -170,6 +171,9 @@ class BankSmsHubActivity : AppCompatActivity() {
             if (templates.isEmpty()) addText("هنوز الگوی شخصی ثبت نشده است.", 12f, false)
             templates.forEach { template ->
                 addText(template.label + " | فرستنده: " + template.senderKey + " | واحد: " + template.amountUnit, 12f, false, dp(4))
+                addButton("ویرایش این الگو") {
+                    editTemplate(bank, template.senderKey, "", null, template)
+                }
                 addButton("حذف این الگو") {
                     AlertDialog.Builder(this@BankSmsHubActivity)
                         .setMessage("فقط الگو حذف می‌شود؛ پیامک‌ها و تراکنش‌های قبلی تغییر نمی‌کنند.")
@@ -223,9 +227,11 @@ class BankSmsHubActivity : AppCompatActivity() {
         }
         val sender = senderField?.text?.toString()?.trim().orEmpty()
         lifecycleScope.launch {
-            val templates = withContext(Dispatchers.IO) {
+            val personalTemplates = withContext(Dispatchers.IO) {
                 AppDatabase.getDatabase(applicationContext).bankDirectoryDao().getTemplatesForBank(bank.id)
             }
+            val remoteTemplates = BankSmsTemplateCatalogRepository.getTemplates(applicationContext, bank.id)
+            val templates = personalTemplates + remoteTemplates
             val result = BankSmsSmartParser.parse(bank, sender, body, System.currentTimeMillis(), templates)
             if (result == null) {
                 currentResult = null
@@ -381,21 +387,30 @@ class BankSmsHubActivity : AppCompatActivity() {
             }.show()
     }
 
-    private fun editTemplate(bank: IranianBank, sender: String, sample: String, parsed: SmartBankSmsResult?) {
-        val senderEdit = dialogInput("شناسه دقیق فرستنده", sender)
-        val amountEdit = dialogInput("عبارت ثابت پیش از مبلغ", when {
-            sample.contains("مبلغ") -> "مبلغ"
-            sample.contains("برداشت") -> "برداشت"
-            sample.contains("واریز") -> "واریز"
-            else -> "مبلغ"
-        })
-        val balanceEdit = dialogInput("عبارت پیش از مانده (اختیاری)", if (sample.contains("مانده")) "مانده" else "")
-        val accountEdit = dialogInput("عبارت پیش از شناسه حساب", "حساب")
-        val incomeEdit = dialogInput("نشانه‌های واریز با | جدا شوند", "واریز|دریافت|بستانکار")
-        val expenseEdit = dialogInput("نشانه‌های برداشت با | جدا شوند", "برداشت|خرید|پرداخت|کارمزد|کسر")
+    private fun editTemplate(
+        bank: IranianBank,
+        sender: String,
+        sample: String,
+        parsed: SmartBankSmsResult?,
+        existing: BankSmsPersonalTemplate? = null
+    ) {
+        val senderEdit = dialogInput("شناسه دقیق فرستنده", existing?.senderKey ?: sender)
+        val amountEdit = dialogInput(
+            "عبارت ثابت پیش از مبلغ",
+            existing?.amountMarker ?: when {
+                sample.contains("مبلغ") -> "مبلغ"
+                sample.contains("برداشت") -> "برداشت"
+                sample.contains("واریز") -> "واریز"
+                else -> "مبلغ"
+            }
+        )
+        val balanceEdit = dialogInput("عبارت پیش از مانده (اختیاری)", existing?.balanceMarker ?: if (sample.contains("مانده")) "مانده" else "")
+        val accountEdit = dialogInput("عبارت پیش از شناسه حساب", existing?.accountMarker ?: "حساب")
+        val incomeEdit = dialogInput("نشانه‌های واریز با | جدا شوند", existing?.incomingMarkers ?: "واریز|دریافت|بستانکار")
+        val expenseEdit = dialogInput("نشانه‌های برداشت با | جدا شوند", existing?.outgoingMarkers ?: "برداشت|خرید|پرداخت|کارمزد|کسر")
         val unit = Spinner(this).apply {
             adapter = ArrayAdapter(this@BankSmsHubActivity, android.R.layout.simple_spinner_dropdown_item, listOf("نامشخص", "ریال", "تومان"))
-            setSelection(when (parsed?.amountUnit) { "RIAL" -> 1; "TOMAN" -> 2; else -> 0 })
+            setSelection(when (existing?.amountUnit ?: parsed?.amountUnit) { "RIAL" -> 1; "TOMAN" -> 2; else -> 0 })
         }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -404,34 +419,58 @@ class BankSmsHubActivity : AppCompatActivity() {
             addView(senderEdit); addView(amountEdit); addView(balanceEdit); addView(accountEdit)
             addView(incomeEdit); addView(expenseEdit); addView(unit)
         }
-        AlertDialog.Builder(this).setTitle("تعریف الگوی شخصی").setView(panel)
+        AlertDialog.Builder(this).setTitle(if (existing == null) "تعریف الگوی شخصی" else "ویرایش الگوی شخصی")
+            .setView(panel)
             .setNegativeButton("انصراف", null)
-            .setPositiveButton("بررسی و ذخیره") { _, _ ->
+            .setPositiveButton(if (existing == null) "بررسی و ذخیره" else "ذخیره تغییرات") { _, _ ->
                 val senderKey = IranianBankDirectory.normalize(senderEdit.text.toString())
                 val marker = amountEdit.text.toString().trim()
-                val extracted = BankSmsSmartParser.extractNumberAfterMarker(sample, marker)
-                if (senderKey.isBlank() || marker.isBlank() || extracted == null || (parsed != null && extracted != parsed.amount)) {
-                    Toast.makeText(this, "عبارت انتخابی مبلغ نمونه را دقیق استخراج نمی‌کند؛ الگو ذخیره نشد.", Toast.LENGTH_LONG).show()
+                val extracted = if (existing == null) BankSmsSmartParser.extractNumberAfterMarker(sample, marker) else null
+                if (senderKey.isBlank() || marker.isBlank() || marker.length > 80 ||
+                    (existing == null && (extracted == null || (parsed != null && extracted != parsed.amount)))) {
+                    Toast.makeText(this, "فرستنده یا عبارت مبلغ معتبر نیست؛ الگو ذخیره نشد.", Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
                 val amountUnit = when (unit.selectedItemPosition) { 1 -> "RIAL"; 2 -> "TOMAN"; else -> "UNKNOWN" }
                 val template = BankSmsPersonalTemplate(
-                    id = UUID.randomUUID().toString(),
+                    id = existing?.id ?: UUID.randomUUID().toString(),
                     bankId = bank.id, bankName = bank.name,
-                    label = "الگوی شخصی " + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()),
-                    senderKey = senderKey, amountMarker = marker.take(80),
+                    label = existing?.label ?: "الگوی شخصی " + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()),
+                    senderKey = senderKey, amountMarker = marker,
                     balanceMarker = balanceEdit.text.toString().trim().take(80),
                     accountMarker = accountEdit.text.toString().trim().take(80),
                     incomingMarkers = incomeEdit.text.toString().trim().take(300),
                     outgoingMarkers = expenseEdit.text.toString().trim().take(300),
-                    amountUnit = amountUnit, currencyCode = "IRR"
+                    amountUnit = amountUnit,
+                    currencyCode = if (amountUnit == "UNKNOWN") "UNKNOWN" else "IRR",
+                    createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
                 )
                 lifecycleScope.launch {
-                    withContext(Dispatchers.IO) { AppDatabase.getDatabase(applicationContext).bankDirectoryDao().saveTemplate(template) }
-                    Toast.makeText(this@BankSmsHubActivity, "الگوی شخصی ذخیره شد؛ متن نمونه نگهداری نشده است.", Toast.LENGTH_LONG).show()
+                    withContext(Dispatchers.IO) {
+                        AppDatabase.getDatabase(applicationContext).bankDirectoryDao().saveTemplate(template)
+                    }
+                    Toast.makeText(
+                        this@BankSmsHubActivity,
+                        if (existing == null) "الگوی شخصی ذخیره شد؛ متن نمونه نگهداری نشده است." else "الگوی شخصی ویرایش شد.",
+                        Toast.LENGTH_LONG
+                    ).show()
                     showBank(bank)
                 }
             }.show()
+    }
+
+    private fun refreshRemoteCatalog(bank: IranianBank) {
+        Toast.makeText(this, "در حال بررسی فهرست الگوهای آماده؛ هیچ پیامکی ارسال نمی‌شود.", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            try {
+                val count = BankSmsTemplateCatalogRepository.refresh(applicationContext)
+                Toast.makeText(this@BankSmsHubActivity, "فهرست به‌روزرسانی شد؛ تعداد الگوهای معتبر: " + count, Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {
+                Toast.makeText(this@BankSmsHubActivity, "به‌روزرسانی انجام نشد؛ الگوهای ذخیره‌شده و شخصی بدون تغییر باقی ماندند.", Toast.LENGTH_LONG).show()
+            }
+            showBank(bank)
+        }
     }
 
     private fun replaceAccount(connection: BankSmsAccountConnection) {

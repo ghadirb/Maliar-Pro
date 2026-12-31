@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": 2,
+  "catalogVersion": 3,
   "updatedAt": "2026-12-31",
   "privacy": {
     "smsUpload": false,
@@ -278,6 +278,37 @@
       "currentBankId": "melli"
     }
   ],
-  "templates": [],
+  "templates": [
+    {
+      "id": "mellat-base-v1",
+      "bankId": "mellat",
+      "bankName": "بانک ملت",
+      "label": "ملت — حساب، جهت تراکنش و مانده",
+      "senderKey": "bankmellat",
+      "amountMarker": "",
+      "balanceMarker": "مانده",
+      "accountMarker": "حساب",
+      "incomingMarkers": "واریز|دریافت|وصول|بستانکار|به حساب شما نشست",
+      "outgoingMarkers": "برداشت|خرید|پرداخت|کارمزد|کسر|بدهکار|از حساب شما",
+      "amountUnit": "RIAL",
+      "currencyCode": "IRR",
+      "enabled": true
+    },
+    {
+      "id": "vipaad-base-v1",
+      "bankId": "vipaad",
+      "bankName": "ویپاد",
+      "label": "ویپاد — شناسه ساختاری، مبلغ امضادار و مانده",
+      "senderKey": "5000114",
+      "amountMarker": "",
+      "balanceMarker": "مانده",
+      "accountMarker": "",
+      "incomingMarkers": "واریز|دریافت|بستانکار",
+      "outgoingMarkers": "برداشت|خرید|پرداخت|بدهکار",
+      "amountUnit": "RIAL",
+      "currencyCode": "IRR",
+      "enabled": true
+    }
+  ],
   "sourceNote": "این فهرست برای انتخاب بانک و تطبیق پیامک است و به‌تنهایی گواهی مجوز فعالیت بانکی نیست. الگوهای تراکنش تا زمان آزمون با نمونه‌های بی‌نام و ساختگی، تأییدشده تلقی نمی‌شوند."
 }
