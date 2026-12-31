@@ -636,7 +636,34 @@ class BankSmsImportActivity : AppCompatActivity() {
                         text = "ثبت گروهی تراکنش‌های این حساب: " + asset.title
                         isChecked = prefs.getBoolean(AUTO_LINKED_ACCOUNT_PREFIX + id, false)
                         setOnCheckedChangeListener { _, checked ->
-                            prefs.edit().putBoolean(AUTO_LINKED_ACCOUNT_PREFIX + id, checked).apply()
+                            if (!checked) {
+                                prefs.edit().putBoolean(AUTO_LINKED_ACCOUNT_PREFIX + id, false).apply()
+                            } else if (!prefs.getBoolean(AUTO_LINKED_ACCOUNT_INITIALIZED_PREFIX + id, false)) {
+                                isChecked = false
+                                AlertDialog.Builder(this@BankSmsImportActivity)
+                                    .setTitle("شروع ثبت گروهی " + asset.title)
+                                    .setMessage("برای اولین بار، پیامک‌های قبلی هم بررسی شوند یا فقط پیامک‌هایی که از این لحظه به بعد می‌رسند؟")
+                                    .setPositiveButton("فقط پیامک‌های جدید") { _, _ ->
+                                        prefs.edit()
+                                            .putBoolean(AUTO_LINKED_ACCOUNT_PREFIX + id, true)
+                                            .putBoolean(AUTO_LINKED_ACCOUNT_INITIALIZED_PREFIX + id, true)
+                                            .putLong(AUTO_LINKED_ACCOUNT_SINCE_PREFIX + id, System.currentTimeMillis())
+                                            .apply()
+                                        isChecked = true
+                                    }
+                                    .setNeutralButton("پیامک‌های قبلی هم بررسی شوند") { _, _ ->
+                                        prefs.edit()
+                                            .putBoolean(AUTO_LINKED_ACCOUNT_PREFIX + id, true)
+                                            .putBoolean(AUTO_LINKED_ACCOUNT_INITIALIZED_PREFIX + id, true)
+                                            .putLong(AUTO_LINKED_ACCOUNT_SINCE_PREFIX + id, 0L)
+                                            .apply()
+                                        isChecked = true
+                                    }
+                                    .setNegativeButton("انصراف", null)
+                                    .show()
+                            } else {
+                                prefs.edit().putBoolean(AUTO_LINKED_ACCOUNT_PREFIX + id, true).apply()
+                            }
                         }
                     }
                     dynamicContent.addView(MaterialCardView(this@BankSmsImportActivity).apply {
@@ -749,13 +776,25 @@ class BankSmsImportActivity : AppCompatActivity() {
                         continue
                     }
                     val accountId = prefs.getLong(connectionKey(item), -1L)
+                    val scanSince = prefs.getLong(AUTO_LINKED_ACCOUNT_SINCE_PREFIX + accountId, 0L)
+                    if (sms.receivedAt < scanSince) {
+                        skipped++
+                        continue
+                    }
                     if (bankAccounts.none { it.id == accountId } ||
                         !prefs.getBoolean(AUTO_LINKED_ACCOUNT_PREFIX + accountId, false)) {
                         skipped++
                         continue
                     }
                     val fp = fingerprint(item)
-                    if (dao.getRecord(fp)?.transactionImported == true) {
+                    val oldShared = prefs.getStringSet(PROCESSED_SHARED_HASHES_KEY, emptySet()).orEmpty()
+                    val oldInbox = prefs.getStringSet(LEGACY_PROCESSED_HASHES_KEY, emptySet()).orEmpty()
+                    if (fp in oldShared ||
+                        legacySharedFingerprint(sms.sender, sms.body) in oldShared ||
+                        legacySharedFingerprint("", sms.body) in oldShared ||
+                        legacyFingerprint(item.sender, item.timestamp, sms.body) in oldInbox ||
+                        wasImportedByPreviousInboxVersion(item, sms.body) ||
+                        dao.getRecord(fp)?.transactionImported == true) {
                         duplicates++
                         continue
                     }
@@ -796,6 +835,16 @@ class BankSmsImportActivity : AppCompatActivity() {
                     if (saved) imported++ else duplicates++
                 } catch (_: Exception) {
                     errors++
+                }
+            }
+            if (rows.isNotEmpty()) {
+                val latestSeen = rows.maxOf { it.receivedAt }
+                bankAccounts.forEach { account ->
+                    if (prefs.getBoolean(AUTO_LINKED_ACCOUNT_PREFIX + account.id, false)) {
+                        val key = AUTO_LINKED_ACCOUNT_SINCE_PREFIX + account.id
+                        val oldSince = prefs.getLong(key, 0L)
+                        if (latestSeen > oldSince) prefs.edit().putLong(key, latestSeen).apply()
+                    }
                 }
             }
             com.maliar.pro.widget.MaliarSummaryWidgetProvider.requestUpdate(applicationContext)
@@ -1519,6 +1568,8 @@ class BankSmsImportActivity : AppCompatActivity() {
         private const val ALLOW_INBOX_SCAN_KEY = "allow_user_initiated_inbox_scan"
         private const val SMS_PERMISSION_REQUEST = 7402
         private const val AUTO_LINKED_ACCOUNT_PREFIX = "auto_apply_linked_account_"
+        private const val AUTO_LINKED_ACCOUNT_INITIALIZED_PREFIX = "linked_account_batch_initialized_"
+        private const val AUTO_LINKED_ACCOUNT_SINCE_PREFIX = "linked_account_batch_since_"
         private const val MAX_INBOX_BANK_RESULTS = 500
         private const val MAX_SHARED_TEXT_LENGTH = 5_000
     }
