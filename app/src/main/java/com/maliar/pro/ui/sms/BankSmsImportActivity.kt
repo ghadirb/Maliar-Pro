@@ -630,6 +630,8 @@ class BankSmsImportActivity : AppCompatActivity() {
                 ids.forEach { id ->
                     val asset = bankAccounts.first { it.id == id }
                     val count = mappings.values.count { it == id }
+                    val linkedIdentifiers = mappings.filterValues { it == id }.keys
+                        .map { it.removePrefix("linked_account_") }
                     val toggle = CheckBox(this@BankSmsImportActivity).apply {
                         text = "ثبت گروهی تراکنش‌های این حساب: " + asset.title
                         isChecked = prefs.getBoolean(AUTO_LINKED_ACCOUNT_PREFIX + id, false)
@@ -649,7 +651,8 @@ class BankSmsImportActivity : AppCompatActivity() {
                                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                             })
                             addView(TextView(this@BankSmsImportActivity).apply {
-                                text = "اتصال‌های بانکی ذخیره‌شده: " + count + "\nموجودی فعلی: " +
+                                text = "اتصال‌های بانکی ذخیره‌شده: " + count + "\nشناسه‌ها: " +
+                                    linkedIdentifiers.joinToString("، ") + "\nموجودی فعلی: " +
                                     NumberFormat.getNumberInstance(Locale("fa", "IR")).format(asset.value) + " تومان"
                                 textSize = 12f
                             })
@@ -708,22 +711,24 @@ class BankSmsImportActivity : AppCompatActivity() {
             val rows = withContext(Dispatchers.IO) {
                 val result = mutableListOf<InboxSms>()
                 contentResolver.query(Uri.parse("content://sms/inbox"),
-                    arrayOf("_id", "address", "body", "date"), null, null, "date ASC")?.use { cursor ->
+                    arrayOf("_id", "address", "body", "date"), null, null, "date DESC")?.use { cursor ->
                     val id = cursor.getColumnIndexOrThrow("_id")
                     val address = cursor.getColumnIndexOrThrow("address")
                     val bodyIndex = cursor.getColumnIndexOrThrow("body")
                     val date = cursor.getColumnIndexOrThrow("date")
-                    while (cursor.moveToNext()) {
+                    var recognizedCount = 0
+                    while (cursor.moveToNext() && recognizedCount < MAX_INBOX_BANK_RESULTS) {
                         val body = cursor.getString(bodyIndex)?.trim().orEmpty()
                         if (body.isBlank()) continue
                         val sender = cursor.getString(address).orEmpty()
                         val received = cursor.getLong(date)
                         if (parseRecognizedMessage(sender, body, received, rules) != null) {
                             result += InboxSms(cursor.getLong(id), sender, body.take(MAX_SHARED_TEXT_LENGTH), received)
+                            recognizedCount++
                         }
                     }
                 }
-                result
+                result.sortedBy { it.receivedAt }
             }
             val prefs = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
             val bankAccounts = withContext(Dispatchers.IO) {
@@ -733,6 +738,11 @@ class BankSmsImportActivity : AppCompatActivity() {
             val dao = db.bankSmsImportDao()
             for (sms in rows) {
                 try {
+                    val normalizedBody = normalizeDigits(sms.body).replace(" ", "")
+                    if (listOf("انتقالوجه", "کارتبهکارت", "انتقالداخلی", "انتقالبهحساب").any { normalizedBody.contains(it) }) {
+                        skipped++
+                        continue
+                    }
                     val item = parseRecognizedMessage(sms.sender, sms.body, sms.receivedAt, rules)
                     if (item == null) {
                         skipped++
