@@ -32,8 +32,13 @@ import com.maliar.pro.database.FinancialStatusManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import javax.crypto.KeyGenerator
+import javax.crypto.Mac
+import javax.crypto.SecretKey
+import java.security.KeyStore
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -211,7 +216,8 @@ class BankSmsHubActivity : AppCompatActivity() {
             "بانک" to item.bankName,
             "فرستنده" to item.sender.ifBlank { "نامشخص" },
             "شماره حساب" to (item.maskedAccount ?: "در پیامک مشخص نیست"),
-            "شناسه کامل" to if (item.accountIdentifier == null) "برای اتصال قطعی کافی نیست" else "شناسایی شد؛ فقط هش ذخیره می‌شود",
+            "شماره کارت" to (item.maskedCard ?: "در پیامک مشخص نیست؛ با شماره حساب اشتباه گرفته نمی‌شود"),
+            "شناسه کامل حساب" to if (item.accountIdentifier == null) "برای اتصال قطعی کافی نیست" else "شناسایی شد؛ فقط هش ذخیره می‌شود",
             "مبلغ" to item.amountLabel(),
             "نوع تراکنش" to (if (item.direction == "INCOME") "واریز" else "برداشت") + " — " + item.transactionType,
             "مانده" to item.balanceLabel(),
@@ -260,20 +266,24 @@ class BankSmsHubActivity : AppCompatActivity() {
     private suspend fun persistConnection(bank: IranianBank, item: SmartBankSmsResult, assetId: Long) {
         val fullId = item.accountIdentifier ?: return
         val senderKey = IranianBankDirectory.normalize(item.sender)
-        val hash = digest(getOrCreateSalt() + "|" + bank.id + "|" + fullId)
-        val connectionId = digest(bank.id + "|" + senderKey + "|" + hash)
-        val masked = item.maskedAccount ?: "••••" + fullId.takeLast(4)
-        withContext(Dispatchers.IO) {
-            AppDatabase.getDatabase(applicationContext).bankDirectoryDao().saveConnection(
-                BankSmsAccountConnection(
-                    id = connectionId, bankId = bank.id, bankName = bank.name,
-                    senderKey = senderKey, accountIdentityHash = hash,
-                    maskedAccount = masked, assetId = assetId
+        try {
+            val hash = hmacAccountIdentity(bank.id, fullId)
+            val connectionId = digest(bank.id + "|" + senderKey + "|" + hash)
+            val masked = item.maskedAccount ?: "••••" + fullId.takeLast(4)
+            withContext(Dispatchers.IO) {
+                AppDatabase.getDatabase(applicationContext).bankDirectoryDao().saveConnection(
+                    BankSmsAccountConnection(
+                        id = connectionId, bankId = bank.id, bankName = bank.name,
+                        senderKey = senderKey, accountIdentityHash = hash,
+                        maskedAccount = masked, assetId = assetId
+                    )
                 )
-            )
+            }
+            Toast.makeText(this, "اتصال ذخیره شد؛ شناسه کامل حساب نگهداری نشده است.", Toast.LENGTH_LONG).show()
+            showBank(bank)
+        } catch (_: Exception) {
+            Toast.makeText(this, "ذخیره امن شناسه حساب در Android Keystore انجام نشد؛ اتصال ذخیره نشد.", Toast.LENGTH_LONG).show()
         }
-        Toast.makeText(this, "اتصال ذخیره شد؛ شناسه کامل حساب نگهداری نشده است.", Toast.LENGTH_LONG).show()
-        showBank(bank)
     }
 
     private fun createAccount(bank: IranianBank, item: SmartBankSmsResult) {
@@ -321,7 +331,7 @@ class BankSmsHubActivity : AppCompatActivity() {
                                     )
                                 )
                                 val senderKey = IranianBankDirectory.normalize(item.sender)
-                                val hash = digest(getOrCreateSalt() + "|" + bank.id + "|" + fullId)
+                                val hash = hmacAccountIdentity(bank.id, fullId)
                                 db.bankDirectoryDao().saveConnection(
                                     BankSmsAccountConnection(
                                         id = digest(bank.id + "|" + senderKey + "|" + hash),
@@ -509,14 +519,28 @@ class BankSmsHubActivity : AppCompatActivity() {
     private fun weighted(): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
-    private fun getOrCreateSalt(): String {
-        val prefs = getSharedPreferences("bank_sms_directory_private", MODE_PRIVATE)
-        prefs.getString("identity_salt", null)?.let { return it }
-        val bytes = ByteArray(32)
-        SecureRandom().nextBytes(bytes)
-        val created = bytes.joinToString("") { "%02x".format(it) }
-        prefs.edit().putString("identity_salt", created).apply()
-        return created
+    /**
+     * Uses a non-exportable Android Keystore HMAC key for stable, device-local account
+     * identity. A copied database/preferences file alone cannot brute-force account IDs.
+     * If Keystore is unavailable, the connection fails closed rather than using a plain hash.
+     */
+    private fun hmacAccountIdentity(bankId: String, fullAccountIdentifier: String): String {
+        val alias = "maliar_bank_sms_identity_hmac_v1"
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val key = (keyStore.getKey(alias, null) as? SecretKey) ?: run {
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore")
+            generator.init(
+                KeyGenParameterSpec.Builder(
+                    alias,
+                    KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+                ).setKeySize(256).setDigests(KeyProperties.DIGEST_SHA256).build()
+            )
+            generator.generateKey()
+        }
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(key)
+        return mac.doFinal("$bankId|$fullAccountIdentifier".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
     }
 
     private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
