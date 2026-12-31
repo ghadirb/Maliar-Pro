@@ -73,6 +73,7 @@ class BankSmsInboxActivity : AppCompatActivity() {
     private var candidates: List<ParsedCandidate> = emptyList()
     private val candidateControls = mutableListOf<CandidateControl>()
     private var allowInboxScanCheck: CheckBox? = null
+    private var baseContentChildCount: Int = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,6 +148,7 @@ class BankSmsInboxActivity : AppCompatActivity() {
             startActivity(Intent(this, BankSmsHubActivity::class.java).putExtra(EXTRA_OPEN_BANK_ID, selected.id))
         }
         addText("پس از شناسایی شناسه حساب، می‌توانید یک حساب جدید بسازید یا آن را به یکی از حساب‌های بانکی موجود وصل کنید.", 12f, false, dp(14))
+        baseContentChildCount = content.childCount
     }
 
     private fun showSyncScreen() {
@@ -162,6 +164,7 @@ class BankSmsInboxActivity : AppCompatActivity() {
             startActivity(Intent(this, BankSmsHubActivity::class.java).putExtra(EXTRA_OPEN_BANK_ID, selected.id))
             finish()
         }
+        baseContentChildCount = content.childCount
     }
 
     private fun addConsentControl() {
@@ -188,10 +191,6 @@ class BankSmsInboxActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("بستن", null)
                 .show()
-            return
-        }
-        if (!getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean("enabled", false)) {
-            status.text = "ابتدا قابلیت ورود پیامک بانکی را از صفحه پیامک‌های بانکی فعال کنید."
             return
         }
         if (allowInboxScanCheck?.isChecked != true) {
@@ -304,7 +303,9 @@ class BankSmsInboxActivity : AppCompatActivity() {
     }
 
     private fun showSetupResults(rows: List<ParsedCandidate>) {
-        content.removeViews(4, (content.childCount - 4).coerceAtLeast(0))
+        if (content.childCount > baseContentChildCount) {
+            content.removeViews(baseContentChildCount, content.childCount - baseContentChildCount)
+        }
         if (rows.isEmpty()) {
             status.text = "حساب قابل‌شناسایی پیدا نشد. می‌توانید یک پیامک نمونه را با Share وارد کنید یا الگوی شخصی بسازید."
             addButton("ورود دستی یا اشتراک‌گذاری پیامک") {
@@ -350,8 +351,10 @@ class BankSmsInboxActivity : AppCompatActivity() {
     }
 
     private fun showSyncResults(rows: List<ParsedCandidate>, db: AppDatabase) {
-        val link = connection ?: return
         val asset = connectedAsset ?: return
+        if (content.childCount > baseContentChildCount) {
+            content.removeViews(baseContentChildCount, content.childCount - baseContentChildCount)
+        }
         if (rows.isEmpty()) {
             status.text = "برای " + asset.title + " پیامک جدید و قابل‌اعتماد پیدا نشد. پیامک‌های مبهم یا متعلق به حساب‌های دیگر ثبت نشدند."
             return
@@ -499,9 +502,8 @@ class BankSmsInboxActivity : AppCompatActivity() {
                 val asset = db.financialStatusDao().getAssetById(assetId)
                     ?: error("Target bank account not found")
                 check(asset.type == AssetType.BANK_ACCOUNT) { "Target asset is not a bank account" }
-                if (existingAssetId != null) {
-                    db.financialStatusDao().updateAsset(asset.copy(value = openingBalance, updatedAt = System.currentTimeMillis()))
-                }
+                // Existing asset balance is left untouched at link time. The first explicit sync
+                // may replace it only when a trustworthy SMS balance is found.
                 val connection = BankSmsAccountConnection(
                     id = connectionId,
                     bankId = selectedBank.id,
@@ -512,10 +514,12 @@ class BankSmsInboxActivity : AppCompatActivity() {
                     assetId = assetId
                 )
                 db.bankDirectoryDao().saveConnection(connection)
-                val anchorTime = if (candidate.parsed.balance != null) candidate.parsed.timestamp else System.currentTimeMillis()
-                db.bankSmsImportDao().saveAccountSyncState(
-                    BankSmsAccountSyncState(assetId, anchorTime, openingBalance)
-                )
+                if (existingAssetId == null) {
+                    val anchorTime = if (candidate.parsed.balance != null) candidate.parsed.timestamp else System.currentTimeMillis()
+                    db.bankSmsImportDao().saveAccountSyncState(
+                        BankSmsAccountSyncState(assetId, anchorTime, openingBalance)
+                    )
+                }
                 connection
             }
         }

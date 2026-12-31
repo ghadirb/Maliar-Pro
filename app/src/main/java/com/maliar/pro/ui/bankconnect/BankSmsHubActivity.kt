@@ -275,7 +275,7 @@ class BankSmsHubActivity : AppCompatActivity() {
                     resultRows += (source + template.label) to parsed
                 }
                 // Keep the sample fields visible so the user can adjust and rerun the test.
-                content.removeViews(5, (content.childCount - 5).coerceAtLeast(0))
+                content.removeViews(6, (content.childCount - 6).coerceAtLeast(0))
                 var successful = 0
                 resultRows.forEach { pair ->
                     val result = pair.second
