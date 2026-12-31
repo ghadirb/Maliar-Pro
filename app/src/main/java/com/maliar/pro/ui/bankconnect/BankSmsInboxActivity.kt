@@ -364,26 +364,30 @@ class BankSmsInboxActivity : AppCompatActivity() {
             val states = withContext(Dispatchers.IO) {
                 rows.associate { it to (db.bankSmsImportDao().getRecord(fingerprint(it.parsed))?.transactionImported == true) }
             }
-            status.text = "پیامک‌های قابل‌بررسی: " + rows.size + " مورد. موارد تکراری قابل ثبت مجدد نیستند."
-            rows.take(MAX_SYNC_PREVIEW).forEach { candidate ->
-                val alreadyImported = states[candidate] == true
+            val pendingRows = rows.filterNot { states[it] == true }
+            val importedBefore = rows.size - pendingRows.size
+            status.text = "پیامک‌های جدید برای بررسی: " + pendingRows.size +
+                " | قبلاً ثبت‌شده: " + importedBefore
+            if (pendingRows.isEmpty()) {
+                addText("همه پیامک‌های قابل‌شناسایی قبلاً ثبت شده‌اند.", 12f, false, dp(8))
+                return@launch
+            }
+            pendingRows.take(MAX_SYNC_PREVIEW).forEach { candidate ->
                 val parsed = candidate.parsed
                 val checkbox = CheckBox(this@BankSmsInboxActivity).apply {
-                    text = (if (alreadyImported) "قبلاً ثبت شده | " else "") +
-                        (if (parsed.direction == "INCOME") "واریز " else "برداشت ") +
+                    text = (if (parsed.direction == "INCOME") "واریز " else "برداشت ") +
                         money(parsed.amount, parsed.amountUnit) + " | " + formatDate(parsed.timestamp) +
                         "\nمانده: " + (parsed.balance?.let { money(it, parsed.amountUnit) } ?: "در پیامک نیست")
                     textSize = 12f
-                    isChecked = !alreadyImported
-                    isEnabled = !alreadyImported
+                    isChecked = true
                 }
                 candidateControls.add(CandidateControl(candidate, checkbox))
                 content.addView(checkbox)
             }
             addText("انتقال بین حساب‌های خودتان به‌عنوان درآمد یا هزینه ثبت نمی‌شود. مانده فقط از پیامک دارای مانده معتبر و تاریخ قابل اتکا به‌روزرسانی می‌شود.", 11f, false, dp(8))
             addButton("ثبت پیامک‌های انتخاب‌شده و همگام‌سازی موجودی") { confirmSync() }
-            if (rows.size > MAX_SYNC_PREVIEW) {
-                addText("برای جلوگیری از ثبت ناخواسته، فقط " + MAX_SYNC_PREVIEW + " پیامک اول نمایش داده شده‌اند. دوباره بررسی کنید تا بخش بعدی را جداگانه ثبت کنید.", 11f, false, dp(8))
+            if (pendingRows.size > MAX_SYNC_PREVIEW) {
+                addText("برای مدیریت امن، در هر نوبت حداکثر " + MAX_SYNC_PREVIEW + " پیامک ثبت می‌شود. پس از ثبت این گروه، دوباره بررسی کنید تا پیامک‌های بعدی نمایش داده شوند.", 11f, false, dp(8))
             }
         }
     }
@@ -745,8 +749,8 @@ class BankSmsInboxActivity : AppCompatActivity() {
         private const val PREFS_NAME = "bank_sms_import"
         private const val ALLOW_INBOX_SCAN_KEY = "allow_user_initiated_inbox_scan"
         private const val SMS_PERMISSION_REQUEST = 7611
-        private const val MAX_INBOX_SCAN = 10000
-        private const val MAX_SMS_BODY_LENGTH = 12000
+        private const val MAX_INBOX_SCAN = 5000
+        private const val MAX_SMS_BODY_LENGTH = 5000
         private const val MAX_SETUP_CANDIDATES = 20
         private const val MAX_SYNC_PREVIEW = 50
         private const val MIN_CONFIDENCE = 70
