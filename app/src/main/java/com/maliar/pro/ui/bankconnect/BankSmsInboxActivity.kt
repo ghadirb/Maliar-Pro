@@ -133,9 +133,13 @@ class BankSmsInboxActivity : AppCompatActivity() {
     private fun showSetupScreen() {
         val selected = bank ?: return
         page("افزودن حساب " + selected.name, "مالیار پیامک‌های بانکی قابل‌شناسایی را پیدا می‌کند تا حساب را بدون واردکردن دستی شناسه کامل اضافه کنید.")
-        addText("۱) اجازه بررسی صندوق پیامک فقط برای همین اقدام", 14f, true, dp(12))
-        addConsentControl()
-        addButton("بررسی پیامک‌های این بانک") { requestAndScan() }
+        if (BuildConfig.STORE_CHANNEL == "myket") {
+            addText("۱) اجازه بررسی صندوق پیامک فقط برای همین اقدام", 14f, true, dp(12))
+            addConsentControl()
+            addButton("بررسی پیامک‌های این بانک") { requestAndScan() }
+        } else {
+            addText("در این نسخه برای حفظ حریم خصوصی، صندوق پیامک خوانده نمی‌شود. پیامک بانک را از برنامه پیامک با گزینه Share بفرستید یا متن آن را دستی وارد کنید.", 12f, false, dp(12))
+        }
         addButton("به‌روزرسانی الگوهای آماده") {
             status.text = "در حال دریافت الگوهای عمومی؛ هیچ پیامکی ارسال نمی‌شود."
             lifecycleScope.launch {
@@ -161,18 +165,25 @@ class BankSmsInboxActivity : AppCompatActivity() {
         page("همگام‌سازی " + selected.name, "فقط پیامک‌های فرستنده متصل به همین حساب بررسی می‌شوند؛ پیامک‌های سایر حساب‌ها نادیده گرفته می‌شوند.")
         addText("حساب: " + asset.title + "  |  شناسه: " + link.maskedAccount, 14f, true, dp(10))
         addText("موجودی فعلی: " + toman(asset.value), 13f, false, dp(4))
-        addConsentControl()
-        val automaticPreferenceKey = AUTO_IMPORT_CONNECTION_PREFIX + link.id
-        content.addView(CheckBox(this).apply {
-            text = "ثبت خودکار پیامک‌های معتبر این حساب در هر بار زدن دکمه بررسی (بدون نمایش فهرست؛ اسکن پس‌زمینه انجام نمی‌شود)"
-            textSize = 12f
-            isChecked = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(automaticPreferenceKey, false)
-            setOnCheckedChangeListener { _, checked ->
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                    .putBoolean(automaticPreferenceKey, checked).apply()
+        if (BuildConfig.STORE_CHANNEL == "myket") {
+            addConsentControl()
+            val automaticPreferenceKey = AUTO_IMPORT_CONNECTION_PREFIX + link.id
+            content.addView(CheckBox(this).apply {
+                text = "ثبت خودکار پیامک‌های معتبر این حساب در هر بار زدن دکمه بررسی (بدون نمایش فهرست؛ اسکن پس‌زمینه انجام نمی‌شود)"
+                textSize = 12f
+                isChecked = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(automaticPreferenceKey, false)
+                setOnCheckedChangeListener { _, checked ->
+                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                        .putBoolean(automaticPreferenceKey, checked).apply()
+                }
+            })
+            addButton("بررسی پیامک‌های ثبت‌نشده همین حساب") { requestAndScan() }
+        } else {
+            addText("در این نسخه، پیامک‌ها از طریق Share یا ورود دستی دریافت می‌شوند. صندوق پیامک و ثبت خودکار آن در این کانال فعال نیست.", 12f, false, dp(10))
+            addButton("ورود پیامک با Share یا دستی") {
+                startActivity(Intent(this, BankSmsHubActivity::class.java).putExtra(EXTRA_OPEN_BANK_ID, selected.id))
             }
-        })
-        addButton("بررسی پیامک‌های ثبت‌نشده همین حساب") { requestAndScan() }
+        }
         addButton("بازگشت به مدیریت بانک‌ها") {
             startActivity(Intent(this, BankSmsHubActivity::class.java).putExtra(EXTRA_OPEN_BANK_ID, selected.id))
             finish()
