@@ -11,6 +11,7 @@ data class SmartBankSmsResult(
     val sender: String,
     val accountIdentifier: String?,
     val maskedAccount: String?,
+    val maskedCard: String?,
     val amount: Long,
     val amountUnit: String,
     val currencyCode: String,
@@ -39,8 +40,10 @@ object BankSmsSmartParser {
     private val genericAmount = Regex("""(?:مبلغ|واریز|برداشت|خرید|پرداخت|کارمزد|کسر)\s*[:：]?\s*([0-9][0-9,٬،.]*)""")
     private val signedAmount = Regex("""(?m)^\s*([+-])\s*([0-9][0-9,٬،.]*)\s*$""")
     private val accountPatterns = listOf(
-        Regex("""(?:شماره\s*حساب|حساب|شماره\s*کارت|کارت|شبا)\s*[:：]?\s*([0-9][0-9\s-]{7,25})"""),
-        Regex("""(?:کارت|حساب)\s*[:：]?\s*(\*{2,}[0-9]{4})""")
+        Regex("""(?:شماره\s*حساب|حساب|شبا)\s*[:：]?\s*([0-9][0-9 -]{7,25})""")
+    )
+    private val cardPatterns = listOf(
+        Regex("""(?:شماره\s*کارت|کارت)\s*[:：]?\s*([0-9][0-9 -]{7,25}|\*{2,}[0-9]{4})""")
     )
     private val balancePattern = Regex("""(?:مانده|موجودی)\s*[:：]?\s*([0-9][0-9,٬،.]*)""")
 
@@ -97,14 +100,17 @@ object BankSmsSmartParser {
         val accountMarker = template?.accountMarker?.takeIf { it.isNotBlank() }
         val accountText = if (accountMarker != null) extractTextAfterMarker(normalized, accountMarker) else
             accountPatterns.firstNotNullOfOrNull { it.find(normalized)?.groupValues?.getOrNull(1) }
-        val digits = accountText?.filter { it.isDigit() }.orEmpty()
-        val stableAccount = digits.takeIf { it.length >= 8 && accountText?.contains('*') != true }
-        val maskedAccount = when {
-            accountText == null -> null
-            accountText.contains('*') -> "••••\${accountText.filter { it.isDigit() }.takeLast(4)}"
-            digits.isNotEmpty() -> "••••\${digits.takeLast(4)}"
-            else -> null
+        val accountDigits = accountText?.filter { it.isDigit() }.orEmpty()
+        val accountMarkerKey = accountMarker?.let { IranianBankDirectory.normalize(it) }.orEmpty()
+        val explicitAccountLabel = accountMarker == null || accountMarkerKey.contains("حساب") || accountMarkerKey.contains("شبا")
+        // Card PANs are not account identities: one bank account can have several cards.
+        val stableAccount = accountDigits.takeIf {
+            explicitAccountLabel && it.length >= 8 && accountText?.contains('*') != true
         }
+        val maskedAccount = if (stableAccount != null) "••••" + stableAccount.takeLast(4) else null
+        val cardText = cardPatterns.firstNotNullOfOrNull { it.find(normalized)?.groupValues?.getOrNull(1) }
+        val cardDigits = cardText?.filter { it.isDigit() }.orEmpty()
+        val maskedCard = cardDigits.takeIf { it.isNotEmpty() }?.let { "••••" + it.takeLast(4) }
 
         val balanceMarker = template?.balanceMarker?.takeIf { it.isNotBlank() }
         val balance = if (balanceMarker != null) extractNumberAfterMarker(normalized, balanceMarker)
@@ -130,6 +136,7 @@ object BankSmsSmartParser {
             sender = senderText,
             accountIdentifier = stableAccount,
             maskedAccount = maskedAccount,
+            maskedCard = maskedCard,
             amount = amount,
             amountUnit = amountUnit,
             currencyCode = template?.currencyCode?.takeIf { it.isNotBlank() } ?: "IRR",

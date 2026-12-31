@@ -4,13 +4,14 @@ data class IranianBank(
     val id: String,
     val name: String,
     val aliases: List<String> = emptyList(),
-    val note: String = ""
+    val note: String = "",
+    val parentBankId: String? = null
 )
 
 /** Display directory only: this is not a claim that every row is an independent licensed bank. */
 object IranianBankDirectory {
     val banks: List<IranianBank> = listOf(
-        IranianBank("melli", "بانک ملی ایران", listOf("بانک ملی", "bankmelli", "melli", "آینده", "bankayandeh"), "نام‌های قدیمی بانک آینده به بانک ملی نگاشت می‌شوند."),
+        IranianBank("melli", "بانک ملی ایران", listOf("بانک ملی", "bankmelli", "melli", "آینده", "bankayandeh", "موسسه نور", "مؤسسه اعتباری نور"), "نام‌های قدیمی بانک آینده و مؤسسه نور به بانک ملی نگاشت می‌شوند."),
         IranianBank("sepah", "بانک سپه", listOf("بانک سپه", "banksepah", "قوامین", "انصار", "حکمت ایرانیان", "مهر اقتصاد", "کوثر"), "نام بانک‌های ادغام‌شده قدیمی سپه به‌عنوان نام مستعار نگهداری می‌شوند."),
         IranianBank("keshavarzi", "بانک کشاورزی", listOf("بانک کشاورزی", "bankkeshavarzi")),
         IranianBank("maskan", "بانک مسکن", listOf("بانک مسکن", "bankmaskan")),
@@ -24,10 +25,12 @@ object IranianBankDirectory {
         IranianBank("mellat", "بانک ملت", listOf("بانک ملت", "bankmellat")),
         IranianBank("sina", "بانک سینا", listOf("بانک سینا", "banksina")),
         IranianBank("karafarin", "بانک کارآفرین", listOf("بانک کارآفرین", "bankkarafarin")),
-        IranianBank("saman", "بانک سامان", listOf("بانک سامان", "banksaman", "بلوبانک", "blubank")),
+        IranianBank("saman", "بانک سامان", listOf("بانک سامان", "banksaman")),
+        IranianBank("blubank", "بلوبانک", listOf("بلوبانک", "بلو بانک", "blubank"), parentBankId = "saman"),
         IranianBank("eghtesad-novin", "بانک اقتصاد نوین", listOf("بانک اقتصاد نوین")),
         IranianBank("parsian", "بانک پارسیان", listOf("بانک پارسیان", "bankparsian")),
-        IranianBank("pasargad", "بانک پاسارگاد", listOf("بانک پاسارگاد", "bankpasargad", "ویپاد", "vipaad")),
+        IranianBank("pasargad", "بانک پاسارگاد", listOf("بانک پاسارگاد", "bankpasargad")),
+        IranianBank("vipaad", "ویپاد", listOf("ویپاد", "vipaad"), parentBankId = "pasargad"),
         IranianBank("sarmayeh", "بانک سرمایه", listOf("بانک سرمایه")),
         IranianBank("shahr", "بانک شهر", listOf("بانک شهر", "bankshahr")),
         IranianBank("day", "بانک دی", listOf("بانک دی", "bankday")),
@@ -42,6 +45,14 @@ object IranianBankDirectory {
 
     fun detect(text: String): IranianBank? {
         val normalized = normalize(text)
+        // A named digital brand is more specific than its parent bank in a combined SMS.
+        val brandedMatches = banks.filter { bank ->
+            bank.parentBankId != null && bank.aliases.any { alias ->
+                val key = normalize(alias)
+                key.length >= 4 && normalized.contains(key)
+            }
+        }
+        if (brandedMatches.size == 1) return brandedMatches.single()
         val matches = banks.filter { bank ->
             bank.aliases.any { alias ->
                 val key = normalize(alias)

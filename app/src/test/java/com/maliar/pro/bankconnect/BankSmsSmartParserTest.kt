@@ -54,7 +54,17 @@ class BankSmsSmartParserTest {
             bank, "Bank Mellat", "کارت ****1234 خرید مبلغ 100000 ریال", 1L
         )!!
         assertNull(result.accountIdentifier)
-        assertEquals("••••1234", result.maskedAccount)
+        assertNull(result.maskedAccount)
+        assertEquals("••••1234", result.maskedCard)
+    }
+
+    @Test fun fullCardNumberIsNeverUsedAsBankAccountIdentity() {
+        val result = BankSmsSmartParser.parse(
+            bank, "Bank Mellat", "کارت 1234567890123456 خرید مبلغ 100000 ریال", 1L
+        )!!
+        assertNull(result.accountIdentifier)
+        assertNull(result.maskedAccount)
+        assertEquals("••••3456", result.maskedCard)
     }
 
     @Test fun refusesAmbiguousUnitInsteadOfGuessingRialsOrTomans() {

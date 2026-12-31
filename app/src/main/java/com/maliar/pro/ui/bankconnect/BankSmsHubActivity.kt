@@ -123,6 +123,11 @@ class BankSmsHubActivity : AppCompatActivity() {
         currentResult = null
         page(bank.name, "نمونه پیامک را دستی وارد کنید یا از برنامه پیامک با گزینه اشتراک‌گذاری به این صفحه بفرستید.")
         if (bank.note.isNotBlank()) addText(bank.note, 12f, false, dp(6))
+        bank.parentBankId?.let { parentId ->
+            IranianBankDirectory.find(parentId)?.let { parent ->
+                addText("برند/خدمت وابسته به " + parent.name + "؛ صفحه و الگوی پیامک این بخش مستقل نگهداری می‌شود.", 11f, false, dp(4))
+            }
+        }
         addText("الگوهای شخصی", 15f, true, dp(12))
         lifecycleScope.launch {
             val templates = withContext(Dispatchers.IO) {
