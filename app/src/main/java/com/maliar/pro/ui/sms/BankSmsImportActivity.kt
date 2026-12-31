@@ -811,8 +811,13 @@ class BankSmsImportActivity : AppCompatActivity() {
                         val description = "تراکنش بانکی " + item.sender + " (ثبت گروهی پیامک)"
                         when (item.direction) {
                             ParsedBankSms.Direction.INCOME -> {
-                                db.accountingDao().insertIncome(Income(item.amountToman, description,
-                                    item.timestamp, "واریز بانکی", accountId))
+                                db.accountingDao().insertIncome(Income(
+                                    amount = item.amountToman,
+                                    description = description,
+                                    date = item.timestamp,
+                                    category = "واریز بانکی",
+                                    accountId = accountId
+                                ))
                                 if (adjustBalance) {
                                     val a = db.financialStatusDao().getAssetById(accountId)
                                     if (a != null) db.financialStatusDao().updateAsset(
@@ -820,8 +825,13 @@ class BankSmsImportActivity : AppCompatActivity() {
                                 }
                             }
                             ParsedBankSms.Direction.EXPENSE -> {
-                                db.accountingDao().insertExpense(Expense(item.amountToman, description,
-                                    item.timestamp, "برداشت بانکی", accountId))
+                                db.accountingDao().insertExpense(Expense(
+                                    amount = item.amountToman,
+                                    description = description,
+                                    date = item.timestamp,
+                                    category = "برداشت بانکی",
+                                    accountId = accountId
+                                ))
                                 if (adjustBalance) {
                                     val a = db.financialStatusDao().getAssetById(accountId)
                                     if (a != null) db.financialStatusDao().updateAsset(
