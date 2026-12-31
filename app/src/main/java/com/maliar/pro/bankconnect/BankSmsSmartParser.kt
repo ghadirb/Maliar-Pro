@@ -129,11 +129,12 @@ object BankSmsSmartParser {
         val accountDigits = accountText?.filter { it.isDigit() }.orEmpty()
         val accountMarkerKey = accountMarker?.let { IranianBankDirectory.normalize(it) }.orEmpty()
         val explicitAccountLabel = accountMarker == null || accountMarkerKey.contains("حساب") || accountMarkerKey.contains("شبا")
-        // Card PANs are not account identities: one bank account can have several cards.
-        val stableAccount = accountDigits.takeIf {
-            explicitAccountLabel && it.length >= 8 && accountText?.contains('*') != true
+        // Preserve the bank's full structured account identifier (including Vipaad dots).
+        // Only the display mask uses digits; full card PANs are never account identities.
+        val stableAccount = accountText?.trim()?.takeIf {
+            explicitAccountLabel && accountDigits.length >= 8 && !it.contains('*')
         }
-        val maskedAccount = if (stableAccount != null) "••••" + stableAccount.takeLast(4) else null
+        val maskedAccount = if (stableAccount != null) "••••" + accountDigits.takeLast(4) else null
         val cardText = cardPatterns.firstNotNullOfOrNull { it.find(normalized)?.groupValues?.getOrNull(1) }
         val cardDigits = cardText?.filter { it.isDigit() }.orEmpty()
         val maskedCard = cardDigits.takeIf { it.isNotEmpty() }?.let { "••••" + it.takeLast(4) }

@@ -76,6 +76,7 @@ class BankSmsSmartParserTest {
             reference
         )!!
         assertEquals("777.888.18897286.1", result.accountIdentifier)
+        assertEquals("••••2861", result.maskedAccount)
         assertEquals(100_000L, result.amount)
         assertEquals("INCOME", result.direction)
         assertEquals("RIAL", result.amountUnit)
