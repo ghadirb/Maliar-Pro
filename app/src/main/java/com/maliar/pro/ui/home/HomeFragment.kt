@@ -16,6 +16,7 @@ import com.github.mikephil.charting.data.PieData
 import com.github.mikephil.charting.data.PieDataSet
 import com.github.mikephil.charting.data.PieEntry
 import com.maliar.pro.R
+import com.maliar.pro.database.AppDatabase
 import com.maliar.pro.database.AccountingManager
 import com.maliar.pro.database.AssetType
 import com.maliar.pro.database.Expense
@@ -31,6 +32,8 @@ import com.maliar.pro.utils.PersianCalendarHelper
 import com.maliar.pro.viewmodels.AccountingViewModel
 import com.maliar.pro.viewmodels.AccountingViewModelFactory
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * "خانه" - a single-glance financial dashboard (redesign spec: codex/ui-home-redesign-v1).
@@ -150,6 +153,9 @@ class HomeFragment : Fragment() {
         binding.homeGlobalSearchButton.setOnClickListener { findNavController().navigate(R.id.globalSearchFragment) }
         binding.homeBankSmsButton.setOnClickListener {
             startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.sms.BankSmsImportActivity::class.java))
+        }
+        binding.homeSmartBankManagementButton.setOnClickListener {
+            startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.bankconnect.BankSmsHubActivity::class.java))
         }
         binding.homeCalculatorButton.setOnClickListener {
             startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.tools.CalculatorActivity::class.java))
@@ -520,5 +526,98 @@ class HomeFragment : Fragment() {
             })
             binding.homeAccountsContainer.addView(row)
         }
+        renderBankSmsConnections(accounts)
+    }
+
+    private fun renderBankSmsConnections(assets: List<com.maliar.pro.database.Asset>? = null) {
+        data class DisplayRow(val label: String, val kind: String, val connectionId: String? = null)
+        val target = binding.homeSmsConnectedAccountsContainer
+        lifecycleScope.launch {
+            val connections = withContext(Dispatchers.IO) {
+                runCatching { AppDatabase.getDatabase(requireContext()).bankDirectoryDao().getAllConnections() }
+                    .getOrDefault(emptyList())
+            }
+            val currentAssets = assets ?: withContext(Dispatchers.IO) {
+                runCatching { FinancialStatusManager(requireContext()).getAllAssetsList() }.getOrDefault(emptyList())
+            }
+            val accountById = currentAssets.associateBy { it.id }
+            val rows = mutableListOf<DisplayRow>()
+
+            // New directory links: a direct action is shown beside each linked bank account.
+            connections.forEach { connection ->
+                val accountName = accountById[connection.assetId]?.title ?: "حساب حذف‌شده"
+                rows += DisplayRow(
+                    connection.bankName + "  " + connection.maskedAccount + "  ←  " + accountName,
+                    "new",
+                    connection.id
+                )
+            }
+
+            // Keep old importer links visible and route them to the tested legacy importer.
+            val legacyPrefs = requireContext().getSharedPreferences("bank_sms_import", android.content.Context.MODE_PRIVATE)
+            val legacyMappings = legacyPrefs.all.mapNotNull { (key, value) ->
+                if (!key.startsWith("linked_account_")) return@mapNotNull null
+                val accountId = value as? Long ?: return@mapNotNull null
+                val asset = accountById[accountId] ?: return@mapNotNull null
+                val identity = key.removePrefix("linked_account_")
+                val identityDigits = identity.substringAfterLast('_').filter { it.isDigit() }
+                val masked = if (identityDigits.length >= 4) "••••" + identityDigits.takeLast(4) else "شناسه ثبت‌شده"
+                val bankName = com.maliar.pro.bankconnect.IranianBankDirectory.detect(identity)?.name
+                    ?: "بانک شناسایی‌نشده"
+                val enabled = legacyPrefs.getBoolean("auto_apply_linked_account_" + accountId, false)
+                DisplayRow(
+                    bankName + "  " + masked + "  ←  " + asset.title +
+                        if (enabled) "  (ثبت گروهی فعال)" else "  (اتصال ذخیره‌شده)",
+                    "legacy"
+                )
+            }
+            val legacyRows = legacyMappings.filterNot { legacy ->
+                rows.any { current ->
+                    current.label.substringBefore("  ←") == legacy.label.substringBefore("  ←") &&
+                        current.label.substringAfter("  ←").trim() == legacy.label.substringAfter("  ←").trim()
+                }
+            }
+            val allRows = rows + legacyRows
+            target.removeAllViews()
+            target.visibility = if (allRows.isEmpty()) View.GONE else View.VISIBLE
+            allRows.forEach { item ->
+                val row = LinearLayout(requireContext()).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    setPadding(0, (5 * resources.displayMetrics.density).toInt(), 0, 0)
+                }
+                row.addView(TextView(requireContext()).apply {
+                    text = "🏦 " + item.label
+                    textSize = 12f
+                    setTextColor(requireContext().getColor(R.color.text_secondary))
+                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                row.addView(android.widget.Button(requireContext()).apply {
+                    text = if (item.kind == "new") "بررسی پیامک" else "مدیریت"
+                    textSize = 10f
+                    isAllCaps = false
+                    val horizontalPadding = (6 * resources.displayMetrics.density).toInt()
+                    setPadding(horizontalPadding, 0, horizontalPadding, 0)
+                    setOnClickListener {
+                        if (item.kind == "new" && !item.connectionId.isNullOrBlank()) {
+                            startActivity(
+                                android.content.Intent(requireContext(), com.maliar.pro.ui.bankconnect.BankSmsInboxActivity::class.java)
+                                    .putExtra(com.maliar.pro.ui.bankconnect.BankSmsInboxActivity.EXTRA_CONNECTION_ID, item.connectionId)
+                            )
+                        } else {
+                            startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.sms.BankSmsImportActivity::class.java))
+                        }
+                    }
+                })
+                target.addView(row)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (this::binding.isInitialized) renderBankSmsConnections()
     }
 }
