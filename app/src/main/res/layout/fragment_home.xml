@@ -703,6 +703,26 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:orientation="vertical" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/homeSmartBankManagementButton"
+                    style="@style/Widget.MaliarPro.Button.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="مدیریت بانک‌ها و اتصال هوشمند پیامک بانکی"
+                    android:contentDescription="مدیریت بانک‌ها، الگوها و اتصال پیامک به حساب‌های مالی"
+                    app:icon="@android:drawable/ic_dialog_info"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp" />
+
+                <LinearLayout
+                    android:id="@+id/homeSmsConnectedAccountsContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

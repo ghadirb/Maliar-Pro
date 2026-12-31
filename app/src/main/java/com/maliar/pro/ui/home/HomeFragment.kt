@@ -16,6 +16,7 @@ import com.github.mikephil.charting.data.PieData
 import com.github.mikephil.charting.data.PieDataSet
 import com.github.mikephil.charting.data.PieEntry
 import com.maliar.pro.R
+import com.maliar.pro.database.AppDatabase
 import com.maliar.pro.database.AccountingManager
 import com.maliar.pro.database.AssetType
 import com.maliar.pro.database.Expense
@@ -31,6 +32,8 @@ import com.maliar.pro.utils.PersianCalendarHelper
 import com.maliar.pro.viewmodels.AccountingViewModel
 import com.maliar.pro.viewmodels.AccountingViewModelFactory
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * "خانه" - a single-glance financial dashboard (redesign spec: codex/ui-home-redesign-v1).
@@ -150,6 +153,9 @@ class HomeFragment : Fragment() {
         binding.homeGlobalSearchButton.setOnClickListener { findNavController().navigate(R.id.globalSearchFragment) }
         binding.homeBankSmsButton.setOnClickListener {
             startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.sms.BankSmsImportActivity::class.java))
+        }
+        binding.homeSmartBankManagementButton.setOnClickListener {
+            startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.bankconnect.BankSmsHubActivity::class.java))
         }
         binding.homeCalculatorButton.setOnClickListener {
             startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.tools.CalculatorActivity::class.java))
@@ -520,5 +526,36 @@ class HomeFragment : Fragment() {
             })
             binding.homeAccountsContainer.addView(row)
         }
+        renderBankSmsConnections(accounts)
+    }
+
+    private fun renderBankSmsConnections(assets: List<com.maliar.pro.database.Asset>? = null) {
+        val target = binding.homeSmsConnectedAccountsContainer
+        lifecycleScope.launch {
+            val connections = withContext(Dispatchers.IO) {
+                runCatching { AppDatabase.getDatabase(requireContext()).bankDirectoryDao().getAllConnections() }
+                    .getOrDefault(emptyList())
+            }
+            val currentAssets = assets ?: withContext(Dispatchers.IO) {
+                runCatching { FinancialStatusManager(requireContext()).getAllAssetsList() }.getOrDefault(emptyList())
+            }
+            val accountById = currentAssets.associateBy { it.id }
+            target.removeAllViews()
+            target.visibility = if (connections.isEmpty()) View.GONE else View.VISIBLE
+            connections.forEach { connection ->
+                target.addView(TextView(requireContext()).apply {
+                    text = "🏦 " + connection.bankName + "  " + connection.maskedAccount +
+                        "  ←  " + (accountById[connection.assetId]?.title ?: "حساب حذف‌شده")
+                    textSize = 12f
+                    setTextColor(requireContext().getColor(R.color.text_secondary))
+                    setPadding(0, (4 * resources.displayMetrics.density).toInt(), 0, 0)
+                })
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (this::binding.isInitialized) renderBankSmsConnections()
     }
 }

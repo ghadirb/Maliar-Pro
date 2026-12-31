@@ -16,8 +16,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
                MonthlyBudget::class, PeriodicPayment::class, MarketProduct::class,
                MarketPriceQuote::class, ProductPurchase::class, MarketSource::class,
                BusinessTransaction::class, ProductInventory::class, InventoryAdjustment::class, GoldTransaction::class, GoldPriceAlert::class,
-               Customer::class, CustomerLedgerEntry::class, ProductReturn::class, CustomerLoyaltyTransaction::class, BankSmsImportRecord::class, BankSmsAccountSyncState::class],
-    version = 32,
+               Customer::class, CustomerLedgerEntry::class, ProductReturn::class, CustomerLoyaltyTransaction::class, BankSmsImportRecord::class, BankSmsAccountSyncState::class, BankSmsAccountConnection::class, BankSmsPersonalTemplate::class],
+    version = 33,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,6 +39,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun goldPortfolioDao(): GoldPortfolioDao
     abstract fun customerDao(): CustomerDao
     abstract fun bankSmsImportDao(): BankSmsImportDao
+    abstract fun bankDirectoryDao(): BankDirectoryDao
     
     companion object {
         /** Version 1 had no advanced_reminders table. Create the exact version-2 shape
@@ -509,6 +510,18 @@ abstract class AppDatabase : RoomDatabase() {
                 database.execSQL("CREATE TABLE IF NOT EXISTS bank_sms_account_sync (accountId INTEGER NOT NULL PRIMARY KEY, lastBalanceTimestamp INTEGER NOT NULL, balanceToman REAL NOT NULL)")
             }
         }
+        /** Independent bank directory schema. Existing SMS import/accounting tables are unchanged. */
+        private val MIGRATION_32_33 = object : Migration(32, 33) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS bank_sms_account_connections (id TEXT NOT NULL PRIMARY KEY, bankId TEXT NOT NULL, bankName TEXT NOT NULL, senderKey TEXT NOT NULL, accountIdentityHash TEXT NOT NULL, maskedAccount TEXT NOT NULL, assetId INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_bank_sms_account_connections_bankId_senderKey_accountIdentityHash ON bank_sms_account_connections (bankId, senderKey, accountIdentityHash)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_bank_sms_account_connections_assetId ON bank_sms_account_connections (assetId)")
+                database.execSQL("CREATE TABLE IF NOT EXISTS bank_sms_personal_templates (id TEXT NOT NULL PRIMARY KEY, bankId TEXT NOT NULL, bankName TEXT NOT NULL, label TEXT NOT NULL, senderKey TEXT NOT NULL, amountMarker TEXT NOT NULL, balanceMarker TEXT NOT NULL, accountMarker TEXT NOT NULL, incomingMarkers TEXT NOT NULL, outgoingMarkers TEXT NOT NULL, amountUnit TEXT NOT NULL, currencyCode TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, enabled INTEGER NOT NULL)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_bank_sms_personal_templates_bankId ON bank_sms_personal_templates (bankId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_bank_sms_personal_templates_bankId_senderKey ON bank_sms_personal_templates (bankId, senderKey)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -521,9 +534,9 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "maliar_pro_database"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33)
                  // Never silently erase financial history when an unknown schema is encountered.
-                 // Known installed schemas 1 through 32 have an explicit path above.
+                 // Known installed schemas 1 through 33 have an explicit path above.
                  .build()
                 INSTANCE = instance
                 instance

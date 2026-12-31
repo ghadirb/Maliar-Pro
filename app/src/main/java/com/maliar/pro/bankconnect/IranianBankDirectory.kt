@@ -1,0 +1,59 @@
+package com.maliar.pro.bankconnect
+
+data class IranianBank(
+    val id: String,
+    val name: String,
+    val aliases: List<String> = emptyList(),
+    val note: String = ""
+)
+
+/** Display directory only: this is not a claim that every row is an independent licensed bank. */
+object IranianBankDirectory {
+    val banks: List<IranianBank> = listOf(
+        IranianBank("melli", "بانک ملی ایران", listOf("بانک ملی", "bankmelli", "melli", "آینده", "bankayandeh"), "نام‌های قدیمی بانک آینده به بانک ملی نگاشت می‌شوند."),
+        IranianBank("sepah", "بانک سپه", listOf("بانک سپه", "banksepah", "قوامین", "انصار", "حکمت ایرانیان", "مهر اقتصاد", "کوثر"), "نام بانک‌های ادغام‌شده قدیمی سپه به‌عنوان نام مستعار نگهداری می‌شوند."),
+        IranianBank("keshavarzi", "بانک کشاورزی", listOf("بانک کشاورزی", "bankkeshavarzi")),
+        IranianBank("maskan", "بانک مسکن", listOf("بانک مسکن", "bankmaskan")),
+        IranianBank("sanat-madan", "بانک صنعت و معدن", listOf("بانک صنعت و معدن")),
+        IranianBank("tosee-saderat", "بانک توسعه صادرات ایران", listOf("بانک توسعه صادرات")),
+        IranianBank("post", "پست بانک ایران", listOf("پست بانک", "postbank")),
+        IranianBank("tosee-taavon", "بانک توسعه تعاون", listOf("بانک توسعه تعاون")),
+        IranianBank("saderat", "بانک صادرات ایران", listOf("بانک صادرات", "banksaderat")),
+        IranianBank("refah", "بانک رفاه کارگران", listOf("بانک رفاه", "bankrefah")),
+        IranianBank("tejarat", "بانک تجارت", listOf("بانک تجارت", "banktejarat")),
+        IranianBank("mellat", "بانک ملت", listOf("بانک ملت", "bankmellat")),
+        IranianBank("sina", "بانک سینا", listOf("بانک سینا", "banksina")),
+        IranianBank("karafarin", "بانک کارآفرین", listOf("بانک کارآفرین", "bankkarafarin")),
+        IranianBank("saman", "بانک سامان", listOf("بانک سامان", "banksaman", "بلوبانک", "blubank")),
+        IranianBank("eghtesad-novin", "بانک اقتصاد نوین", listOf("بانک اقتصاد نوین")),
+        IranianBank("parsian", "بانک پارسیان", listOf("بانک پارسیان", "bankparsian")),
+        IranianBank("pasargad", "بانک پاسارگاد", listOf("بانک پاسارگاد", "bankpasargad", "ویپاد", "vipaad")),
+        IranianBank("sarmayeh", "بانک سرمایه", listOf("بانک سرمایه")),
+        IranianBank("shahr", "بانک شهر", listOf("بانک شهر", "bankshahr")),
+        IranianBank("day", "بانک دی", listOf("بانک دی", "bankday")),
+        IranianBank("gardeshgari", "بانک گردشگری", listOf("بانک گردشگری")),
+        IranianBank("iran-zamin", "بانک ایران زمین", listOf("بانک ایران زمین")),
+        IranianBank("middle-east", "بانک خاورمیانه", listOf("بانک خاورمیانه", "middle east bank")),
+        IranianBank("mehr-iran", "بانک قرض‌الحسنه مهر ایران", listOf("بانک مهر ایران", "mehr iran")),
+        IranianBank("resalat", "بانک قرض‌الحسنه رسالت", listOf("بانک رسالت", "bankresalat"))
+    )
+
+    fun find(bankId: String): IranianBank? = banks.firstOrNull { it.id == bankId }
+
+    fun detect(text: String): IranianBank? {
+        val normalized = normalize(text)
+        val matches = banks.filter { bank ->
+            bank.aliases.any { alias ->
+                val key = normalize(alias)
+                key.length >= 4 && normalized.contains(key)
+            } || normalized.contains(normalize(bank.name))
+        }
+        return matches.distinctBy { it.id }.singleOrNull()
+    }
+
+    fun normalize(value: String): String = value
+        .replace('ي', 'ی')
+        .replace('ك', 'ک')
+        .lowercase()
+        .filter { it.isLetterOrDigit() }
+}
