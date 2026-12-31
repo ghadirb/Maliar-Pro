@@ -38,6 +38,8 @@ import com.maliar.pro.database.BankSmsPersonalTemplate
 import com.maliar.pro.database.Expense
 import com.maliar.pro.database.FinancialStatusManager
 import com.maliar.pro.database.Income
+import com.maliar.pro.sms.BankSmsParser
+import com.maliar.pro.sms.BankSmsLearningParser
 import com.maliar.pro.widget.MaliarSummaryWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -362,7 +364,36 @@ class BankSmsInboxActivity : AppCompatActivity() {
         // Database checks are done asynchronously before rendering the candidate controls.
         lifecycleScope.launch {
             val states = withContext(Dispatchers.IO) {
-                rows.associate { it to (db.bankSmsImportDao().getRecord(fingerprint(it.parsed))?.transactionImported == true) }
+                val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                val sharedHashes = prefs.getStringSet("processed_shared_message_hashes", emptySet()).orEmpty()
+                val inboxHashes = prefs.getStringSet("processed_message_hashes", emptySet()).orEmpty()
+                rows.associate { row ->
+                    val smartFingerprint = fingerprint(row.parsed)
+                    val smartImported = db.bankSmsImportDao().getRecord(smartFingerprint)?.transactionImported == true
+                    val legacy = BankSmsParser.parse(row.sms.sender, row.sms.body, row.sms.receivedAt)
+                    val legacyAccount = legacy?.accountIdentifier ?: legacy?.accountLastDigits
+                        ?: legacy?.let { "unknown-account:" + BankSmsLearningParser.normalizeSender(it.sender) }
+                    val legacyFingerprint = legacy?.let {
+                        sha256(listOf(
+                            legacyAccount.orEmpty(), it.direction.name, it.amount.toString(),
+                            (it.timestamp / 60_000L).toString(), it.balanceRial?.toString() ?: "no-balance"
+                        ).joinToString("|"))
+                    }
+                    val legacyRecordImported = legacyFingerprint?.let {
+                        db.bankSmsImportDao().getRecord(it)?.transactionImported == true
+                    } ?: false
+                    val legacyInboxHash = legacy?.let {
+                        sha256(row.sms.sender + "\n" + it.timestamp + "\n" + row.sms.body)
+                    }
+                    val legacySharedHash = sha256(row.sms.sender + "\n" + normalizeDigits(row.sms.body).trim())
+                    val emptySenderSharedHash = sha256("\n" + normalizeDigits(row.sms.body).trim())
+                    val wasImportedBefore = legacyRecordImported ||
+                        (legacyFingerprint != null && legacyFingerprint in sharedHashes) ||
+                        (legacyInboxHash != null && legacyInboxHash in inboxHashes) ||
+                        legacySharedHash in sharedHashes ||
+                        emptySenderSharedHash in sharedHashes
+                    row to (smartImported || wasImportedBefore)
+                }
             }
             val pendingRows = rows.filterNot { states[it] == true }
             val importedBefore = rows.size - pendingRows.size
