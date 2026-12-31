@@ -530,6 +530,7 @@ class HomeFragment : Fragment() {
     }
 
     private fun renderBankSmsConnections(assets: List<com.maliar.pro.database.Asset>? = null) {
+        data class DisplayRow(val label: String, val kind: String, val connectionId: String? = null)
         val target = binding.homeSmsConnectedAccountsContainer
         lifecycleScope.launch {
             val connections = withContext(Dispatchers.IO) {
@@ -540,20 +541,19 @@ class HomeFragment : Fragment() {
                 runCatching { FinancialStatusManager(requireContext()).getAllAssetsList() }.getOrDefault(emptyList())
             }
             val accountById = currentAssets.associateBy { it.id }
-            val rows = mutableListOf<Triple<String, Long, String>>()
+            val rows = mutableListOf<DisplayRow>()
 
-            // New independent directory links (schema 33).
+            // New directory links: a direct action is shown beside each linked bank account.
             connections.forEach { connection ->
                 val accountName = accountById[connection.assetId]?.title ?: "حساب حذف‌شده"
-                rows += Triple(
+                rows += DisplayRow(
                     connection.bankName + "  " + connection.maskedAccount + "  ←  " + accountName,
-                    connection.assetId,
-                    "new"
+                    "new",
+                    connection.id
                 )
             }
 
-            // Existing links created by the original, user-tested SMS importer are stored
-            // in SharedPreferences. Continue to display them; do not migrate or rewrite them.
+            // Keep old importer links visible and route them to the tested legacy importer.
             val legacyPrefs = requireContext().getSharedPreferences("bank_sms_import", android.content.Context.MODE_PRIVATE)
             val legacyMappings = legacyPrefs.all.mapNotNull { (key, value) ->
                 if (!key.startsWith("linked_account_")) return@mapNotNull null
@@ -562,30 +562,56 @@ class HomeFragment : Fragment() {
                 val identity = key.removePrefix("linked_account_")
                 val identityDigits = identity.substringAfterLast('_').filter { it.isDigit() }
                 val masked = if (identityDigits.length >= 4) "••••" + identityDigits.takeLast(4) else "شناسه ثبت‌شده"
-                val bank = com.maliar.pro.bankconnect.IranianBankDirectory.detect(identity)?.name
+                val bankName = com.maliar.pro.bankconnect.IranianBankDirectory.detect(identity)?.name
                     ?: "بانک شناسایی‌نشده"
                 val enabled = legacyPrefs.getBoolean("auto_apply_linked_account_" + accountId, false)
-                Triple(
-                    bank + "  " + masked + "  ←  " + asset.title +
+                DisplayRow(
+                    bankName + "  " + masked + "  ←  " + asset.title +
                         if (enabled) "  (ثبت گروهی فعال)" else "  (اتصال ذخیره‌شده)",
-                    accountId,
                     "legacy"
                 )
             }
-            val distinctRows = rows.distinctBy { it.first + "|" + it.second }
             val legacyRows = legacyMappings.filterNot { legacy ->
-                distinctRows.any { current -> current.second == legacy.second && current.first.contains(legacy.first.substringBefore("  ←")) }
+                rows.any { current ->
+                    current.label.substringBefore("  ←") == legacy.label.substringBefore("  ←") &&
+                        current.label.substringAfter("  ←").trim() == legacy.label.substringAfter("  ←").trim()
+                }
             }
-            val allRows = distinctRows + legacyRows
+            val allRows = rows + legacyRows
             target.removeAllViews()
             target.visibility = if (allRows.isEmpty()) View.GONE else View.VISIBLE
             allRows.forEach { item ->
-                target.addView(TextView(requireContext()).apply {
-                    text = "🏦 " + item.first
+                val row = LinearLayout(requireContext()).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    setPadding(0, (5 * resources.displayMetrics.density).toInt(), 0, 0)
+                }
+                row.addView(TextView(requireContext()).apply {
+                    text = "🏦 " + item.label
                     textSize = 12f
                     setTextColor(requireContext().getColor(R.color.text_secondary))
-                    setPadding(0, (4 * resources.displayMetrics.density).toInt(), 0, 0)
+                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
+                row.addView(android.widget.Button(requireContext()).apply {
+                    text = if (item.kind == "new") "بررسی پیامک" else "مدیریت"
+                    textSize = 10f
+                    isAllCaps = false
+                    val horizontalPadding = (6 * resources.displayMetrics.density).toInt()
+                    setPadding(horizontalPadding, 0, horizontalPadding, 0)
+                    setOnClickListener {
+                        if (item.kind == "new" && !item.connectionId.isNullOrBlank()) {
+                            startActivity(
+                                android.content.Intent(requireContext(), com.maliar.pro.ui.bankconnect.BankSmsInboxActivity::class.java)
+                                    .putExtra(com.maliar.pro.ui.bankconnect.BankSmsInboxActivity.EXTRA_CONNECTION_ID, item.connectionId)
+                            )
+                        } else {
+                            startActivity(android.content.Intent(requireContext(), com.maliar.pro.ui.sms.BankSmsImportActivity::class.java))
+                        }
+                    }
+                })
+                target.addView(row)
             }
         }
     }

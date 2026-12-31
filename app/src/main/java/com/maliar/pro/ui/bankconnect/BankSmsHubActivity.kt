@@ -58,7 +58,12 @@ class BankSmsHubActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         incomingBody = sharedText(intent)
         val detected = incomingBody?.let { IranianBankDirectory.detect(it) }
-        if (detected != null) showBank(detected) else showDirectory()
+        val requestedBank = intent.getStringExtra(EXTRA_OPEN_BANK_ID)?.let { IranianBankDirectory.find(it) }
+        when {
+            detected != null -> showBank(detected)
+            requestedBank != null -> showBank(requestedBank)
+            else -> showDirectory()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -66,7 +71,12 @@ class BankSmsHubActivity : AppCompatActivity() {
         setIntent(intent)
         incomingBody = sharedText(intent)
         val detected = incomingBody?.let { IranianBankDirectory.detect(it) }
-        if (detected != null) showBank(detected) else showDirectory()
+        val requestedBank = intent.getStringExtra(EXTRA_OPEN_BANK_ID)?.let { IranianBankDirectory.find(it) }
+        when {
+            detected != null -> showBank(detected)
+            requestedBank != null -> showBank(requestedBank)
+            else -> showDirectory()
+        }
     }
 
     private fun sharedText(intent: Intent?): String? {
@@ -118,9 +128,7 @@ class BankSmsHubActivity : AppCompatActivity() {
                 content.addView(actions)
             }
         }
-        addButton("آزمایشگاه تست پیامک") {
-            Toast.makeText(this, "محیط آزمایش و گزارش دقت در مرحله بعد اضافه می‌شود.", Toast.LENGTH_LONG).show()
-        }
+        addButton("آزمایشگاه تست پیامک") { chooseBankForTestLab() }
         addButton("بازگشت") { finish() }
     }
 
@@ -143,6 +151,11 @@ class BankSmsHubActivity : AppCompatActivity() {
         }
         addText("الگوهای آماده", 15f, true, dp(10))
         addButton("بررسی به‌روزرسانی الگوهای آماده") { refreshRemoteCatalog(bank) }
+        addButton("افزودن حساب با پیامک‌های گوشی") {
+            startActivity(Intent(this, BankSmsInboxActivity::class.java)
+                .putExtra(BankSmsInboxActivity.EXTRA_BANK_ID, bank.id))
+        }
+        addButton("آزمایشگاه تست الگوها") { showTestLab(bank) }
         val cachedRemoteTemplates = BankSmsTemplateCatalogRepository.getTemplates(this, bank.id)
         if (cachedRemoteTemplates.isNotEmpty()) {
             cachedRemoteTemplates.forEach { remote ->
@@ -219,6 +232,79 @@ class BankSmsHubActivity : AppCompatActivity() {
         addButton("بازگشت به بانک‌ها") { showDirectory() }
     }
 
+    private fun chooseBankForTestLab() {
+        val banks = IranianBankDirectory.banks
+        AlertDialog.Builder(this)
+            .setTitle("انتخاب بانک برای آزمایش الگو")
+            .setItems(banks.map { it.name }.toTypedArray()) { _, index -> showTestLab(banks[index]) }
+            .setNegativeButton("انصراف", null)
+            .show()
+    }
+
+    /** Runs a sample through built-in, personal and downloaded templates independently. */
+    private fun showTestLab(bank: IranianBank) {
+        currentBank = bank
+        currentResult = null
+        page("آزمایشگاه تست پیامک — " + bank.name,
+            "یک نمونه پیامک وارد کنید تا موتور داخلی، الگوهای آماده و الگوهای شخصی جداگانه آزمایش شوند. متن نمونه ذخیره یا ارسال نمی‌شود.")
+        val sender = addInput("نام یا شماره فرستنده پیامک", "")
+        val sample = addInput("متن کامل پیامک نمونه", "", true)
+        addButton("آزمایش همه الگوهای فعال") {
+            val body = sample.text?.toString()?.trim().orEmpty()
+            val senderText = sender.text?.toString()?.trim().orEmpty()
+            if (body.isBlank()) {
+                sample.error = "متن نمونه را وارد کنید."
+                return@addButton
+            }
+            lifecycleScope.launch {
+                val personal = withContext(Dispatchers.IO) {
+                    AppDatabase.getDatabase(applicationContext).bankDirectoryDao().getTemplatesForBank(bank.id)
+                }
+                val remote = BankSmsTemplateCatalogRepository.getTemplates(applicationContext, bank.id)
+                val resultRows = mutableListOf<Pair<String, SmartBankSmsResult?>>()
+                resultRows += "موتور داخلی برنامه" to BankSmsSmartParser.parse(
+                    bank, senderText, body, System.currentTimeMillis(), emptyList()
+                )
+                (personal + remote).forEach { template ->
+                    val source = if (template.id.startsWith("remote:")) "الگوی آماده: " else "الگوی شخصی: "
+                    val matchesSender = template.senderKey.isBlank() ||
+                        IranianBankDirectory.normalize(template.senderKey) == IranianBankDirectory.normalize(senderText)
+                    val parsed = if (matchesSender) {
+                        BankSmsSmartParser.parse(bank, senderText, body, System.currentTimeMillis(), listOf(template))
+                    } else null
+                    resultRows += (source + template.label) to parsed
+                }
+                // Keep the sample fields visible so the user can adjust and rerun the test.
+                content.removeViews(5, (content.childCount - 5).coerceAtLeast(0))
+                var successful = 0
+                resultRows.forEach { pair ->
+                    val result = pair.second
+                    if (result == null) {
+                        addText(pair.first + " — پیامک با این الگو شناسایی نشد.", 12f, false, dp(8))
+                    } else {
+                        successful++
+                        addText(
+                            pair.first + "\n" +
+                                (if (result.direction == "INCOME") "واریز" else "برداشت") + ": " +
+                                result.amountLabel() + "\nمانده: " + result.balanceLabel() +
+                                "\nحساب: " + (result.maskedAccount ?: "شناسه کامل در پیامک نیست") +
+                                "\nاطمینان اولیه: " + result.confidence + "٪",
+                            12f, true, dp(8)
+                        )
+                        addButton("استفاده از این نتیجه برای اتصال حساب") { showResult(bank, result, body) }
+                    }
+                }
+                addText("نتیجه: " + successful + " الگو از " + resultRows.size + " حالت، پیامک را تحلیل کردند. اطمینان درصدی تضمین صحت نیست؛ مبلغ، واحد و جهت را بررسی کنید.", 12f, false, dp(10))
+                addButton("تعریف یا اصلاح الگوی شخصی") {
+                    val selected = resultRows.firstOrNull { it.second != null }?.second
+                    editTemplate(bank, senderText, body, selected)
+                }
+                addButton("بازگشت به بانک") { showBank(bank) }
+            }
+        }
+        addButton("بازگشت به بانک") { showBank(bank) }
+    }
+
     private fun analyze(bank: IranianBank) {
         val body = smsField?.text?.toString()?.trim().orEmpty()
         if (body.isBlank()) {
@@ -259,7 +345,11 @@ class BankSmsHubActivity : AppCompatActivity() {
             "تاریخ و ساعت" to date + if (item.timestampFromMessage) " (از متن)" else " (زمان دریافت/فعلی)",
             "واحد پول" to if (item.amountUnit == "UNKNOWN") "نامشخص" else item.amountUnit,
             "شاخص اطمینان اولیه" to item.confidence.toString() + "٪ (نه تضمین صحت)",
-            "منبع" to if (item.source == "PERSONAL_TEMPLATE") "الگوی شخصی" else "الگوی عمومی"
+            "منبع" to when (item.source) {
+                "PERSONAL_TEMPLATE" -> "الگوی شخصی"
+                "REMOTE_TEMPLATE" -> "الگوی آماده دریافت‌شده"
+                else -> "الگوی داخلی برنامه"
+            }
         )
         rows.forEach { addText(it.first + ": " + it.second, 13f, false, dp(4)) }
         addText("متن نمونه فقط در حافظه همین صفحه است؛ در دیتابیس ذخیره نمی‌شود.", 11f, false, dp(8))
@@ -376,6 +466,18 @@ class BankSmsHubActivity : AppCompatActivity() {
                                         assetId = assetId
                                     )
                                 )
+                                if (item.balance != null && item.amountUnit in setOf("RIAL", "TOMAN")) {
+                                    val balanceToman = if (item.amountUnit == "RIAL") {
+                                        item.balance.toDouble() / 10.0
+                                    } else item.balance.toDouble()
+                                    db.bankSmsImportDao().saveAccountSyncState(
+                                        com.maliar.pro.database.BankSmsAccountSyncState(
+                                            accountId = assetId,
+                                            lastBalanceTimestamp = item.timestamp,
+                                            balanceToman = balanceToman
+                                        )
+                                    )
+                                }
                             }
                         }
                         Toast.makeText(this@BankSmsHubActivity, "حساب ساخته و متصل شد.", Toast.LENGTH_LONG).show()
@@ -528,7 +630,7 @@ class BankSmsHubActivity : AppCompatActivity() {
 
     private fun addPrivacyNote() {
         content.addView(TextView(this).apply {
-            text = "حریم خصوصی: فقط پیامکی بررسی می‌شود که خودتان Share یا جای‌گذاری می‌کنید. صندوق پیامک اسکن نمی‌شود؛ متن خام ذخیره یا ارسال نمی‌شود."
+            text = "حریم خصوصی: روش Share و ورود دستی بدون مجوز پیامک کار می‌کند. در نسخه مایکت، صندوق پیامک فقط پس از اجازه صریح و زدن دکمه بررسی برای بانک یا حساب انتخاب‌شده خوانده می‌شود؛ اسکن پس‌زمینه نداریم و متن خام ذخیره یا ارسال نمی‌شود."
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(dp(10), dp(10), dp(10), dp(10))
@@ -616,4 +718,8 @@ class BankSmsHubActivity : AppCompatActivity() {
         .joinToString("") { "%02x".format(it) }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        const val EXTRA_OPEN_BANK_ID = "com.maliar.pro.extra.OPEN_BANK_ID"
+    }
 }

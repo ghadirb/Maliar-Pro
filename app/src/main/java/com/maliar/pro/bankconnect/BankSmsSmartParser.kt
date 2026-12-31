@@ -174,7 +174,11 @@ object BankSmsSmartParser {
             timestamp = date.first,
             timestampFromMessage = date.second,
             confidence = confidence.coerceAtMost(100),
-            source = if (templateAmount != null) "PERSONAL_TEMPLATE" else "BUILT_IN"
+            source = when {
+                template?.id?.startsWith("remote:") == true -> "REMOTE_TEMPLATE"
+                template != null -> "PERSONAL_TEMPLATE"
+                else -> "BUILT_IN"
+            }
         )
     }
 
